@@ -1,0 +1,111 @@
+// The panel's pure parts: its choices and labels, how numbers read, and the
+// spring curve it draws. node-tested (tests/panelmodel.test.js).
+
+var WORKSPACES = [
+  { value: "omarchy", label: "Instant (Omarchy)" },
+  { value: "slide", label: "Slide" },
+  { value: "slidevert", label: "Slide up and down" },
+  { value: "fade", label: "Fade" },
+  { value: "slidefade", label: "Slide and fade" },
+  { value: "slidefadevert", label: "Slide and fade, up and down" }
+]
+
+var OPEN = [
+  { value: "omarchy", label: "Pop in (Omarchy)" },
+  { value: "springpop", label: "Pop in on the spring" },
+  { value: "bigpop", label: "Pop in from small" },
+  { value: "fade", label: "Fade" },
+  { value: "slide", label: "Slide" },
+  { value: "grow", label: "Grow" }
+]
+
+var APP_OPEN = [{ value: "same", label: "Like other windows" }].concat(OPEN)
+
+// One colour per choice here; tracery.json takes up to three for a gradient.
+var COLORS = [
+  { value: "theme", label: "The theme's border" },
+  { value: "accent", label: "Accent" },
+  { value: "foreground", label: "Text" },
+  { value: "blue", label: "Blue" },
+  { value: "cyan", label: "Cyan" },
+  { value: "green", label: "Green" },
+  { value: "yellow", label: "Yellow" },
+  { value: "orange", label: "Orange" },
+  { value: "red", label: "Red" },
+  { value: "magenta", label: "Magenta" },
+  { value: "#000000", label: "Black" },
+  { value: "#ffffff", label: "White" }
+]
+
+var SWEEPS = [
+  { value: "once", label: "Sweep once on focus" },
+  { value: "off", label: "Still" },
+  { value: "loop", label: "Always sweeping (uses battery)" }
+]
+
+var BORDER_SWEEPS = [
+  { value: "off", label: "Still" },
+  { value: "once", label: "Sweep once on focus" },
+  { value: "loop", label: "Always sweeping (uses battery)" }
+]
+
+// The dropdown value for a colours setting: its first colour, or "custom"
+// when the file holds something the dropdown doesn't list (a gradient, a
+// colour of the user's own), which the dropdown then shows as it is.
+function colorValue(colors) {
+  if (!Array.isArray(colors) || colors.length === 0) return "theme"
+  if (colors.length > 1) return "custom"
+  for (var i = 0; i < COLORS.length; i++) if (COLORS[i].value === colors[0]) return colors[0]
+  return "custom"
+}
+
+function colorOptions(colors) {
+  if (colorValue(colors) !== "custom") return COLORS
+  return [{ value: "custom", label: "Your own: " + colors.join(", ") }].concat(COLORS)
+}
+
+function ms(seconds) {
+  return Math.round(seconds * 1000) + " ms"
+}
+
+function percent(fraction) {
+  return Math.round(fraction * 100) + "%"
+}
+
+// Where a spring that settles in `duration` seconds with `bounce` is at time
+// t (0 at rest before, 1 the target): the step response of the same spring
+// Tracery gives Hyprland (damping ratio 1 - bounce, natural frequency 2*pi /
+// duration). Points for drawing, from 0 to `span` seconds.
+function springPoints(duration, bounce, span, count) {
+  var t0 = Math.max(0.1, Math.min(1.5, duration))
+  var zeta = Math.max(0.0001, 1 - Math.max(0, Math.min(0.6, bounce)))
+  var w0 = 2 * Math.PI / t0
+  var points = []
+  for (var i = 0; i <= count; i++) {
+    var t = span * i / count
+    var x
+    if (zeta >= 1) {
+      x = 1 - Math.exp(-w0 * t) * (1 + w0 * t)
+    } else {
+      var wd = w0 * Math.sqrt(1 - zeta * zeta)
+      x = 1 - Math.exp(-zeta * w0 * t) * (Math.cos(wd * t) + zeta / Math.sqrt(1 - zeta * zeta) * Math.sin(wd * t))
+    }
+    points.push({ t: t, x: x })
+  }
+  return points
+}
+
+// The highest point a spring reaches (1 = no overshoot), for scaling the
+// drawing.
+function peak(points) {
+  var top = 1
+  for (var i = 0; i < points.length; i++) top = Math.max(top, points[i].x)
+  return top
+}
+
+if (typeof module !== "undefined") {
+  module.exports = {
+    WORKSPACES: WORKSPACES, OPEN: OPEN, APP_OPEN: APP_OPEN, COLORS: COLORS, SWEEPS: SWEEPS, BORDER_SWEEPS: BORDER_SWEEPS,
+    colorValue: colorValue, colorOptions: colorOptions, ms: ms, percent: percent, springPoints: springPoints, peak: peak
+  }
+}

@@ -43,7 +43,8 @@ function copyRepo() {
 function runSuite(dir) {
   const commands = [
     ["node", ["--test", "--test-reporter=tap", "tests/"]],
-    ["bash", ["tests/service.test.sh"]]
+    ["bash", ["tests/service.test.sh"]],
+    ["bash", ["tests/panel.test.sh"]]
   ]
   if (all) commands.push(["bash", ["tests/nested.test.sh"]])
   const failures = []

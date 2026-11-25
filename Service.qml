@@ -454,6 +454,12 @@ Item {
     root.applyLook("config reloaded")
   }
 
+  // Opens the panel through Omarchy's shell (a plugin may summon its own).
+  function openPanel() {
+    var id = (root.manifest && root.manifest.id) || "io.github.cwilliams5.tracery"
+    return !!root.shell && typeof root.shell.summon === "function" && root.shell.summon(id, "{}") === true
+  }
+
   // --- "Tracery is running", for the Omarchy menu row's when: ----------------
 
   // A marker in $XDG_RUNTIME_DIR while this service runs (the menu row hides
@@ -572,6 +578,9 @@ Item {
       root.applyLook("asked to")
       return "applying"
     }
+
+    // Opens Tracery's panel (Panel.qml).
+    function open(): string { return root.openPanel() ? "opened" : "couldn't open the panel" }
 
     // Wears a look: `omarchy-shell tracery look spring` (omarchy, spring,
     // glide, lively, calm).

@@ -1,0 +1,187 @@
+#!/bin/bash
+# The panel (Panel.qml) loaded for real next to the real Service.qml, its
+# controls driven the way a click drives them (each control's own signal),
+# and tracery.json read back. Omarchy's own kit, all but OverlayWindow (a
+# full-screen layer-shell window the offscreen platform can't make), which
+# is a stand-in that builds the content in place.
+#
+# Nothing reaches the desktop: Qt's offscreen platform, a scratch HOME and
+# XDG folders, no Hyprland connection, logging stand-ins for hyprctl and
+# notify-send.
+set -uo pipefail
+repo=$(cd "$(dirname "$0")/.." && pwd)
+dir=$(mktemp -d -t tracery-panel.XXXXXX)
+qs_pid=""
+trap '[ "${KEEP:-}" = 1 ] && { echo "kept: $dir (qs $qs_pid)"; exit; }; [ -n "$qs_pid" ] && kill $qs_pid 2>/dev/null; rm -rf "$dir"' EXIT
+
+mkdir -p "$dir/repo"
+(cd "$repo" && tar --exclude=.git --exclude=branding --exclude=docs --exclude=tests -cf - .) | (cd "$dir/repo" && tar -xf -)
+home="$dir/home"
+mkdir -p "$dir/cfg/Ui" "$home/.config/omarchy" "$home/.local/state" "$home/.cache" "$home/.local/share" "$dir/bin" "$dir/run"
+[ -e "${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/current" ] && ln -s "$(readlink -f "${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/current")" "$home/.config/omarchy/current"
+ln -s /usr/share/omarchy/shell/Commons "$dir/cfg/Commons"
+for f in /usr/share/omarchy/shell/Ui/*; do
+  [ "$(basename "$f")" = OverlayWindow.qml ] || ln -s "$f" "$dir/cfg/Ui/"
+done
+# The panel names its layer-shell surface (WlrLayershell.namespace, as
+# Omarchy's own panels do). On the stand-in, which isn't a window, that
+# attached property stops this test shell's IPC from starting (found
+# 2026-11-25), so the test copy leaves that one line out.
+sed -i '/WlrLayershell.namespace/d' "$dir/repo/Panel.qml"
+cat > "$dir/cfg/Ui/OverlayWindow.qml" <<'EOF'
+import QtQuick
+// Test stand-in for Omarchy's OverlayWindow: its content, built in place,
+// at a laptop's size. Never a window.
+Item {
+  property bool shown: false
+  width: 1440
+  height: 900
+}
+EOF
+cat > "$dir/bin/hyprctl" <<EOF
+#!/bin/sh
+case "\$1" in
+  -j) exit 0 ;;
+  eval) echo "hyprctl eval" >> "$dir/calls.txt"; echo ok ;;
+  repl) echo "" ;;
+  animations) echo '[[{"name":"global"}],[]]' ;;
+  *) echo "hyprctl \$*" >> "$dir/calls.txt"; echo ok ;;
+esac
+EOF
+printf '#!/bin/sh\necho "notify-send $*" >> "%s/calls.txt"\n' "$dir" > "$dir/bin/notify-send"
+chmod +x "$dir/bin/"*
+
+cat > "$dir/cfg/shell.qml" <<EOF
+import QtQuick
+import Quickshell
+import qs.Commons
+import "file://$dir/repo" as T
+ShellRoot {
+  QtObject {
+    id: fakeShell
+    property var barConfig: ({ layout: {} })
+    property var bar: ({ barHidden: false })
+    property int summons: 0
+    property int hides: 0
+    function summon(id, payload) { summons++; panel.open(payload); return true }
+    function hide(id) { hides++; panel.close(); return true }
+  }
+  T.Service { id: svc; shell: fakeShell; manifest: ({ id: "io.github.cwilliams5.tracery" }) }
+  T.Panel { id: panel; service: svc; shell: fakeShell; manifest: ({ id: "io.github.cwilliams5.tracery" }) }
+
+  function find(item, name) {
+    if (!item) return null
+    if (item.objectName === name) return item
+    var kids = item.children || []
+    for (var i = 0; i < kids.length; i++) { var hit = find(kids[i], name); if (hit) return hit }
+    if (("contentItem" in item) && item.contentItem && item.contentItem !== item) { var inner = find(item.contentItem, name); if (inner) return inner }
+    return null
+  }
+  // Every control of a kind whose objectName starts with a prefix.
+  function names(item, prefix, out) {
+    if (!item) return out
+    if (String(item.objectName).indexOf(prefix) === 0 && (item.visible !== false)) out.push(item.objectName)
+    var kids = item.children || []
+    for (var i = 0; i < kids.length; i++) names(kids[i], prefix, out)
+    return out
+  }
+
+  ShellIpc {
+    target: "tracery.paneltest"
+    function state(): string {
+      return JSON.stringify({ opened: panel.opened, tab: panel.tab, message: panel.message, menu: panel.menuState,
+        status: panel.statusLine(), summons: fakeShell.summons, hides: fakeShell.hides, svcState: svc.state,
+        card: !!find(panel, "card") })
+    }
+    function visible(prefix: string): string { return names(panel, prefix, []).join(" ") }
+    function click(name: string): string { var c = find(panel, name); if (!c) return "none"; c.clicked(); return "ok" }
+    function pick(name: string, value: string): string {
+      var c = find(panel, name); if (!c) return "none"
+      c.value = value; c.changed(value); return String(c.value)
+    }
+    function slide(name: string, value: real): string { var c = find(panel, name); if (!c) return "none"; c.moved(value); c.released(value); return "ok" }
+    function value(name: string): string { var c = find(panel, name); return c ? String(c.value !== undefined ? c.value : c.checked) : "none" }
+    function open(): string { return String(svc.openPanel()) }
+    function esc(): string { panel.dismiss(); return "ok" }
+  }
+}
+EOF
+
+export PATH="$dir/bin:$PATH"
+unset HYPRLAND_INSTANCE_SIGNATURE
+HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_STATE_HOME="$home/.local/state" \
+  XDG_CACHE_HOME="$home/.cache" XDG_DATA_HOME="$home/.local/share" XDG_RUNTIME_DIR="$dir/run" \
+  QT_QPA_PLATFORM=offscreen qs -p "$dir/cfg" > "$dir/log.txt" 2>&1 &
+qs_pid=$!
+
+fail=0
+pt() { XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" call tracery.paneltest "$@" 2>/dev/null; }
+st() { pt state | jq -r "$1"; }
+cfg="$home/.config/omarchy/tracery.json"
+file() { jq -c "$1" "$cfg" 2>/dev/null; }
+check() { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "not ok - $1"; echo "    got:  $2"; echo "    want: $3"; fail=1; fi; }
+for _ in $(seq 1 60); do [ "$(st .card 2>/dev/null)" = "true" ] && break; sleep 0.25; done
+sleep 0.6
+
+check "the panel loads with the service" "$(st .card)" "true"
+check "omarchy-shell tracery open summons it through Omarchy's shell" "$(pt open),$(st .opened),$(st .summons)" "true,true,1"
+check "the tiled tab shows glow, border and dim switches, no sub-settings yet" "$(pt visible switch:tiled)" "switch:tiled.glow.enabled switch:tiled.border.enabled switch:tiled.dim.enabled"
+
+pt click switch:motion.moves >/dev/null; sleep 0.4
+check "the spring switch saves spring" "$(file .motion.moves)" '"spring"'
+pt click switch:motion.moves >/dev/null; sleep 0.4
+check "...and back to Omarchy's" "$(file .motion.moves)" '"omarchy"'
+pt click switch:motion.moves >/dev/null; sleep 0.3
+
+pt slide slider:motion.duration 0.4 >/dev/null; pt slide slider:motion.duration 0.45 >/dev/null; pt slide slider:motion.duration 0.5 >/dev/null
+sleep 0.1
+check "a slider waits for it to stop" "$(file .motion.duration)" "null"
+sleep 0.5
+check "...then saves once, the last value" "$(file .motion.duration),$(grep -c 'set motion.duration' "$dir/log.txt")" "0.5,1"
+pt slide slider:motion.bounce 0.33 >/dev/null; pt esc >/dev/null; sleep 0.2
+check "closing saves a slider straight away" "$(file .motion.bounce),$(st .opened),$(st .hides)" "0.33,false,1"
+pt open >/dev/null; sleep 0.2
+
+check "a dropdown pick is saved" "$(pt pick choice:motion.workspaces slidefade),$(sleep 0.3; file .motion.workspaces)" 'slidefade,"slidefade"'
+printf '%s\n' "$(jq '.motion.workspaces = "fade"' "$cfg")" > "$cfg"; sleep 0.8
+check "...and a change from elsewhere shows in it afterwards" "$(pt value choice:motion.workspaces)" "fade"
+
+pt click switch:tiled.glow.enabled >/dev/null; sleep 0.4
+check "the glow on: saved, and its settings appear" "$(file .tiled.glow.enabled),$(pt visible slider:tiled.glow | wc -w)" "true,4"
+pt pick choice:tiled.glow.colors accent >/dev/null; sleep 0.3
+check "a colour is saved as a list" "$(file .tiled.glow.colors)" '["accent"]'
+pt pick choice:tiled.glow.sweep loop >/dev/null; sleep 0.3
+check "the always-sweeping choice says it uses battery, and saves" "$(file .tiled.glow.sweep)" '"loop"'
+
+pt pick tabs floating >/dev/null; sleep 0.2
+check "the floating tab" "$(st .tab),$(pt visible switch:floating)" "floating,switch:floating.border.same switch:floating.glow.same switch:floating.dim.same switch:floating.shadow.enabled"
+pt click switch:floating.border.same >/dev/null; sleep 0.4
+check "a border of their own: saved as same false, its settings appear" "$(file .floating.border.same),$(pt visible slider:floating.border)" "false,slider:floating.border.width"
+
+check "a look is worn from the row of looks" "$(pt pick looks calm),$(sleep 0.4; file .look),$(file .tiled.dim.enabled)" 'calm,"calm",true'
+check "...and the undo button undoes it" "$(pt click undo),$(sleep 0.4; file .look),$(file .tiled.glow.colors)" 'ok,null,["accent"]'
+
+printf '%s\n' "$(jq '.apps = [{"class": "mpv", "dim": true}]' "$cfg")" > "$cfg"; sleep 0.8
+pt click app-dim:0 >/dev/null; sleep 0.4
+check "an app's switch saves into the list" "$(file '.apps[0].dim')" "false"
+pt pick "choice:apps.0.open" fade >/dev/null; sleep 0.4
+check "an app's open style too" "$(file '.apps[0].open')" '"fade"'
+pt click app-remove:0 >/dev/null; sleep 0.4
+check "Remove takes it off the list" "$(file '.apps | length')" "0"
+
+check "the menu row: added from the panel" "$(pt click menu),$(sleep 0.5; st .menu)" "ok,ours"
+check "...and the file has it" "$(grep -c 'appearance.tracery' "$home/.config/omarchy/extensions/omarchy-menu.jsonc")" "1"
+pt click menu >/dev/null; sleep 0.4
+check "...removed again" "$(st .menu),$(grep -c 'appearance.tracery' "$home/.config/omarchy/extensions/omarchy-menu.jsonc")" "none,0"
+
+printf '{ "motion": { "moves": "spring", } }\n' > "$cfg"; sleep 1
+pt click switch:tiled.dim.enabled >/dev/null; sleep 0.3
+check "a broken file: the panel says so and saves nothing" "$(st '.message | test("not saved")'),$(grep -c 'moves' "$cfg")" "true,1"
+
+if grep -E "ReferenceError|TypeError|is not defined|Cannot assign|Unable to assign|unavailable|Failed to load|failed to load|Binding loop" "$dir/log.txt" >/dev/null; then
+  echo "not ok - QML errors in the log:"; grep -E "ReferenceError|TypeError|is not defined|Cannot assign|Unable to assign|unavailable|Failed to load|failed to load|Binding loop" "$dir/log.txt" | head -20 | sed 's/^/    /'; fail=1
+else
+  echo "ok - no QML errors in the log"
+fi
+[ $fail = 0 ] || { echo "--- log"; tail -40 "$dir/log.txt"; }
+exit $fail

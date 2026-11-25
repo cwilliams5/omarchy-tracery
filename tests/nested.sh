@@ -78,9 +78,19 @@ EOF
   host_focus=$(hyprctl activewindow -j | jq -r '.address // ""')
   before=$(hyprctl instances -j | jq -c '[.[].instance]')
   hyprctl dispatch "hl.dsp.exec_cmd(\"env HOME=$home XDG_CONFIG_HOME=$home/.config XDG_STATE_HOME=$home/.local/state XDG_CACHE_HOME=$home/.cache XDG_DATA_HOME=$home/.local/share dbus-run-session -- Hyprland --config $state/hyprland.lua > $state/hyprland.log 2>&1\", { workspace = \"special:$name silent\", no_initial_focus = true })" >/dev/null
+  # Ours is the new instance whose process was started with our config file:
+  # two runs starting at the same moment (two test runs, a reviewer and a
+  # build) each see the other's as "new" too.
+  local candidate pid_of cmdline
   for _ in $(seq 100); do
-    instance=$(hyprctl instances -j | jq -r --argjson before "$before" \
-      '[.[] | select(.instance as $i | $before | index($i) | not)][0] // empty | "\(.instance) \(.wl_socket) \(.pid)"')
+    instance=""
+    while read -r candidate; do
+      [[ -z $candidate ]] && continue
+      pid_of=${candidate##* }
+      cmdline=$(tr '\0' ' ' < "/proc/$pid_of/cmdline" 2>/dev/null)
+      if [[ $cmdline == *"--config $state/hyprland.lua"* ]]; then instance=$candidate; break; fi
+    done < <(hyprctl instances -j | jq -r --argjson before "$before" \
+      '.[] | select(.instance as $i | $before | index($i) | not) | "\(.instance) \(.wl_socket) \(.pid)"')
     [[ -n $instance ]] && break
     sleep 0.1
   done

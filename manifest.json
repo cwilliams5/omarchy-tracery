@@ -6,10 +6,12 @@
   "author": "Cody Williams",
   "description": "Window animations and decorations for Omarchy: spring motion with your choice of speed and bounce, workspace and open/close styles, and a glow on the focused window. Hyprland's own settings, applied on top of Omarchy's and undone when Tracery is turned off.",
   "kinds": [
-    "service"
+    "service",
+    "panel"
   ],
   "entryPoints": {
-    "service": "Service.qml"
+    "service": "Service.qml",
+    "panel": "Panel.qml"
   },
   "license": "MIT"
 }
