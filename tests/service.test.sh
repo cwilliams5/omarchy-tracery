@@ -60,9 +60,15 @@ ShellRoot {
   ShellIpc {
     target: "tracery.test"
     function state(): string {
-      return JSON.stringify({ loaded: !!svc, version: svc ? svc.version : "" })
+      if (!svc) return JSON.stringify({ loaded: false })
+      return JSON.stringify({ loaded: true, version: svc.version, state: svc.state, status: svc.statusText,
+        problem: svc.settingsProblem, settingsError: svc.settingsError, saveError: svc.saveError,
+        hasSettings: svc.settings !== null, moves: svc.settings ? svc.settings.motion.moves : "",
+        notes: svc.notes.length, lastGood: svc.lastGoodCode.length })
     }
     function service(on: bool): string { svcLoader.active = on; return String(!!svc) }
+    function reloaded(): string { svc.configReloaded(); return "ok" }
+    function setting(path: string, json: string): string { return svc.setSetting(path, JSON.parse(json)) }
   }
 }
 EOF
@@ -80,14 +86,159 @@ st() { tt state | jq -r "$1"; }
 check() { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "not ok - $1"; echo "    got:  $2"; echo "    want: $3"; fail=1; fi; }
 for _ in $(seq 1 60); do [ "$(st .loaded 2>/dev/null)" = "true" ] && break; sleep 0.25; done
 
+evals() { tr -cd '\0' < "$dir/evals.bin" 2>/dev/null | wc -c; }
+last_eval() { python3 -c 'import sys; d=open(sys.argv[1],"rb").read().split(b"\0"); print(d[-2].decode())' "$dir/evals.bin"; }
+calls() { grep -c "^$1" "$dir/calls.txt" 2>/dev/null || true; }
+cfg="$home/.config/omarchy/tracery.json"
+file() { jq -c "$1" "$cfg" 2>/dev/null; }
+settle() { sleep "${1:-0.6}"; }
+
 check "the service loads" "$(st .loaded)" "true"
 check "...and says it started, with its version" "$(grep -c 'tracery: started 0.1.0' "$dir/log.txt")" "1"
 check "the version matches manifest.json" "$(st .version)" "$(jq -r .version "$repo/manifest.json")"
+
+# No tracery.json: Omarchy's look, sent once (an empty look, which takes off
+# anything an earlier copy left).
+settle
+check "no settings file: the defaults are applied once" "$(evals),$(st .moves),$(st .state)" "1,omarchy,applied"
+check "...and the empty look sets nothing" "$(last_eval | grep -c 'hl.animation')" "0"
+check "...then Tracery's status is read from Hyprland" "$(calls 'hyprctl repl')" "1"
+
+# A settings file appears through the command: saved, watched, applied.
+check "set saves a change" "$(tt setting motion.moves '"spring"')" "saved"
+settle
+check "...the file has it, with the version" "$(file .motion.moves),$(file .version)" '"spring",1'
+check "...and it's applied" "$(evals),$(last_eval | grep -c 'leaf = "windowsMove"')" "2,1"
+
+# Edited by hand: applied once the file settles.
+printf '{"motion": {"moves": "spring", "workspaces": "slide"}, "tiled": {"glow": {"enabled": true}}, "_mine": 1}\n' > "$cfg"
+settle 0.9
+check "a hand edit is applied" "$(evals),$(last_eval | grep -c 'leaf = "workspaces"'),$(last_eval | grep -c 'decoration = { glow')" "3,1,1"
+check "...an unknown key is a note, not a problem" "$(st .notes),$(st .problem)" "1,"
+
+# Every config reload starts Hyprland's Lua afresh: apply again.
+tt reloaded >/dev/null; settle 0.4
+check "a config reload applies the look again" "$(evals)" "4"
+
+# The new look sets less: Hyprland says reload; Tracery reloads, and applies
+# after it.
+echo "error: tracery: reload needed" > "$dir/reply-eval"
+printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 0.9
+check "setting less: Tracery reloads Hyprland" "$(calls 'hyprctl reload')" "1"
+rm "$dir/reply-eval"
+tt reloaded >/dev/null; settle 0.4
+check "...and applies the smaller look after the reload" "$(st .state),$(last_eval | grep -c 'decoration = { glow')" "applied,0"
+
+# A second "reload needed" straight after a reload is a loop: it stops.
+echo "error: tracery: reload needed" > "$dir/reply-eval"
+printf '{"motion": {"moves": "omarchy"}}\n' > "$cfg"; settle 0.9
+tt reloaded >/dev/null; settle 0.6
+before=$(calls 'hyprctl reload')
+tt reloaded >/dev/null; settle 0.6
+check "a reload loop is cut off: no reload after the next config reload" "$(( $(calls 'hyprctl reload') - before ))" "0"
+check "...and it says so, once" "$(st '.status | test("still had")'),$(grep -c 'still had' "$dir/calls.txt")" "true,1"
+rm "$dir/reply-eval"
+tt reloaded >/dev/null; settle 0.4
+check "...the look wasn't marked as refused: the next reload applies it" "$(st .state)" "applied"
+
+# Hyprland refuses a look: said once, reloaded, and the last good look
+# stands in on later reloads.
+printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 0.9
+tt reloaded >/dev/null; settle 0.4
+good=$(last_eval)
+echo 'error: hl.animation: no such animation leaf "windowsMove"' > "$dir/reply-eval"
+printf '{"motion": {"moves": "spring", "open": "fade"}}\n' > "$cfg"; settle 0.9
+check "a refused look is said once" "$(grep -c "couldn't apply your look.*no such animation leaf" "$dir/calls.txt")" "1"
+check "...the state says what Hyprland said" "$(st .state),$(st '.status | test("no such animation leaf")')" "error,true"
+rm "$dir/reply-eval"
+n=$(evals); tt reloaded >/dev/null; settle 0.4
+check "...after the reload, the last good look is applied instead" "$(( $(evals) - n )),$([ "$(last_eval)" = "$good" ] && echo same)" "1,same"
+echo 'error: hl.animation: no such animation leaf "windowsMove"' > "$dir/reply-eval"
+printf '{"motion": {"moves": "spring", "open": "slide"}}\n' > "$cfg"; settle 0.9
+tt reloaded >/dev/null; settle 0.4
+check "the last good look refused too (after a reload): nothing stands in" "$(st .lastGood)" "0"
+rm "$dir/reply-eval"
+n=$(evals); tt reloaded >/dev/null; settle 0.4
+check "...and nothing is sent on the next reload (no loop)" "$(( $(evals) - n ))" "0"
+check "...still one notification per distinct error" "$(grep -c "couldn't apply your look.*no such animation leaf" "$dir/calls.txt")" "1"
+printf '{"motion": {"moves": "spring", "open": "grow"}}\n' > "$cfg"; settle 0.9
+check "a new look is tried again" "$(st .state),$(last_eval | grep -c gnomed)" "applied,2"
+
+# No answer from Hyprland: not the look's fault, nothing reloaded.
+printf '#!/bin/sh\nexit 1\n' > "$dir/reply-eval.sh"
+mv "$dir/bin/hyprctl" "$dir/hyprctl.real"
+printf '#!/bin/sh\ncase "$1" in eval) echo "hyprctl eval" >> "%s/calls.txt"; echo "HYPRLAND_INSTANCE_SIGNATURE was not set!" ; exit 3 ;; *) exec "%s/hyprctl.real" "$@" ;; esac\n' "$dir" "$dir" > "$dir/bin/hyprctl"; chmod +x "$dir/bin/hyprctl"
+before=$(calls 'hyprctl reload'); notes=$(calls 'notify-send')
+tt reloaded >/dev/null; settle 0.4
+check "no Hyprland: an error, no reload, no notification" "$(st .state),$(( $(calls 'hyprctl reload') - before )),$(( $(calls 'notify-send') - notes ))" "error,0,0"
+mv "$dir/hyprctl.real" "$dir/bin/hyprctl"
+tt reloaded >/dev/null; settle 0.4
+check "...and fine again once it answers" "$(st .state)" "applied"
+
+# A broken file: the look stays, nothing is saved over it, one notification.
+n=$(evals)
+printf '{"motion": {"moves": "spring",}}\n' > "$cfg"; settle 1
+check "a broken file is reported, and the look is kept" "$(st '.problem | test("valid JSON")'),$(st .moves),$(( $(evals) - n ))" "true,spring,0"
+cp "$cfg" "$dir/broken.json"
+check "...set refuses, and says why" "$(tt setting motion.open '"fade"' | cut -c1-9)" "not saved"
+check "...and the file is untouched" "$(cmp -s "$dir/broken.json" "$cfg" && echo same)" "same"
+check "...one notification says so" "$(grep -c "Tracery's settings file has a problem" "$dir/calls.txt")" "1"
+printf '{"motion": {"moves": "spring", "workspaces": "fade"}, "_mine": "kept"}\n' > "$cfg"; settle 0.9
+check "fixed: the problem clears and the new look applies" "$(st .problem),$(last_eval | grep -c 'style = "fade"')" ",1"
+
+# A bad value: that key's default, a problem, saving paused.
+printf '{"motion": {"moves": "sprung", "workspaces": "fade"}}\n' > "$cfg"; settle 1
+check "a bad value keeps its default and pauses saving" "$(st .moves),$(st '.problem | test("motion.moves")'),$(tt setting motion.open '"fade"' | cut -c1-9)" "omarchy,true,not saved"
+printf '{"motion": {"moves": "spring", "workspaces": "fade"}, "_mine": "kept"}\n' > "$cfg"; settle 0.9
+
+# Saving keeps keys Tracery doesn't know.
+tt setting tiled.glow.range 12 >/dev/null; settle 0.4
+check "a save keeps unknown keys and the rest" "$(file ._mine),$(file .motion.workspaces),$(file .tiled.glow.range)" '"kept","fade",12'
+check "set refuses unknown settings and bad values" "$(tt setting motion.wobble 1 | cut -c1-9),$(tt setting motion.duration 9 | cut -c1-9)" "not saved,not saved"
+
+# A change the watcher missed (a symlink replaced) isn't saved over.
+cp "$cfg" "$dir/target.json"; rm "$cfg"; ln -s "$dir/target.json" "$cfg"; settle
+rm "$cfg"; jq '._marker = "kept"' "$dir/target.json" > "$cfg"; settle
+tt setting motion.open '"slide"' >/dev/null; settle 0.4
+check "a symlink replaced by a plain file: the next save keeps what's there" "$(file ._marker),$(file .motion.open)" '"kept","slide"'
+
+# An in-place save (an editor truncating first): no notification, no reload.
+before=$(grep -c "settings file has a problem" "$dir/calls.txt"); r=$(calls 'hyprctl reload')
+text=$(cat "$cfg"); : > "$cfg"; sleep 0.15; printf '%s\n' "$text" > "$cfg"; settle 1
+check "an in-place save neither notifies nor reloads" "$(( $(grep -c "settings file has a problem" "$dir/calls.txt") - before )),$(( $(calls 'hyprctl reload') - r ))" "0,0"
+
+# A failed save: rolled back to what's on disk, and said.
+chmod 444 "$cfg"; chmod 555 "$home/.config/omarchy"
+check "a save that fails..." "$(tt setting motion.open '"grow"')" "saved"
+settle 0.4
+check "...rolls back and says so" "$(st '.saveError | test("couldn.t be saved")'),$(file .motion.open)" 'true,"slide"'
+chmod 755 "$home/.config/omarchy"; chmod 644 "$cfg"
+tt setting motion.open '"grow"' >/dev/null; settle 0.4
+check "...until a save works" "$(st .saveError),$(file .motion.open)" ',"grow"'
+
+# Turned off: reload only if Hyprland has Tracery's look.
+echo "false" > "$dir/reply-repl"; r=$(calls 'hyprctl reload')
+tt service false >/dev/null; settle 0.8
+check "turned off with nothing of Tracery's in Hyprland: no reload" "$(( $(calls 'hyprctl reload') - r ))" "0"
+tt service true >/dev/null; settle 1
+echo "true" > "$dir/reply-repl"; r=$(calls 'hyprctl reload')
+tt service false >/dev/null; settle 0.8
+check "turned off with Tracery's look in Hyprland: a reload gives Omarchy's back" "$(( $(calls 'hyprctl reload') - r ))" "1"
+rm "$dir/reply-repl"
+
+# Started on a broken file: nothing new applied at all.
+printf '{nope\n' > "$cfg"; n=$(evals)
+tt service true >/dev/null; settle 1.2
+check "started on a broken file: nothing is applied" "$(st .hasSettings),$(( $(evals) - n ))" "false,0"
+tt reloaded >/dev/null; settle 0.4
+check "...not even after a config reload" "$(( $(evals) - n ))" "0"
+
+check "the command's status is JSON" "$(XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" call tracery status 2>/dev/null | jq -r .version)" "0.1.0"
 
 if grep -E "ReferenceError|TypeError|is not defined|Cannot assign|Unable to assign|unavailable|Failed to load|failed to load" "$dir/log.txt" >/dev/null; then
   echo "not ok - QML errors in the log:"; grep -E "ReferenceError|TypeError|is not defined|Cannot assign|Unable to assign|unavailable|Failed to load|failed to load" "$dir/log.txt" | head -20 | sed 's/^/    /'; fail=1
 else
   echo "ok - no QML errors in the log"
 fi
-[ $fail = 0 ] || { echo "--- log"; tail -40 "$dir/log.txt"; }
+[ $fail = 0 ] || { echo "--- log"; tail -60 "$dir/log.txt"; echo "--- calls"; tail -30 "$dir/calls.txt"; }
 exit $fail

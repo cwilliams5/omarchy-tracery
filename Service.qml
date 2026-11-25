@@ -1,9 +1,28 @@
 import QtQuick
 import Quickshell
+import Quickshell.Io
+import Quickshell.Hyprland
 import qs.Commons
+import "Settings.js" as Settings
+import "Generator.js" as Generator
 
 // Tracery's service: applies the look in ~/.config/omarchy/tracery.json to
-// the running Hyprland. (A1 skeleton: it only says it started.)
+// the running Hyprland, and takes it off again.
+//
+// Tracery's settings are Hyprland's own (animations, curves, the glow). An
+// Omarchy plugin can't add lines to hyprland.lua, so this sends them as Lua
+// with `hyprctl eval` (Generator.js writes it):
+//   - when the plugin starts, once tracery.json is read;
+//   - after every Hyprland config reload, which starts Hyprland's Lua afresh
+//     and so drops everything applied at runtime;
+//   - when tracery.json changes.
+// A change that sets more than before applies in place, with no reload. One
+// that sets less (the glow switched off, a choice put back to Omarchy's) can
+// only be undone by a config reload, which gives back every value from the
+// config files: the chunk answers "reload needed", this reloads, and the
+// smaller look is applied on the configreloaded that follows. Turning the
+// plugin off (or removing it, or a shell restart) reloads too, so Omarchy's
+// look is back with nothing of Tracery's left.
 Item {
   id: root
 
@@ -12,6 +31,385 @@ Item {
   property var manifest: null
 
   readonly property string version: "0.1.0"
+  // Outside the plugin folder on purpose: Omarchy reloads a plugin whenever
+  // anything in its folder changes, and an update replaces the folder.
+  readonly property string settingsPath: Quickshell.env("HOME") + "/.config/omarchy/tracery.json"
+
+  // --- settings ---------------------------------------------------------
+
+  // The settings in use: the last good read (null until one, so a file
+  // broken at start-up applies nothing new and Omarchy's look stays).
+  property var settings: null
+  // The parsed file, unknown keys included, that saves change (null while
+  // the file can't be read).
+  property var data: null
+  // The text the settings in memory came from, and the text on disk as last
+  // read or saved (to go back to after a failed save).
+  property string memoryText: ""
+  property string diskText: ""
+  property bool fileExists: false
+  property var notes: []
+  // What's wrong with the file (bad JSON, a bad value, unreadable): saving
+  // is paused until it's fixed, so a click never overwrites what was typed.
+  property string settingsError: ""
+  // The last save failed: memory went back to what's on disk.
+  property string saveError: ""
+  readonly property string settingsProblem: settingsError !== "" ? settingsError : saveError
+
+  // --- Hyprland ---------------------------------------------------------
+
+  // "" before the first answer, "applied", "error".
+  property string state: ""
+  // Tracery's own summary from Hyprland ("applied 4", "applied 0, stood
+  // down: ..."), or what went wrong.
+  property string statusText: ""
+  // The last chunk Hyprland took, and the ones it refused. A refused look is
+  // never sent again on its own (a reload would bring it straight back and
+  // fail again); the last good one stands in for it.
+  property string lastGoodCode: ""
+  property var failedCodes: ({})
+  property int failedCount: 0
+  // Set when this reloaded Hyprland for a "reload needed", until a look is
+  // applied: a second "reload needed" then is a loop, not a reload.
+  property bool reloadedForApply: false
+  // Errors already shown as a notification, so a broken look doesn't notify
+  // again on every config reload.
+  property var notified: ({})
+
+  // --- reading tracery.json ---------------------------------------------
+
+  FileView {
+    id: settingsFile
+    path: root.settingsPath
+    watchChanges: true
+    printErrors: false
+    onFileChanged: reload()
+    onLoaded: {
+      root.fileExists = true
+      root.readText(text())
+    }
+    onLoadFailed: function(error) {
+      if (root.reattaching) return
+      // Only a file that isn't there means "no settings": Omarchy's look.
+      // One that's there but can't be read is a problem, like bad JSON.
+      if (error !== FileViewError.FileNotFound) {
+        root.fileExists = true
+        root.memoryText = ""
+        root.diskText = ""
+        root.data = null
+        root.settingsError = "it couldn't be read (" + FileViewError.toString(error) + ")"
+        return
+      }
+      root.fileExists = false
+      root.readText("")
+    }
+    onSaved: {
+      root.diskText = root.memoryText
+      root.saveError = ""
+    }
+    onSaveFailed: function(error) {
+      // Back to what's on disk (memory had already moved on), then say so.
+      var disk = root.diskText
+      root.memoryText = "\u0000"
+      root.readText(disk)
+      root.saveError = "it couldn't be saved (" + FileViewError.toString(error) + "; is it, or its folder, read-only?)"
+    }
+  }
+
+  function readText(text) {
+    text = text === undefined || text === null ? "" : String(text)
+    if (text === root.memoryText && root.settingsError === "" && root.settings !== null) return
+    var read = Settings.read(text)
+    root.memoryText = text
+    root.diskText = text
+    root.notes = read.notes
+    for (var i = 0; i < read.notes.length; i++) console.log("tracery: " + root.settingsPath + ": " + read.notes[i])
+    if (!read.readable) {
+      // Nothing in it can be trusted: keep the look as it is.
+      root.data = null
+      root.settingsError = read.problems.join("; ")
+      return
+    }
+    root.data = read.data
+    root.settingsError = read.problems.join("; ")
+    root.settings = read.settings
+    applySoon.restart()
+  }
+
+  // An editor saving in place empties the file for a moment; the look
+  // changes only once the file has settled.
+  Timer {
+    id: applySoon
+    interval: 250
+    onTriggered: root.applyLook("settings read")
+  }
+
+  // A problem is notified once it has lasted half a second (the same in-place
+  // save), and a later one again once the first has cleared.
+  property string notifiedProblem: ""
+  onSettingsProblemChanged: {
+    if (root.settingsProblem === "") {
+      root.notifiedProblem = ""
+      problemNotice.stop()
+    } else {
+      problemNotice.restart()
+    }
+  }
+  Timer {
+    id: problemNotice
+    interval: 500
+    onTriggered: {
+      var problem = root.settingsProblem
+      if (problem === "" || problem === root.notifiedProblem) return
+      root.notifiedProblem = problem
+      console.warn("tracery: " + root.settingsPath + ": " + problem)
+      var effect = root.settingsError !== ""
+        ? (root.settings === null ? "Omarchy's look is shown until it's fixed." : "Tracery keeps the look it had, and won't save changes over the file until it's fixed.")
+        : "Changes can't be saved."
+      root.notify("Tracery's settings file has a problem", root.settingsPath + ": " + problem + ". " + effect)
+    }
+  }
+
+  // --- saving -------------------------------------------------------------
+
+  // Reads the file again right before a change is saved, so a change the
+  // watcher missed (a symlinked file replaced: the watch stays on the old
+  // target) is never saved over.
+  function refreshFromDisk() {
+    diskCheck.path = root.settingsPath
+    diskCheck.reload()
+    var text = diskCheck.text()
+    if (text !== "" && text !== root.memoryText) {
+      console.log("tracery: " + root.settingsPath + " changed on disk unseen; read it again before saving")
+      root.readText(text)
+      root.reattachSettingsFile()
+    }
+  }
+
+  // Points the watching FileView at the path afresh, after a change it
+  // missed, or once a first save has created the file (a watch on a file
+  // that doesn't exist never fires).
+  property bool reattaching: false
+  function reattachSettingsFile() {
+    root.reattaching = true
+    settingsFile.path = ""
+    settingsFile.path = Qt.binding(function() { return root.settingsPath })
+    root.reattaching = false
+  }
+
+  // blockAllReads: text() waits for the read, so the check is done before
+  // the save.
+  FileView {
+    id: diskCheck
+    blockAllReads: true
+    printErrors: false
+  }
+
+  // Changes one setting ("motion.moves", "spring") and saves it. Returns
+  // what happened, in words: "saved", or "not saved: <why>".
+  function setSetting(path, value) {
+    root.refreshFromDisk()
+    if (root.settingsError !== "") return "not saved: " + root.settingsPath + ": " + root.settingsError
+    var change = Settings.withChange(root.data || {}, path, value)
+    if (!change.ok) return "not saved: " + change.why
+    var text = Settings.serialize(change.data)
+    if (text === root.memoryText) return "saved (unchanged)"
+    var created = !root.fileExists
+    // Memory moves to the new text now; diskText stays until onSaved, so a
+    // failed save can go back to it.
+    var disk = root.diskText
+    root.readText(text)
+    root.diskText = disk
+    settingsFile.setText(text)
+    if (created) {
+      root.fileExists = true
+      Qt.callLater(root.reattachSettingsFile)
+    }
+    console.log("tracery: set " + path + " = " + JSON.stringify(value))
+    return "saved"
+  }
+
+  // --- applying -----------------------------------------------------------
+
+  function applyLook(reason) {
+    if (root.settings === null) {
+      console.log("tracery: nothing to apply yet (" + reason + ")")
+      return
+    }
+    var code = Generator.chunk(root.settings, { version: root.version })
+    if (root.failedCodes[code]) {
+      if (root.lastGoodCode === "" || root.failedCodes[root.lastGoodCode]) {
+        console.log("tracery: not applying a look Hyprland refused (" + reason + ")")
+        return
+      }
+      code = root.lastGoodCode
+      reason += ", the last look that worked"
+    }
+    root.send({ kind: "apply", code: code, label: "applying (" + reason + ")" })
+  }
+
+  // One hyprctl at a time; a request made meanwhile waits, and only the
+  // latest waiting one runs. Each runs under `timeout`: hyprctl waits
+  // forever on a socket that accepts and never answers.
+  property var running: null
+  property var queued: null
+  function send(request) {
+    if (hyprctl.running) {
+      root.queued = request
+      return
+    }
+    root.running = request
+    if (request.label) console.log("tracery: " + request.label)
+    var argv = ["timeout", "5", "hyprctl"]
+    if (request.kind === "apply") argv = argv.concat(["eval", request.code])
+    else if (request.kind === "status") argv = argv.concat(["repl", "type(rawget(_G, \"tracery\")) == \"table\" and tostring(tracery.status) or \"nothing applied\""])
+    else if (request.kind === "reload") argv = argv.concat(["reload"])
+    hyprctl.command = argv
+    hyprctl.running = true
+  }
+
+  Process {
+    id: hyprctl
+    stdout: StdioCollector { id: hyprctlOut }
+    onExited: function(exitCode) {
+      var request = root.running
+      root.running = null
+      if (request) root.handleReply(request, String(hyprctlOut.text || "").trim(), exitCode)
+      if (root.queued && !hyprctl.running) {
+        var next = root.queued
+        root.queued = null
+        root.send(next)
+      }
+    }
+  }
+
+  function handleReply(request, reply, exitCode) {
+    if (request.kind === "status") {
+      if (exitCode === 0 && reply !== "") root.statusText = reply
+      console.log("tracery: " + root.statusText)
+      return
+    }
+    if (request.kind === "reload") return
+    // apply
+    if (exitCode === 0 && reply === "ok") {
+      root.state = "applied"
+      root.lastGoodCode = request.code
+      root.reloadedForApply = false
+      if (!root.queued) root.send({ kind: "status" })
+      return
+    }
+    if (reply === "error: tracery: reload needed") {
+      if (root.reloadedForApply) {
+        // Reloading again would only loop. Nothing was applied (the chunk
+        // stops before changing anything) and the look itself isn't at
+        // fault, so it isn't marked as refused: the next config reload
+        // tries once more.
+        var stuck = "Hyprland still had Tracery's earlier look after a reload"
+        root.state = "error"
+        root.statusText = stuck
+        console.warn("tracery: " + stuck)
+        if (!root.notified[stuck]) {
+          root.notified[stuck] = true
+          root.notify("Tracery couldn't apply your look", stuck + ".")
+        }
+        return
+      }
+      root.reloadedForApply = true
+      root.send({ kind: "reload", label: "reloading Hyprland to take off what the new look doesn't set" })
+      return
+    }
+    if (reply.indexOf("error:") !== 0) {
+      // No answer at all (no Hyprland, or it hung): not the look's fault.
+      root.state = "error"
+      root.statusText = exitCode === 124 ? "Hyprland didn't answer" : "hyprctl failed (exit " + exitCode + ")" + (reply ? ": " + reply : "")
+      console.warn("tracery: " + root.statusText)
+      return
+    }
+    root.fail(request, reply)
+  }
+
+  // Hyprland refused the look (an option it doesn't know, a Lua error):
+  // remember it, say so once, and reload so nothing half-applied stays.
+  // The configreloaded that follows applies the last good look, if any.
+  function fail(request, why) {
+    if (root.failedCount > 50) {
+      root.failedCodes = ({})
+      root.failedCount = 0
+    }
+    root.failedCodes[request.code] = true
+    root.failedCount++
+    if (request.code === root.lastGoodCode) root.lastGoodCode = ""
+    root.state = "error"
+    root.statusText = why
+    console.warn("tracery: Hyprland refused the look: " + why)
+    if (!root.notified[why]) {
+      root.notified[why] = true
+      root.notify("Tracery couldn't apply your look", why + "\nOmarchy's look is shown meanwhile.")
+    }
+    root.send({ kind: "reload", label: "reloading Hyprland to undo the part that applied" })
+  }
+
+  function notify(title, body) {
+    Quickshell.execDetached(["notify-send", "-a", "Tracery", title, body])
+  }
+
+  Connections {
+    target: Hyprland
+    function onRawEvent(event) {
+      if (event && String(event.name) === "configreloaded") root.configReloaded()
+    }
+  }
+
+  function configReloaded() {
+    // A file that didn't exist yet has no working watch: look again.
+    if (!root.fileExists) settingsFile.reload()
+    root.applyLook("config reloaded")
+  }
+
+  // The plugin is going away (turned off, removed, the shell restarting):
+  // if Hyprland has Tracery's look, reload it, which gives back every value
+  // from the config files. Fire and forget; this object is ending.
+  Component.onDestruction: Quickshell.execDetached(["sh", "-c",
+    "r=$(timeout 3 hyprctl repl 'type(rawget(_G, \"tracery\")) == \"table\" and tracery.loaded_by == \"plugin\"' 2>/dev/null); "
+    + "[ \"$r\" = true ] && timeout 3 hyprctl reload >/dev/null 2>&1; exit 0"])
 
   Component.onCompleted: console.log("tracery: started " + root.version)
+
+  // --- commands: omarchy-shell tracery <fn> ---------------------------------
+
+  ShellIpc {
+    target: "tracery"
+
+    // What Tracery is doing, as JSON.
+    function status(): string {
+      return JSON.stringify({
+        version: root.version,
+        state: root.state,
+        status: root.statusText,
+        settingsFile: root.settingsPath,
+        settingsProblem: root.settingsProblem,
+        notes: root.notes,
+        settings: root.settings
+      }, null, 2)
+    }
+
+    // Applies the look again now.
+    function apply(): string {
+      settingsFile.reload()
+      root.applyLook("asked to")
+      return "applying"
+    }
+
+    // Changes one setting: `omarchy-shell tracery set motion.moves '"spring"'`
+    // (the value is JSON: strings in quotes, numbers and true/false bare).
+    function set(path: string, value: string): string {
+      var parsed
+      try {
+        parsed = JSON.parse(value)
+      } catch (error) {
+        return "not saved: the value should be JSON, like '\"spring\"', 0.3 or true"
+      }
+      return root.setSetting(path, parsed)
+    }
+  }
 }
