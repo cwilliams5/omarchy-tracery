@@ -131,8 +131,10 @@ regime, with a README whose "why this exists" is CLAUDE.md's design list.
      `appearance.motion*` rows in `omarchy-menu.jsonc`.
   4. `omarchy plugin add https://github.com/cwilliams5/omarchy-tracery`
      (private: gh's credentials), then `omarchy plugin enable
-     io.github.cwilliams5.tracery` (service + panel: it goes in
-     `plugins[]`). `omarchy plugin validate` passes (2026-11-25).
+     io.github.cwilliams5.tracery`. With the bar-widget kind (C6) that puts
+     the icon on the top bar and lists Tracery only through it: hide the
+     icon with its switch, never by dragging it off (that turns Tracery
+     off). `omarchy plugin validate` passes (2026-11-25).
   5. Cody opens the panel (`omarchy-shell tracery open`; a key of his
      choosing), and presses "Add" for Appearance > Tracery if he wants it.
   6. Dotfiles: add Tracery to `plugins.yaml`, `chezmoi add` tracery.json,
