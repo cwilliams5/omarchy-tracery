@@ -11,6 +11,7 @@
 #
 #   tests/nested.test.sh            run it (about 30 s)
 #   KEEP=1 tests/nested.test.sh     leave the nested Hyprland running after
+#   TRACERY_NESTED=tracery-nested-x tests/nested.test.sh   a separate one
 set -uo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 nested=$repo/tests/nested.sh
@@ -26,7 +27,7 @@ trap cleanup EXIT
 "$nested" stop >/dev/null
 "$nested" start >/dev/null || { echo "not ok - the nested Hyprland didn't start"; exit 1; }
 # shellcheck disable=SC1091
-source "$XDG_RUNTIME_DIR/tracery-nested/env"
+source "$XDG_RUNTIME_DIR/${TRACERY_NESTED:-tracery-nested}/env"
 home=$NESTED_HOME
 cfgfile=$home/.config/omarchy/tracery.json
 
@@ -126,6 +127,12 @@ check "opening windows slide: applied in place, no reload" "$(anim windowsIn | j
 jq '.motion.duration = 0.6 | .motion.bounce = 0.4' "$cfgfile" > "$dir/t.json" && cat "$dir/t.json" > "$cfgfile"
 sleep 0.8
 check "a slower, bouncier spring: in place too" "$(( $(grep -c "reloading Hyprland" "$dir/log.txt") - reloads_before )),$(anim windowsMove | jq -r .c)" "0,spring:traceryMove"
+
+# An editor saving in place empties the file for a moment: the look must
+# not flash to Omarchy's (which would reload Hyprland twice).
+reloads_before=$(grep -c "reloading Hyprland" "$dir/log.txt")
+text=$(cat "$cfgfile"); : > "$cfgfile"; sleep 0.15; printf '%s\n' "$text" > "$cfgfile"; sleep 1
+check "an in-place save doesn't reload Hyprland" "$(( $(grep -c "reloading Hyprland" "$dir/log.txt") - reloads_before )),$(applied)" "0,4"
 
 # Omarchy's Animations Off wins (rule 4).
 "$nested" toggle no-animations on

@@ -1,0 +1,150 @@
+[
+  {
+    "name": "no-reload-check",
+    "file": "Generator.js",
+    "find": "      if not mine[key] then error(\\\"tracery: reload needed\\\", 0) end",
+    "replace": "      if false then error(\\\"tracery: reload needed\\\", 0) end",
+    "why": "a look that sets less applies in place, leaving the old values in Hyprland"
+  },
+  {
+    "name": "toggles-ignored",
+    "file": "Generator.js",
+    "find": "      if off[name] then skip = name end",
+    "replace": "",
+    "why": "Animations Off no longer wins (rule 4)"
+  },
+  {
+    "name": "quote-unescaped",
+    "file": "Generator.js",
+    "find": "code !== 0x22 && code !== 0x5c",
+    "replace": "code !== 0x5c",
+    "why": "a double quote reaches the Lua raw (rule 1)"
+  },
+  {
+    "name": "backslash-unescaped",
+    "file": "Generator.js",
+    "find": "code !== 0x22 && code !== 0x5c",
+    "replace": "code !== 0x22",
+    "why": "a backslash reaches the Lua raw (rule 1)"
+  },
+  {
+    "name": "spring-unclamped",
+    "file": "Generator.js",
+    "find": "  var t = clamp(duration, 0.1, 1.5, 0.29)",
+    "replace": "  var t = typeof duration === \"number\" ? duration : 0.29",
+    "why": "a bad duration from a Settings bug reaches Hyprland (rule 1)"
+  },
+  {
+    "name": "identifier-unchecked",
+    "file": "Generator.js",
+    "find": "      if (!IDENTIFIER.test(key)) throw new Error(\"not a Lua identifier: \" + key)",
+    "replace": "",
+    "why": "any object key becomes Lua code"
+  },
+  {
+    "name": "glow-inactive-lit",
+    "file": "Generator.js",
+    "find": "color_inactive = \\\"rgba(00000000)\\\"",
+    "replace": "color_inactive = \\\"rgba(ffffff22)\\\"",
+    "why": "unfocused windows glow too"
+  },
+  {
+    "name": "keys-not-recorded",
+    "file": "Generator.js",
+    "find": "    else wanted[#wanted + 1] = step; keys[#keys + 1] = step.key end",
+    "replace": "    else wanted[#wanted + 1] = step end",
+    "why": "nothing remembers what was set, so less never reloads and off never undoes"
+  },
+  {
+    "name": "choice-any-string",
+    "file": "Settings.js",
+    "find": "    if (typeof value === \"string\" && field.values.indexOf(value) >= 0) return { ok: true, value: value }",
+    "replace": "    if (typeof value === \"string\") return { ok: true, value: value }",
+    "why": "a typo in tracery.json is taken as a choice"
+  },
+  {
+    "name": "range-unchecked",
+    "file": "Settings.js",
+    "find": "    if (typeof value !== \"number\" || !isFinite(value) || value < field.min || value > field.max) {",
+    "replace": "    if (typeof value !== \"number\") {",
+    "why": "out-of-range numbers are accepted"
+  },
+  {
+    "name": "broken-json-readable",
+    "file": "Settings.js",
+    "find": "    return { readable: false, settings: null, problems: problems, notes: notes, data: null }\n  }\n  if (!isObject(data)) {",
+    "replace": "    return { readable: true, settings: defaults(), problems: problems, notes: notes, data: {} }\n  }\n  if (!isObject(data)) {",
+    "why": "a typo in the file switches the look back to Omarchy's and saves over it"
+  },
+  {
+    "name": "unknown-keys-dropped",
+    "file": "Settings.js",
+    "find": "  var out = isObject(data) ? copy(data) : {}",
+    "replace": "  var out = {}",
+    "why": "a save drops everything else in the file"
+  },
+  {
+    "name": "refused-look-retried",
+    "file": "Service.qml",
+    "find": "    if (root.failedCodes[code]) {",
+    "replace": "    if (false) {",
+    "why": "a look Hyprland refused is sent again after every reload"
+  },
+  {
+    "name": "reload-loop",
+    "file": "Service.qml",
+    "find": "      if (root.reloadedForApply) {",
+    "replace": "      if (false) {",
+    "why": "a stuck \"reload needed\" reloads Hyprland forever"
+  },
+  {
+    "name": "no-undo-on-destruction",
+    "file": "Service.qml",
+    "find": "    + \"[ \\\"$r\\\" = true ] && timeout 3 hyprctl reload >/dev/null 2>&1; exit 0\"])",
+    "replace": "    + \"exit 0\"])",
+    "why": "turning Tracery off leaves its look in Hyprland (rule 3)"
+  },
+  {
+    "name": "broken-start-applies-defaults",
+    "file": "Service.qml",
+    "find": "    if (root.settings === null) {",
+    "replace": "    if (root.settings === null) root.settings = Settings.defaults()\n    if (false) {",
+    "why": "a file broken at start-up applies Omarchy's look over what Hyprland has"
+  },
+  {
+    "name": "no-reread-before-save",
+    "file": "Service.qml",
+    "find": "  function setSetting(path, value) {\n    root.refreshFromDisk()",
+    "replace": "  function setSetting(path, value) {",
+    "why": "a change the watcher missed is saved over"
+  },
+  {
+    "name": "save-while-broken",
+    "file": "Service.qml",
+    "find": "    if (root.settingsError !== \"\") return \"not saved: \" + root.settingsPath + \": \" + root.settingsError",
+    "replace": "",
+    "why": "a click overwrites a file with a problem"
+  },
+  {
+    "name": "error-taken-as-ok",
+    "file": "Service.qml",
+    "find": "    if (exitCode === 0 && reply === \"ok\") {",
+    "replace": "    if (exitCode === 0) {",
+    "why": "Hyprland's errors are ignored and the look counts as applied"
+  },
+  {
+    "name": "no-reapply-after-reload",
+    "file": "Service.qml",
+    "find": "    root.applyLook(\"config reloaded\")",
+    "replace": "",
+    "why": "every config reload silently drops the look"
+  },
+  {
+    "name": "no-settle-delay",
+    "file": "Service.qml",
+    "find": "    interval: 250\n    onTriggered: root.applyLook(\"settings read\")",
+    "replace": "    interval: 0\n    onTriggered: root.applyLook(\"settings read\")",
+    "nested": true,
+    "why": "an editor's in-place save flashes Omarchy's look and reloads twice"
+  }
+]

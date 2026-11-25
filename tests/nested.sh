@@ -14,6 +14,9 @@
 #   nested.sh toggle NAME on|off        an Omarchy toggle in the scratch HOME (reloads)
 #   nested.sh stop         stop it and everything inside
 #
+# TRACERY_NESTED=<name> runs a separate one (its own state folder and hidden
+# workspace), so two test runs at once don't stop each other's.
+#
 # What it loads, in Omarchy's order (~/.config/hypr/hyprland.lua):
 #   Omarchy's bootstrap and helpers, its default looknfeel, the two animation
 #   lines of its qconsole (tests/lua/omarchy_qconsole_anims.lua), the current
@@ -29,7 +32,9 @@
 # TEST-A, so they answer Hyprland's pings.
 set -euo pipefail
 
-state=$XDG_RUNTIME_DIR/tracery-nested
+name=${TRACERY_NESTED:-tracery-nested}
+[[ $name =~ ^tracery-nested[A-Za-z0-9_-]*$ ]] || { echo "TRACERY_NESTED must start with tracery-nested" >&2; exit 2; }
+state=$XDG_RUNTIME_DIR/$name
 here=$(cd "$(dirname "$0")" && pwd)
 
 run() { (source "$state/env" && "$@"); }
@@ -38,7 +43,7 @@ start() {
   if [[ -f $state/env ]]; then echo "already running (nested.sh stop)" >&2; exit 1; fi
   mkdir -p "$state"
   local home=$state/home
-  [[ $home == */tracery-nested/home ]] && rm -rf -- "$home"
+  [[ $home == "$XDG_RUNTIME_DIR"/tracery-nested*/home ]] && rm -rf -- "$home"
   mkdir -p "$home/.config/hypr" "$home/.config/omarchy" "$home/.local/state/omarchy/toggles/hypr" \
     "$home/.local/state/omarchy/current/theme" "$home/.cache" "$home/.local/share"
   echo "-- The toggles directory always needs a file (as Omarchy's flags.lua)." > "$home/.local/state/omarchy/toggles/hypr/flags.lua"
@@ -72,7 +77,7 @@ EOF
   local host_focus before instance
   host_focus=$(hyprctl activewindow -j | jq -r '.address // ""')
   before=$(hyprctl instances -j | jq -c '[.[].instance]')
-  hyprctl dispatch "hl.dsp.exec_cmd(\"env HOME=$home XDG_CONFIG_HOME=$home/.config XDG_STATE_HOME=$home/.local/state XDG_CACHE_HOME=$home/.cache XDG_DATA_HOME=$home/.local/share dbus-run-session -- Hyprland --config $state/hyprland.lua > $state/hyprland.log 2>&1\", { workspace = \"special:tracery-nested silent\", no_initial_focus = true })" >/dev/null
+  hyprctl dispatch "hl.dsp.exec_cmd(\"env HOME=$home XDG_CONFIG_HOME=$home/.config XDG_STATE_HOME=$home/.local/state XDG_CACHE_HOME=$home/.cache XDG_DATA_HOME=$home/.local/share dbus-run-session -- Hyprland --config $state/hyprland.lua > $state/hyprland.log 2>&1\", { workspace = \"special:$name silent\", no_initial_focus = true })" >/dev/null
   for _ in $(seq 100); do
     instance=$(hyprctl instances -j | jq -r --argjson before "$before" \
       '[.[] | select(.instance as $i | $before | index($i) | not)][0] // empty | "\(.instance) \(.wl_socket) \(.pid)"')
