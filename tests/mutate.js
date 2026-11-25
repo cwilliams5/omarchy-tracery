@@ -50,7 +50,7 @@ function runSuite(dir) {
   for (const [command, commandArgs] of commands) {
     const run = spawnSync(command, commandArgs, {
       cwd: dir, encoding: "utf8", timeout: 300000,
-      env: Object.assign({}, process.env, { TRACERY_NESTED: "tracery-nested-mutant" })
+      env: Object.assign({}, process.env, { TRACERY_NESTED: process.env.TRACERY_NESTED || "tracery-nested-mutant" })
     })
     const out = (run.stdout || "") + (run.stderr || "")
     for (const line of out.split("\n")) {
