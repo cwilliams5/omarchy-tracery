@@ -248,6 +248,34 @@ rm -f "$dir/reply-repl" "$dir/reply-animations"
 tt service false >/dev/null; settle 0.4; tt service true >/dev/null; settle 1.2
 check "a Hyprland with every leaf: windowsMove is back" "$(last_eval | grep -c 'leaf = "windowsMove"')" "1"
 
+# The running marker, for the menu row's when: (C7).
+marker="$dir/run/tracery/running"
+check "the running marker is there while the service runs" "$([ -s "$marker" ] && echo yes)" "yes"
+
+# The opt-in Omarchy menu row: added only on request, removed byte for byte.
+menufile="$home/.config/omarchy/extensions/omarchy-menu.jsonc"
+check "no menu file yet: state none" "$(ipc menu state)" "none"
+check "menu add with no file (or folder) yet" "$(ipc menu add)" "added"
+settle 0.5
+check "...creates it, and Omarchy's reader sees the row" "$(node -e '
+const fs=require("fs"),vm=require("vm"),c={};vm.runInNewContext(fs.readFileSync("/usr/share/omarchy/shell/plugins/menu/MenuModel.js","utf8"),c);
+const r=c.readMenuJsonc(fs.readFileSync(process.argv[1],"utf8")); console.log(r.map(x=>x.id+":"+x.action).join(" "))' "$menufile")" "appearance.tracery:omarchy-shell tracery open"
+check "...and state says ours" "$(ipc menu state)" "ours"
+check "menu remove" "$(ipc menu remove)" "removed"
+settle 0.4
+printf '// mine\n{\n  "go.x": {"label": "X", "action": "true"},\n}\n' > "$menufile"; cp "$menufile" "$dir/menu-before"
+ipc menu add >/dev/null; settle 0.4
+check "added to a file with other rows: a backup of the original is kept" "$(cmp -s "$dir/menu-before" "$menufile.tracery-backup" && echo same),$(grep -c 'go.x' "$menufile")" "same,1"
+check "adding again changes nothing" "$(ipc menu add)" "already there"
+ipc menu remove >/dev/null; settle 0.4
+check "removed: the file is byte for byte what it was" "$(cmp -s "$dir/menu-before" "$menufile" && echo same)" "same"
+printf '{\n  "appearance.tracery": {"label": "Not Tracery'"'"'s", "action": "true"}\n}\n' > "$menufile"
+check "a row by that id Tracery didn't write is left alone" "$(ipc menu add | cut -c1-11),$(ipc menu remove | cut -c1-11),$(ipc menu state)" "not changed,not changed,theirs"
+cp "$dir/menu-before" "$dir/menu-target"; rm "$menufile"; ln -s "$dir/menu-target" "$menufile"
+ipc menu add >/dev/null; settle 0.4
+check "a symlinked menu file stays a symlink; its target gets the row" "$([ -L "$menufile" ] && echo link),$(grep -c 'appearance.tracery' "$dir/menu-target")" "link,1"
+rm "$menufile"; cp "$dir/menu-before" "$menufile"
+
 # Turned off: reload only if Hyprland has Tracery's look.
 echo "false" > "$dir/reply-repl"; r=$(calls 'hyprctl reload')
 tt service false >/dev/null; settle 0.8
@@ -256,6 +284,13 @@ tt service true >/dev/null; settle 1
 echo "true" > "$dir/reply-repl"; r=$(calls 'hyprctl reload')
 tt service false >/dev/null; settle 0.8
 check "turned off with Tracery's look in Hyprland: a reload gives Omarchy's back" "$(( $(calls 'hyprctl reload') - r ))" "1"
+check "...and the running marker is gone" "$([ -e "$marker" ] && echo there || echo gone)" "gone"
+echo "someone-else" > "$marker"
+tt service true >/dev/null; settle 0.6
+check "a new instance writes its own marker" "$([ "$(cat "$marker")" != someone-else ] && echo mine)" "mine"
+token=$(cat "$marker"); echo "a-newer-instance" > "$marker"
+tt service false >/dev/null; settle 0.6
+check "an instance never removes a marker that isn't its own (a shell restart's race)" "$(cat "$marker")" "a-newer-instance"
 rm "$dir/reply-repl"
 
 # Started on a broken file: nothing new applied at all.

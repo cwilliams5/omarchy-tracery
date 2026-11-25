@@ -226,6 +226,17 @@ Design notes (2026-11-25, from Hyprland 0.56.2's source, before building):
   re-add (idempotent), a file with other rows and comments, a missing
   file, an unreadable or invalid file (refuse, say so), and the marker's
   lifecycle (start, disable, shell restart).
+  (2026-11-25, all but the panel it opens: `MenuRow.js` inserts one
+  comment line and one row line right after the file's opening brace (or a
+  whole object at the end of a file with no rows), and removes exactly
+  that text, so the file comes back byte for byte; tested against
+  Omarchy's own `MenuModel.js` reader. Refuses a file Omarchy couldn't
+  read, the `items` form, and a row by that id it didn't write.
+  `omarchy-shell tracery menu add|remove|state`; a `.tracery-backup` of
+  the original next to it; a symlinked file stays a symlink. The marker
+  `$XDG_RUNTIME_DIR/tracery/running` holds a per-instance token, so on a
+  shell restart the old instance never removes the new one's. The row's
+  action, `omarchy-shell tracery open`, arrives with C1.)
 
 ### D. Startup line (optional)
 

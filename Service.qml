@@ -6,6 +6,7 @@ import qs.Commons
 import "Settings.js" as Settings
 import "Generator.js" as Generator
 import "Looks.js" as Looks
+import "MenuRow.js" as MenuRow
 
 // Tracery's service: applies the look in ~/.config/omarchy/tracery.json to
 // the running Hyprland, and takes it off again.
@@ -453,15 +454,97 @@ Item {
     root.applyLook("config reloaded")
   }
 
+  // --- "Tracery is running", for the Omarchy menu row's when: ----------------
+
+  // A marker in $XDG_RUNTIME_DIR while this service runs (the menu row hides
+  // itself without it). Each instance writes its own token and removes the
+  // marker only if it still holds that token, so on a shell restart the old
+  // instance can't remove the new one's marker, whichever runs first.
+  readonly property string runDir: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/tracery"
+  readonly property string runToken: String(Date.now()) + "-" + Math.floor(Math.random() * 1e9)
+  function markRunning() {
+    Quickshell.execDetached(["sh", "-c", "mkdir -p \"$1\" && printf '%s\\n' \"$2\" > \"$1/running\"", "sh", root.runDir, root.runToken])
+  }
+
+  // --- the opt-in Omarchy menu row (MenuRow.js) ------------------------------
+
+  readonly property string menuPath: Quickshell.env("HOME") + "/.config/omarchy/extensions/omarchy-menu.jsonc"
+  FileView {
+    id: menuFile
+    blockAllReads: true
+    printErrors: false
+    property string backupText: ""
+    property string pendingWhat: ""
+    onSaved: console.log("tracery: Omarchy menu: " + pendingWhat)
+    onSaveFailed: function(error) {
+      console.warn("tracery: Omarchy menu: couldn't save " + root.menuPath + " (" + FileViewError.toString(error) + ")")
+      root.notify("Tracery couldn't change the Omarchy menu", root.menuPath + " couldn't be saved (" + FileViewError.toString(error) + ").")
+    }
+  }
+  FileView {
+    id: menuBackup
+    printErrors: false
+  }
+  // A first row with no menu file: its folder may not exist yet. The write
+  // waits for mkdir.
+  property string menuPending: ""
+  Process {
+    id: menuFolder
+    command: ["mkdir", "-p", root.menuPath.replace(/\/[^\/]*$/, "")]
+    onExited: {
+      var text = root.menuPending
+      root.menuPending = ""
+      if (text !== "") menuFile.setText(text)
+    }
+  }
+
+  // The menu file as it is now: its text, or null when there's none.
+  function readMenu() {
+    menuFile.path = ""
+    menuFile.path = root.menuPath
+    var text = menuFile.text()
+    if (text !== "" || menuFile.loaded) return text
+    return null
+  }
+
+  // "ours", "theirs" or "none" (MenuRow.state).
+  function menuRowState() {
+    return MenuRow.state(root.readMenu())
+  }
+
+  // Adds Appearance > Tracery to the Omarchy menu (or takes it out). Only
+  // ever on the user's request; never on start, stop or reload. Returns
+  // what happened, in words.
+  function setMenuRow(on) {
+    var text = root.readMenu()
+    var result = on ? MenuRow.add(text) : MenuRow.remove(text)
+    if (!result.ok) return "not changed: " + root.menuPath + ": " + result.why
+    if (!result.changed) return on ? "already there" : "not there"
+    // A copy of the file as it was, next to it, before the first change.
+    menuFile.pendingWhat = on ? "added Appearance > Tracery" : "removed Appearance > Tracery"
+    if (text === null) {
+      root.menuPending = result.text
+      menuFolder.running = true
+      return "added"
+    }
+    menuBackup.path = root.menuPath + ".tracery-backup"
+    menuBackup.setText(text)
+    menuFile.setText(result.text)
+    return on ? "added" : "removed"
+  }
+
   // The plugin is going away (turned off, removed, the shell restarting):
   // if Hyprland has Tracery's look, reload it, which gives back every value
-  // from the config files. Fire and forget; this object is ending.
+  // from the config files; and take the running marker away if it's still
+  // this instance's. Fire and forget; this object is ending.
   Component.onDestruction: Quickshell.execDetached(["sh", "-c",
-    "r=$(timeout 3 hyprctl repl 'type(rawget(_G, \"tracery\")) == \"table\" and tracery.loaded_by == \"plugin\"' 2>/dev/null); "
-    + "[ \"$r\" = true ] && timeout 3 hyprctl reload >/dev/null 2>&1; exit 0"])
+    "[ \"$(cat \"$1/running\" 2>/dev/null)\" = \"$2\" ] && rm -f \"$1/running\"; "
+    + "r=$(timeout 3 hyprctl repl 'type(rawget(_G, \"tracery\")) == \"table\" and tracery.loaded_by == \"plugin\"' 2>/dev/null); "
+    + "[ \"$r\" = true ] && timeout 3 hyprctl reload >/dev/null 2>&1; exit 0", "sh", root.runDir, root.runToken])
 
   Component.onCompleted: {
     console.log("tracery: started " + root.version)
+    root.markRunning()
     root.send({ kind: "leaves" })
   }
 
@@ -499,6 +582,15 @@ Item {
 
     // Back to the settings before the last look.
     function undo(): string { return root.undoLook() }
+
+    // The opt-in Omarchy menu row, Appearance > Tracery: menu add, menu
+    // remove, or menu state ("ours", "theirs", "none").
+    function menu(what: string): string {
+      if (what === "add") return root.setMenuRow(true)
+      if (what === "remove") return root.setMenuRow(false)
+      if (what === "state") return root.menuRowState()
+      return "menu add, menu remove or menu state"
+    }
 
     // The looks there are, as JSON.
     function looks(): string {
