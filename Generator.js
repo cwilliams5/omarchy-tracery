@@ -133,6 +133,16 @@ function gradient(colors, alpha, angle, base) {
   return { __gradient: { items: colorItems(colors), alpha: alpha, angle: angle, base: base || "active" } }
 }
 
+// A window class as Hyprland's rule regex (RE2, matched whole): every ASCII
+// character that isn't a letter, digit or underscore escaped, so the class
+// matches only itself. null for anything Settings wouldn't accept (empty,
+// too long, control characters).
+function classPattern(value) {
+  if (typeof value !== "string" || value.length === 0 || value.length > 128 || /[\u0000-\u001f\u007f]/.test(value)) return null
+  // (A space is literal in RE2, and RE2 refuses an escaped one.)
+  return value.replace(/[\x21-\x2f\x3a-\x40\x5b-\x5e\x60\x7b-\x7e]/g, "\\$&")
+}
+
 function speedFor(seconds, min, max, fallback) {
   return Math.round(clamp(seconds, min, max, fallback) * 100) / 10
 }
@@ -319,6 +329,22 @@ function plan(settings, env) {
         color: gradient(fShadow.colors, hex2(clamp(fShadow.opacity, 0.05, 1, 0.21)), null, "active")
       } } }
     })
+  }
+
+  // --- apps with their own way (window rules by class) ---
+
+  var apps = Array.isArray(s.apps) ? s.apps : []
+  for (var n = 0; n < apps.length && n < 50; n++) {
+    var app = apps[n] || {}
+    var pattern = classPattern(app.class)
+    if (pattern === null) continue
+    var args = { name: "tracery-app-" + n, match: { class: pattern } }
+    var effects = 0
+    if (app.animate === false) { args.no_anim = true; effects++ }
+    else if (app.open === "omarchy") { args.animation = "popin 87%"; effects++ }
+    else if (typeof app.open === "string" && own(OPEN_STYLES, app.open)) { args.animation = OPEN_STYLES[app.open]; effects++ }
+    if (app.dim === false) { args.no_dim = true; effects++ }
+    if (effects > 0) steps.push({ key: "rule:app-" + n, unless: [], kind: "rule", args: args })
   }
 
   if (used.spring) curves.push({ name: CURVES.spring, spec: springSpec })
@@ -579,6 +605,7 @@ if (typeof module !== "undefined") {
     PALETTE: PALETTE,
     FLOATING_TAG: FLOATING_TAG,
     spring: spring,
+    classPattern: classPattern,
     plan: plan,
     luaString: luaString,
     luaNumber: luaNumber,

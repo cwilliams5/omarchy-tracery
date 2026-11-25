@@ -147,24 +147,50 @@ Design notes (2026-11-25, from Hyprland 0.56.2's source, before building):
   have; the chunk checks each option with `hl.get_config` and skips
   missing ones. Both are listed in the status and notified once.
 
-- [ ] B1 Glow: range, falloff, brightness, colours from theme palette
+- [x] B1 Glow: range, falloff, brightness, colours from theme palette
   names (resolved at load) or a fixed colour, unfocused glow, sweep
   off/once (loop labelled as a battery cost, off by default), sweep speed.
-- [ ] B2 Border: width, gradient from palette names, angle, sweep once;
+  (2026-11-25: `tiled.glow` colours, unfocused, sweep once/off/loop,
+  sweep_time. The glow's "theme" stays the theme's border colours even
+  after Tracery changed the border in place: the chunk keeps the colours
+  Hyprland had before Tracery's first apply in the Lua state.)
+- [x] B2 Border: width, gradient from palette names, angle, sweep once;
   how it interacts with the no-gaps toggle (border 0) explained in the UI.
-- [ ] B3 Shadow/halo: colour and size only, scoped by the floating tag;
+  (2026-11-25: `tiled.border`; No Gaps stands the border and its sweep
+  down. The UI's explanation comes with C1.)
+- [x] B3 Shadow/halo: colour and size only, scoped by the floating tag;
   never `shadow.enabled` globally (rule 5). Test that tiled windows stay
   shadowless in nested Hyprland.
-- [ ] B4 Dim unfocused: strength, fade speed, per-app exceptions (a video
+  (2026-11-25: `floating.shadow` sets range, power, colour; never
+  enabled. Omarchy's floating mode, switched on at runtime by Super + L,
+  replaces those values without a reload, so the service applies again
+  on `changefloatingmode` (300 ms settle) when it styles the shadow;
+  checked in nested Hyprland. Tiled windows keep Omarchy's `no_shadow`
+  rule, untouched.)
+- [x] B4 Dim unfocused: strength, fade speed, per-app exceptions (a video
   player).
-- [ ] B5 Tiled vs floating: each decoration set per workspace type through
+  (2026-11-25: `tiled.dim` strength and fade (fadeDim); per-app
+  exceptions in B6.)
+- [x] B5 Tiled vs floating: each decoration set per workspace type through
   window rules on `omarchy-floating-workspace`. Check with Omarchy's
   titlebars on (they're on floating workspaces).
-- [ ] B6 Per-app rules: open/close style, decorations, dim exceptions per
+  (2026-11-25: `floating.{glow,border,dim}.same`: a border of their own
+  (`border_size`, `border_color` rule), no dim (`no_dim`), no glow
+  (`no_glow`, Hyprland 0.57; said to be missing on 0.56). Rules are exact:
+  see the design notes. Not yet checked with the titlebars plugin loaded;
+  the nested Hyprland has no titlebars package path.)
+- [x] B6 Per-app rules: open/close style, decorations, dim exceptions per
   app class; classes typed by the user go through the one quoting function
   (rule 1), tested with hostile input.
-- [ ] B7 Option existence check (rule 7) against `hyprctl descriptions` or
+  (2026-11-25: `apps` list, up to 50: open style, no animations
+  (`no_anim`), never dim. The class is matched exactly: ASCII punctuation
+  escaped for RE2 (a real RE2 checked in nested Hyprland), control
+  characters refused, then `luaString` like every string.)
+- [x] B7 Option existence check (rule 7) against `hyprctl descriptions` or
   `hl.get_config`, with one notification for anything missing.
+  (2026-11-25: options by `hl.get_config` in the chunk, leaves from
+  `hyprctl animations -j` once, a minimum Hyprland version for `no_glow`;
+  listed in the status, one notification.)
 
 ### C. The UI
 

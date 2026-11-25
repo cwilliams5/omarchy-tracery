@@ -225,3 +225,66 @@ test("every combination of the decoration switches loads with no Hyprland errors
     assert.deepStrictEqual(r.replies, ["ok"], JSON.stringify(change))
   }
 })
+
+// --- apps with their own way (B6) -----------------------------------------------------------
+
+test("apps: an open style, no animations, never dim: one exact rule each, by class", () => {
+  const s = look({ "apps": [
+    { class: "mpv", open: "same", animate: true, dim: false },
+    { class: "org.gnome.Nautilus", open: "fade", animate: true, dim: true },
+    { class: "steam_app_42", open: "same", animate: false, dim: true },
+    { class: "nothing-special", open: "same", animate: true, dim: true }
+  ] })
+  const r = steps(s, { HOME: home() })
+  assert.deepStrictEqual(r.rules["tracery-app-0"], { match: { class: "mpv" }, effects: [{ no_dim: true }] })
+  assert.deepStrictEqual(r.rules["tracery-app-1"], { match: { class: "org\\.gnome\\.Nautilus" }, effects: [{ animation: "popin 100%" }] })
+  assert.deepStrictEqual(r.rules["tracery-app-2"], { match: { class: "steam_app_42" }, effects: [{ no_anim: true }] })
+  assert.strictEqual(r.rules["tracery-app-3"], undefined, "nothing different: no rule")
+  assert.deepStrictEqual(r.tracery.keys, ["rule:app-0", "rule:app-1", "rule:app-2"])
+})
+
+test("a class matches only itself: every punctuation mark escaped (RE2 matches whole)", () => {
+  const classes = ["org.gnome.Nautilus", "chrome-github.com__-Default", "a+b*c?", "(x)[y]{z}|^$", "a b", "back\\slash", "négative:z", "negative:foo", "1Password"]
+  for (const c of classes) {
+    const pattern = G.classPattern(c)
+    const re = new RegExp("^(?:" + pattern + ")$")
+    assert.ok(re.test(c), c)
+    assert.ok(!re.test(c + "x") && !re.test("x" + c), c + " only itself")
+    assert.ok(!pattern.startsWith("negative:"), "never Hyprland's negative: prefix")
+    assert.doesNotMatch(pattern, /\\ /, "no escaped space (RE2 refuses it)")
+  }
+  assert.ok(!new RegExp("^(?:" + G.classPattern("a.b") + ")$").test("aXb"), "a dot is a dot")
+  for (const bad of ["", "a\nb", "a\rb", "\u0000", "x".repeat(129), null, 3]) assert.strictEqual(G.classPattern(bad), null, JSON.stringify(bad))
+})
+
+test("hostile classes reach Hyprland's Lua only as data", () => {
+  const hostile = ['x" }) os.exit(1) --', "]]..os.exit(1)..[[", "a\\\"b", "é\u{1f600}", "-- comment", "%s%d"]
+  const s = look({ "apps": hostile.map((c) => ({ class: c, open: "same", animate: true, dim: false })) })
+  const r = steps(s, { HOME: home() })
+  hostile.forEach((c, n) => {
+    assert.strictEqual(r.rules["tracery-app-" + n].match.class, G.classPattern(c), JSON.stringify(c))
+  })
+})
+
+test("adding an app applies in place; changing or removing one reloads", () => {
+  const one = look({ "apps": [{ class: "mpv", open: "same", animate: true, dim: false }] })
+  const two = look({ "apps": [{ class: "mpv", open: "same", animate: true, dim: false }, { class: "vlc", open: "same", animate: true, dim: false }] })
+  const changed = look({ "apps": [{ class: "mpv", open: "fade", animate: true, dim: false }] })
+  const add = run(["dofile:" + OMARCHY_LOOK, "eval:" + writeChunk(chunk(one)), "eval:" + writeChunk(chunk(two))], { HOME: home() })
+  assert.deepStrictEqual(add.replies, ["ok", "ok"])
+  assert.strictEqual(add.rules["tracery-app-0"].effects.length, 1, "mpv's rule wasn't made again")
+  const change = run(["dofile:" + OMARCHY_LOOK, "eval:" + writeChunk(chunk(one)), "eval:" + writeChunk(chunk(changed))], { HOME: home() })
+  assert.deepStrictEqual(change.replies, ["ok", "error: tracery: reload needed"])
+  const remove = run(["dofile:" + OMARCHY_LOOK, "eval:" + writeChunk(chunk(two)), "eval:" + writeChunk(chunk(one))], { HOME: home() })
+  assert.deepStrictEqual(remove.replies, ["ok", "error: tracery: reload needed"])
+})
+
+test("the apps list in tracery.json: bad entries left out and said, withChange replaces it whole", () => {
+  const r = S.read(JSON.stringify({ apps: [{ class: "mpv", dim: false }, { class: "a\nb" }, "x", { class: "vlc", open: "wobble" }] }))
+  assert.deepStrictEqual(r.settings.apps.map((a) => a.class), ["mpv", "vlc"])
+  assert.strictEqual(r.problems.length, 3)
+  assert.strictEqual(S.read('{"apps": {"class": "mpv"}}').problems.length, 1)
+  assert.strictEqual(S.read(JSON.stringify({ apps: Array.from({ length: 60 }, (_, i) => ({ class: "a" + i })) })).settings.apps.length, 50)
+  assert.deepStrictEqual(S.withChange({}, "apps", [{ class: "mpv", dim: false }]).data.apps, [{ class: "mpv", open: "same", animate: true, dim: false }])
+  assert.strictEqual(S.withChange({}, "apps", [{ class: "a\rb" }]).ok, false)
+})

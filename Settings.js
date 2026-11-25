@@ -130,6 +130,21 @@ var SCHEMA = {
         opacity: { type: "number", min: 0.05, max: 1, digits: 2, value: 0.21 }
       }
     }
+  },
+  // Apps that look or move their own way, by window class (as `hyprctl
+  // clients` shows it), matched exactly.
+  apps: {
+    type: "list",
+    max: 50,
+    item: {
+      class: { type: "text", max: 128, value: "" },
+      // How its windows open and close ("same": as everything else).
+      open: { type: "choice", values: ["same", "omarchy", "fade", "slide", "bigpop", "grow"], value: "same" },
+      // false: no animations at all for it (moves, opening, closing).
+      animate: { type: "boolean", value: true },
+      // false: it never dims (a video player).
+      dim: { type: "boolean", value: true }
+    }
   }
 }
 
@@ -146,7 +161,8 @@ function defaultsOf(spec) {
   for (var key in spec) {
     if (!own(spec, key)) continue
     var field = spec[key]
-    if (field.type === "group") out[key] = defaultsOf(field.fields)
+    if (field.type === "list") out[key] = []
+    else if (field.type === "group") out[key] = defaultsOf(field.fields)
     else if (field.type === "colors") out[key] = field.value.slice()
     else if (field.type) out[key] = field.value
     else out[key] = defaultsOf(field)
@@ -180,6 +196,18 @@ function checkValue(field, value) {
   if (field.type === "choice") {
     if (typeof value === "string" && field.values.indexOf(value) >= 0) return { ok: true, value: value }
     return { ok: false, why: "should be one of " + field.values.join(", ") }
+  }
+  if (field.type === "list") {
+    var listProblems = []
+    var items = readList(field, value, "", listProblems, [])
+    if (listProblems.length > 0) return { ok: false, why: listProblems[0].replace(/^: /, "") }
+    return { ok: true, value: items }
+  }
+  if (field.type === "text") {
+    // No control characters (a newline or carriage return in a class is
+    // never real, and is how Hyprforge's injection worked).
+    if (typeof value === "string" && value.length > 0 && value.length <= field.max && !/[\u0000-\u001f\u007f]/.test(value)) return { ok: true, value: value }
+    return { ok: false, why: "should be text of 1 to " + field.max + " characters, on one line" }
   }
   if (field.type === "colors") {
     var list = typeof value === "string" ? [value] : value
@@ -216,6 +244,10 @@ function readLevel(spec, data, path, out, problems, notes, skip) {
     }
     var field = spec[key]
     var value = data[key]
+    if (field.type === "list") {
+      out[key] = readList(field, value, where, problems, notes)
+      continue
+    }
     if (field.type === "group" || !field.type) {
       if (!isObject(value)) {
         problems.push(where + ": should be an object like {...}, not " + describe(value) + "; using the defaults")
@@ -231,6 +263,38 @@ function readLevel(spec, data, path, out, problems, notes, skip) {
       problems.push(where + ": " + describe(value) + " " + checked.why + "; using " + describe(field.value))
     }
   }
+}
+
+// A list of objects (the apps): each item read against field.item; an item
+// that isn't an object or lacks a good `class` is dropped (a problem).
+function readList(field, value, where, problems, notes) {
+  var out = []
+  if (!Array.isArray(value)) {
+    problems.push(where + ": should be a list like [{...}], not " + describe(value) + "; using none")
+    return out
+  }
+  for (var i = 0; i < value.length; i++) {
+    var at = where + "[" + i + "]"
+    if (out.length >= field.max) {
+      problems.push(where + ": more than " + field.max + " entries; the rest are left out")
+      break
+    }
+    if (!isObject(value[i])) {
+      problems.push(at + ": should be an object like {\"class\": \"mpv\"}, not " + describe(value[i]) + "; left out")
+      continue
+    }
+    var item = defaultsOf(field.item)
+    var itemProblems = []
+    readLevel(field.item, value[i], at, item, itemProblems, notes)
+    var classCheck = checkValue(field.item.class, value[i].class)
+    if (!classCheck.ok) {
+      problems.push(at + ".class: " + describe(value[i].class) + " " + classCheck.why + "; left out")
+      continue
+    }
+    for (var j = 0; j < itemProblems.length; j++) problems.push(itemProblems[j])
+    out.push(item)
+  }
+  return out
 }
 
 // text: the file's contents ("" or null when there's no file).

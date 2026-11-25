@@ -190,24 +190,36 @@ floaty=$(h clients -j | jq -r '.[] | select(.title == "floaty") | .address')
 check "...the floating window has Omarchy's tag" "$(h clients -j | jq -r '.[] | select(.title == "floaty") | .tags | index("omarchy-floating-workspace") != null')" "true"
 check "...and Tracery's floating border: 1 px" "$(h getprop "address:$floaty" border_size 2>/dev/null | tr -d '\n')" "1"
 
+# An app of its own (B6): never dims. The class has a dot and a dash, so a
+# real RE2 (Hyprland's) checks the escaping: it matches itself only.
+"$nested" window a.b 1 >/dev/null; "$nested" window aXb 1 >/dev/null
+jq '.apps = [{"class": "test-a.b", "dim": false}]' "$cfgfile" > "$dir/t.json" && cat "$dir/t.json" > "$cfgfile"
+wait_for 5 is_applied 11
+addr() { h clients -j | jq -r --arg t "$1" '.[] | select(.title == $t) | .address'; }
+check "an app's own rule applies to its windows only (RE2 takes the escaped class)" \
+  "$(h getprop "address:$(addr a.b)" no_dim | tr -d '\n'),$(h getprop "address:$(addr aXb)" no_dim | tr -d '\n')" "true,false"
+check "...with no config errors" "$(h configerrors | tr -d '\n')" ""
+h dispatch "hl.dsp.window.close({ window = \"address:$(addr aXb)\" })" >/dev/null
+h dispatch "hl.dsp.window.close({ window = \"address:$(addr a.b)\" })" >/dev/null
+
 # No Gaps wins over Tracery's border.
 "$nested" toggle window-no-gaps on
-wait_for 5 is_applied 7
-check "No Gaps on: Tracery's border, its sweep and the floating border stand down" "$(applied),$(opt general:border_size .int)" "7,0"
+wait_for 5 is_applied 8
+check "No Gaps on: Tracery's border, its sweep and the floating border stand down" "$(applied),$(opt general:border_size .int)" "8,0"
 "$nested" toggle window-no-gaps off
-wait_for 5 is_applied 10
-check "No Gaps off: they're back" "$(applied),$(opt general:border_size .int)" "10,4"
+wait_for 5 is_applied 11
+check "No Gaps off: they're back" "$(applied),$(opt general:border_size .int)" "11,4"
 
 # The shell dies (a crash): the look stays until the next config reload,
 # which then gives Omarchy's back with nothing to re-apply it.
 kill -9 "$qs_pid"; qs_pid=""
 sleep 0.3
-check "the shell gone: the look stays until the next reload" "$(applied)" "10"
+check "the shell gone: the look stays until the next reload" "$(applied)" "11"
 h reload >/dev/null; sleep 0.3
 check "...and the next reload takes it off" "$(applied),$(anim windowsMove)" "none,$OMARCHY_MOVE"
 start_qs
-wait_for 10 is_applied 10
-check "the shell back: so is the look" "$(applied)" "10"
+wait_for 10 is_applied 11
+check "the shell back: so is the look" "$(applied)" "11"
 
 check "no notifications along the way" "$(cat "$dir/calls.txt" 2>/dev/null | wc -l)" "0"
 check "no config errors at the end" "$(h configerrors | tr -d '\n')" ""
