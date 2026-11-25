@@ -592,10 +592,24 @@ function chunk(settings, meta) {
   lines.push("  tracery.status = \"applied \" .. #keys")
   lines.push("    .. (#skipped > 0 and (\", stood down: \" .. table.concat(skipped, \", \")) or \"\")")
   lines.push("    .. (#missing > 0 and (\", not in this Hyprland: \" .. table.concat(missing, \", \")) or \"\")")
+  // The status goes to a file the service reads, not back through `hyprctl
+  // repl`: every repl empties Hyprland's list of config errors.
+  lines.push("  local run = os.getenv(\"XDG_RUNTIME_DIR\")")
+  lines.push("  if run and run ~= \"\" then")
+  lines.push("    local file = io.open(run .. \"/tracery/status\", \"w\")")
+  lines.push("    if file then file:write(tracery.status, \"\\n\") file:close() end")
+  lines.push("  end")
   lines.push("  if #failed > 0 then error(\"tracery: \" .. table.concat(failed, \"; \"), 0) end")
   lines.push("  return tracery.status")
   lines.push("end)()")
-  return lines.join("\n")
+  var text = lines.join("\n")
+  // Hyprland reads a request in 1023-byte reads and reads again after a
+  // full one (HyprCtl.cpp), so a request of exactly k * 1023 bytes waits
+  // for more that never comes, freezing Hyprland until hyprctl gives up.
+  // The request is "/eval " and the chunk (ASCII only: luaString escapes
+  // everything else), so a chunk that would land there gets a space.
+  if ((6 + text.length) % 1023 === 0) text += " "
+  return text
 }
 
 if (typeof module !== "undefined") {

@@ -288,3 +288,31 @@ test("the apps list in tracery.json: bad entries left out and said, withChange r
   assert.deepStrictEqual(S.withChange({}, "apps", [{ class: "mpv", dim: false }]).data.apps, [{ class: "mpv", open: "same", animate: true, dim: false }])
   assert.strictEqual(S.withChange({}, "apps", [{ class: "a\rb" }]).ok, false)
 })
+
+// --- Hyprland's 1023-byte read (R1-L1) ---------------------------------------------------------
+
+test("no chunk is sent at a multiple of 1023 bytes (Hyprland would wait for more and freeze)", () => {
+  // The request is "/eval " and the chunk; app classes make its length
+  // anything, so sweep them, with a few looks around them.
+  const bases = [S.defaults(), look({ "motion.moves": "spring", "tiled.glow.enabled": true }), look({ "tiled.border.enabled": true, "floating.border.same": false })]
+  let hits = 0
+  for (const base of bases) {
+    for (let n = 1; n <= 128; n++) {
+      const s = JSON.parse(JSON.stringify(base))
+      s.apps = [{ class: "x".repeat(n), open: "fade", animate: true, dim: false }]
+      const text = G.chunk(s, { version: "0.1.0" })
+      assert.notStrictEqual((6 + Buffer.byteLength(text)) % 1023, 0, "class of " + n)
+      assert.strictEqual(Buffer.byteLength(text), text.length, "ASCII only")
+      if ((6 + text.length - 1) % 1023 === 0 && text.endsWith(" ")) hits++
+    }
+  }
+  assert.ok(hits > 0, "the sweep reached the boundary at least once (so the padding was tested)")
+})
+
+test("the glow takes the theme's own gradient angle (not a fixed 45)", () => {
+  const dir = home()
+  const fixture = require("path").join(dir, "border90.lua")
+  require("fs").writeFileSync(fixture, 'hl.config({ general = { col = { active_border = { colors = { "rgba(112233ee)", "rgba(445566ee)" }, angle = 90 } } } })\n')
+  const r = run(["dofile:" + OMARCHY_LOOK, "dofile:" + fixture, "eval:" + writeChunk(chunk(look({ "tiled.glow.enabled": true })))], { HOME: dir })
+  assert.deepStrictEqual(r.config["decoration.glow.color"], { colors: ["0xcc112233", "0xcc445566"], angle: 90 })
+})

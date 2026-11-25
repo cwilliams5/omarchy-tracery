@@ -241,3 +241,20 @@ test("the defaults are fresh copies (changing one doesn't change the next)", () 
   a.tiled.glow.colors.push("red")
   assert.deepStrictEqual(S.defaults().tiled.glow.colors, ["theme"])
 })
+
+test("with the last good settings given, a bad value keeps the last good value, not the default (R1-M1)", () => {
+  const good = S.read('{"motion": {"moves": "spring", "duration": 0.5}, "tiled": {"glow": {"enabled": true, "colors": ["accent"]}}, "apps": [{"class": "mpv", "dim": false}]}').settings
+  const typo = S.read('{"motion": {"moves": "sprung", "duration": 9}, "tiled": {"glow": {"enabled": true, "colors": "pink"}}, "apps": [{"class": "mpv", "dim": false}, {"class": "a\\nb"}]}', good)
+  assert.strictEqual(typo.settings.motion.moves, "spring")
+  assert.strictEqual(typo.settings.motion.duration, 0.5)
+  assert.deepStrictEqual(typo.settings.tiled.glow.colors, ["accent"])
+  assert.deepStrictEqual(typo.settings.apps.map((a) => a.class), ["mpv"])
+  assert.strictEqual(typo.problems.length, 4)
+  assert.match(typo.problems[0], /keeping "spring"$/)
+  // A key the user removed on purpose goes to its default, not the last value.
+  assert.strictEqual(S.read('{"motion": {}}', good).settings.motion.moves, "omarchy")
+  // A section that isn't an object keeps the last good section.
+  assert.strictEqual(S.read('{"motion": "spring"}', good).settings.motion.duration, 0.5)
+  // Without last good settings (start-up), the default, as before.
+  assert.strictEqual(S.read('{"motion": {"moves": "sprung"}}').settings.motion.moves, "omarchy")
+})

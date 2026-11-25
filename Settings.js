@@ -237,7 +237,11 @@ function checkValue(field, value) {
 }
 
 // Reads one level of the file against one level of the schema.
-function readLevel(spec, data, path, out, problems, notes, skip) {
+// fallback: the same level of the last good settings, or null. A bad value
+// keeps the last good one when there is one (the look doesn't change under
+// a typo, R1-M1), else the default.
+function readLevel(spec, data, path, out, problems, notes, skip, fallback) {
+  var fb = isObject(fallback) ? fallback : null
   for (var key in data) {
     if (!own(data, key) || key === skip) continue
     var where = path ? path + "." + key : key
@@ -247,23 +251,31 @@ function readLevel(spec, data, path, out, problems, notes, skip) {
     }
     var field = spec[key]
     var value = data[key]
+    var keep = fb && own(fb, key) ? fb[key] : undefined
     if (field.type === "list") {
-      out[key] = readList(field, value, where, problems, notes)
+      var listProblems = []
+      var list = readList(field, value, where, listProblems, notes)
+      for (var i = 0; i < listProblems.length; i++) problems.push(listProblems[i] + (keep !== undefined ? " (keeping the last good list)" : ""))
+      out[key] = listProblems.length > 0 && Array.isArray(keep) ? copy(keep) : list
       continue
     }
     if (field.type === "group" || !field.type) {
       if (!isObject(value)) {
-        problems.push(where + ": should be an object like {...}, not " + describe(value) + "; using the defaults")
+        problems.push(where + ": should be an object like {...}, not " + describe(value) + (keep !== undefined ? "; keeping the last good settings" : "; using the defaults"))
+        if (isObject(keep)) out[key] = copy(keep)
         continue
       }
-      readLevel(field.type === "group" ? field.fields : field, value, where, out[key], problems, notes)
+      readLevel(field.type === "group" ? field.fields : field, value, where, out[key], problems, notes, undefined, keep)
       continue
     }
     var checked = checkValue(field, value)
     if (checked.ok) {
       out[key] = checked.value
+    } else if (keep !== undefined && checkValue(field, keep).ok) {
+      out[key] = copy(keep)
+      problems.push(where + ": " + describe(value) + " " + checked.why + "; keeping " + describe(Array.isArray(keep) ? keep.join(", ") : keep))
     } else {
-      problems.push(where + ": " + describe(value) + " " + checked.why + "; using " + describe(field.value))
+      problems.push(where + ": " + describe(value) + " " + checked.why + "; using " + describe(Array.isArray(field.value) ? field.value.join(", ") : field.value))
     }
   }
 }
@@ -309,7 +321,9 @@ function readList(field, value, where, problems, notes) {
 //   problems: what's wrong, one line each; any problem pauses saving
 //   notes:    keys Tracery doesn't know (kept on save)
 //   data:     the parsed file, unknown keys included, for saving changes into
-function read(text) {
+// fallback: the last good settings (read(...).settings), so a bad value in
+// a later edit keeps what was in use. Omitted at start-up: then the default.
+function read(text, fallback) {
   var problems = []
   var notes = []
   if (text === undefined || text === null || String(text).trim() === "") {
@@ -335,7 +349,7 @@ function read(text) {
     }
   }
   var settings = defaults()
-  readLevel(SCHEMA, data, "", settings, problems, notes, "version")
+  readLevel(SCHEMA, data, "", settings, problems, notes, "version", fallback)
   return { readable: true, settings: settings, problems: problems, notes: notes, data: data }
 }
 

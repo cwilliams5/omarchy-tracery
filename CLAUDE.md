@@ -9,15 +9,17 @@ The reasons below matter as much as the rules.
 This file becomes public with the repo: no personal details, nothing about
 Cody's work setup.
 
-## Status (2026-11-25)
+## Status (2026-11-25, end of the first build day)
 
-Phase A built and tested except A8 (the first deploy, with Cody): the
-service applies the playground's effects from `tracery.json`, re-applies
-them after every config reload, undoes them by a reload, stands down for
-Animations Off, and keeps the settings file live. Not installed anywhere;
-the repo is private. The maintainer's machine still runs Tracery's
-prototype, the no-plugin "Motion playground" (`docs/research/playground/`),
-which Tracery replaces at A8.
+Built and tested, not installed anywhere (the repo is private): phase A
+except A8 (the first deploy, with Cody), phase B's engine (border, glow
+colours, dim, floating overrides, shadow style, per-app rules, missing
+options), C1 (the panel), C2 (shipped looks), C7 (the opt-in menu row and
+its marker). Strict review round 1 ran on phase A and its findings are
+fixed (PLAN, "Strict review, round 1"); round 2 is next, over everything.
+The maintainer's machine still runs Tracery's prototype, the no-plugin
+"Motion playground" (`docs/research/playground/`), which Tracery replaces
+at A8.
 
 ## What Tracery is
 
@@ -55,11 +57,13 @@ justification is built from it.
    and a border around window and titlebar on floating ones. Nobody else
    offers it.
 3. **Built on top of Omarchy, never over it.** Only the settings the user
-   changed are written. They take effect before Omarchy's toggles, so
-   Appearance > Animations Off still wins. Colours are theme palette names,
+   changed are written. Omarchy's toggles win: Appearance > Animations Off
+   and No Gaps make Tracery stand down (applied at runtime, its settings
+   land after the toggles, so it checks them itself; the optional startup
+   line loads them before the toggles). Colours are theme palette names,
    resolved when Hyprland loads, so they follow theme changes. Shadows are
    never switched on everywhere (Omarchy keeps them to floating
-   workspaces).
+   workspaces). Tracery never reloads Hyprland past Omarchy's update guard.
 4. **Loading the Sash way.** The plugin's service applies the settings to
    the running Hyprland and applies them again after every config reload;
    disabling or removing the plugin undoes them. An optional documented line
@@ -127,18 +131,27 @@ justification is built from it.
 ## Layout
 
 ```
-manifest.json        the plugin (kind service, for now)
+manifest.json        the plugin: kinds service and panel
 Service.qml          the service: reads tracery.json, applies the look,
-                     re-applies after reloads, undoes it; IPC `tracery`
-Settings.js          tracery.json: schema, reading (problems, notes), saving
-                     one change (pure; node-tested)
+                     re-applies after reloads, undoes it, the menu row and
+                     its marker; IPC `tracery`
+Panel.qml            the panel (opened by `omarchy-shell tracery open`)
+PanelModel.js        the panel's choices, labels and drawn spring (pure)
+Settings.js          tracery.json: schema, reading (problems, notes, last
+                     good values), saving one change (pure; node-tested)
 Generator.js         settings -> the one Lua chunk for `hyprctl eval` (pure)
+Looks.js             the shipped looks, wear/next/undo (pure)
+MenuRow.js           the Omarchy menu row: add/remove byte for byte (pure)
 tests/run            every test that needs no Hyprland (node + offscreen QML)
-tests/*.test.js      node tests (Settings, Generator; the Lua runs in lua5.5)
-tests/lua/           a stand-in for Hyprland's `hl` API, and its runner
-tests/service.test.sh  the real service offscreen, stand-in hyprctl
+tests/*.test.js      node tests (the Lua runs in lua5.5 against tests/lua/)
+tests/lua/           a stand-in for Hyprland's `hl` API (its options list is
+                     generated from Hyprland's source), and its runner
+tests/service.test.sh  the real service offscreen, a stand-in hyprctl
+tests/panel.test.sh  the real panel and service offscreen
 tests/nested.sh      a private nested Hyprland with Omarchy's look
 tests/nested.test.sh the real service against it, end to end
+tests/panel.shot.sh  screenshots of the panel, drawn in the nested Hyprland
+tests/mutate.js      the mutation check (tests/mutations.json)
 README.md, CLAUDE.md, icon.svg (the app tile)
 branding/            logo kit: picked mark in framed/, alternatives/
 docs/PLAN.md         the development plan
@@ -216,7 +229,10 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
    (Tricky Tiles, Border FX, Hyprforge).
 3. **Disabling or removing Tracery restores Omarchy's look.** Nothing keeps
    applying after the plugin is gone. (Tricky Tiles' springs kept running
-   after `omarchy plugin remove`.)
+   after `omarchy plugin remove`.) One exception, on purpose: while
+   Omarchy's reload guard holds reloads (an update in progress, or one that
+   replaced Hyprland's binary), the undo waits for Hyprland's next reload
+   rather than reload a compositor Omarchy is keeping still (R1-H1).
 4. **Omarchy's switches win.** Appearance > Animations Off (the
    `no-animations` toggle), the no-gaps and corner toggles, and the theme's
    colours stay authoritative. Settings applied at runtime land *after* the
@@ -275,12 +291,25 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   destruction (plugin off or removed, shell restart) it reloads Hyprland if
   the `tracery` global says the plugin's look is there.
 - **Undo is a config reload**, measured 2026-11-25 in nested Hyprland: a
-  reload takes 12-19 ms and restores Omarchy's values exactly, including
-  each leaf's "inherits from its parent" state, which no in-place reset can
-  recreate (`hl.animation` always marks a leaf overridden, and Lua can't
-  read animation leaves back). Re-applied 25 ms after a reload command.
-  Settings changes that only add or change values apply in place, so
-  playing with a slider never reloads.
+  reload takes 12-19 ms there (a near-empty config: a lower bound) and
+  restores Omarchy's values exactly, including each leaf's "inherits from
+  its parent" state, which no in-place reset can recreate (`hl.animation`
+  always marks a leaf overridden, and Lua can't read animation leaves
+  back). Re-applied 25 ms after a reload command. Settings changes that
+  only add or change values apply in place, so playing with a slider never
+  reloads. (Tracery's three curves stay defined after an undo: Lua config
+  reloads never remove curves. Inert.)
+- **After strict review round 1:** every reload Tracery asks for goes
+  through Omarchy's reload guard first (held, and said, while
+  `misc:disable_autoreload` is on or the guard's state file exists); on
+  destruction it reloads only when the `tracery` global sets something; the
+  chunk writes its status to `$XDG_RUNTIME_DIR/tracery/status` instead of a
+  `repl` (every repl empties `hyprctl configerrors`); an empty look isn't
+  evaluated after a reload; a bad value in a hand edit keeps the last good
+  value; a refused look gets one more try when the settings change; three
+  unanswered requests in a row, or a reload that fails, are notified once;
+  a chunk that would make the request a multiple of 1023 bytes gets a
+  space.
 
 ## Platform facts this depends on (re-check after updates)
 
@@ -347,6 +376,21 @@ Qt 6.12, 2026-11-24.
   (`addError`). Both prepend "return " when that compiles. A config reload
   starts a fresh Lua state (anything applied at runtime is gone), then
   posts `configreloaded` on the event socket.
+- **Omarchy's reload guard** (`omarchy-hyprland-reload-guard`, run by a
+  pacman hook around `omarchy update` and `omarchy-settings`): `pause` sets
+  `misc.disable_autoreload` and `debug.suppress_errors` at runtime and
+  leaves a state file in `/run/omarchy/hyprland-reload-guard/<signature>`;
+  `resume` reloads and restores them, except when the transaction replaced
+  Hyprland's binary: then reloads stay off until the session restarts (the
+  old compositor errors on the new config). A `hyprctl reload` from anyone
+  else wipes those runtime values. `omarchy update` restarts the shell when
+  migrations are pending.
+- **Hyprland reads a hyprctl request in 1023-byte reads** on a blocking
+  socket and reads again after a full one (`HyprCtl.cpp`), so a request of
+  exactly k * 1023 bytes blocks Hyprland's main loop until the client gives
+  up (hyprctl's own read timeout is 5 s). The request is `"/eval " + code`.
+  Sash, Transom, Latch and Kumiko send variable-length Lua too. Cody may
+  want to report it upstream (in his own words).
 - **Any `eval` or `repl` empties `hyprctl configerrors`**
   (`ConfigManager::eval` clears `m_errors`; verified in nested Hyprland
   2026-11-25). The red error bar is drawn once at load and stays, but a
@@ -382,10 +426,24 @@ Qt 6.12, 2026-11-24.
 
 ## Working on it
 
-- **Tests:** `tests/run` (node + the service offscreen, ~1 min, nothing
-  near the desktop); `tests/nested.test.sh` (the real service against a
-  private nested Hyprland with Omarchy's look, ~10 s). Run both before a
-  commit that touches the service or the generator.
+- **Tests:** `tests/run` (node, the service and the panel offscreen, ~3 min,
+  nothing near the desktop); `tests/nested.test.sh` (the real service
+  against a private nested Hyprland with Omarchy's look, ~15 s). Run both
+  before a commit that touches the service, the panel or the generator.
+  `node tests/mutate.js` (and `--all` for the nested-only mutants) after a
+  review round: every entry in `tests/mutations.json` must be killed.
+- **Two runs at once** (a reviewer and a build): give each its own nested
+  Hyprland with `TRACERY_NESTED=tracery-nested-<name>`. `nested.sh` finds
+  its instance by the config file on its command line.
+- **Hyprland's option list** for the Lua stand-in, after a Hyprland update:
+  regenerate `tests/lua/hyprland_options.lua` with `grep -oP
+  'MS<\w+>\(\s*"\K[^"]+' src/config/values/ConfigValues.cpp | tr ':' '.'`
+  over the new source (the file's header says how).
+- **Panel screenshots:** `tests/panel.shot.sh <dir>` (a real Quickshell on
+  the nested Hyprland; scrolling doesn't take yet, so only the top shows).
+  Its runtime folder must be short (Unix socket paths stop at 107
+  characters), and `qs ipc` must be given the same `WAYLAND_DISPLAY` the
+  instance was started with.
 - **The nested Hyprland** (`tests/nested.sh start|run|eval|window|shot|
   toggle|stop`) is started by the desktop's Hyprland onto a hidden special
   workspace and switches its own window off at once (output WAYLAND-1
@@ -430,8 +488,10 @@ makes Hyprland load the settings itself at startup and in the right order
 (before Omarchy's toggles), without the brief gap after each reload.
 Rejected: a clone-and-`install.sh` project (no marketplace, as Sash), and a
 required config line (as Latch and Kumiko): the effects should work from a
-plain install. Expect the marketplace's security baseline to say
-`review-required` (runtime `hyprctl` use), which a maintainer accepts.
+plain install. The marketplace's security baseline has no capability for
+runtime `hyprctl` use (`security-baseline-policy.mjs`, checked by review
+round 1), so expect "passed"; an `install.sh` (PLAN D3) would add
+"installer", which a maintainer accepts.
 
 ## Releasing
 

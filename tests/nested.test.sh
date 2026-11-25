@@ -50,7 +50,7 @@ ShellRoot {
     target: "tracery.nestedtest"
     function state(): string {
       if (!svc) return JSON.stringify({ loaded: false })
-      return JSON.stringify({ loaded: true, state: svc.state, status: svc.statusText, problem: svc.settingsProblem })
+      return JSON.stringify({ loaded: true, state: svc.applyState, status: svc.statusText, problem: svc.settingsProblem })
     }
     function service(on: bool): string { svcLoader.active = on; return String(!!svc) }
   }
@@ -101,7 +101,6 @@ check "...the glow is on, in the theme's border colours at 0.8" "$(opt decoratio
 theme_border=$(h getoption general:col.active_border -j | jq -r .gradient | sed 's/\(^\| \)\([0-9a-f]\{2\}\)\([0-9a-f]\{6\}\)/\1cc\3/g')
 check "...exactly those colours" "$(opt decoration:glow:color .gradient)" "$theme_border"
 check "...the sweep runs once" "$(anim glowangle | jq -r .s)" "once"
-check "no config errors" "$(h configerrors | tr -d '\n')" ""
 
 # A config reload starts Hyprland's Lua afresh; Tracery applies again.
 t0=$(date +%s%N)
@@ -156,6 +155,13 @@ mv "$cfgfile" "$dir/saved.json"
 tt service false >/dev/null; wait_for 5 is_applied none
 tt service true >/dev/null; sleep 1.2
 check "no settings file: nothing applied" "$(applied)" "0"
+# With nothing to apply, Tracery doesn't eval after a reload, so a config
+# error stays listed for whoever checks (R1-M2; with a look, any eval
+# empties the list: CLAUDE.md, platform facts).
+printf 'hl.config({ general = { not_an_option = 1 } })\n' > "$home/.config/hypr/looknfeel.lua"
+h reload >/dev/null; sleep 0.8
+check "an empty look leaves Hyprland's config errors listed after a reload" "$(h configerrors | grep -c not_an_option)" "1"
+: > "$home/.config/hypr/looknfeel.lua"; h reload >/dev/null; sleep 0.3
 mv "$dir/saved.json" "$cfgfile"
 h reload >/dev/null
 wait_for 5 is_applied 4
@@ -173,7 +179,6 @@ check "decoration applied in place (10 things set)" "$(applied)" "10"
 check "...the border: 4 px in the theme's accent" "$(opt general:border_size .int),$(opt general:col.active_border .gradient)" "4,ff$accent 45deg"
 check "...dimming at 0.3" "$(opt decoration:dim_inactive .bool),$(opt decoration:dim_strength .float | cut -c1-4)" "true,0.30"
 check "...the shadow's size, while shadows stay off (no workspace floats yet)" "$(opt decoration:shadow:range .int),$(opt decoration:shadow:enabled .bool)" "33,false"
-check "no config errors" "$(h configerrors | tr -d '\n')" ""
 
 # Super + L floats a workspace at runtime: Omarchy turns shadows on for its
 # windows and sets their style, replacing Tracery's, without a reload.
@@ -198,7 +203,6 @@ wait_for 5 is_applied 11
 addr() { h clients -j | jq -r --arg t "$1" '.[] | select(.title == $t) | .address'; }
 check "an app's own rule applies to its windows only (RE2 takes the escaped class)" \
   "$(h getprop "address:$(addr a.b)" no_dim | tr -d '\n'),$(h getprop "address:$(addr aXb)" no_dim | tr -d '\n')" "true,false"
-check "...with no config errors" "$(h configerrors | tr -d '\n')" ""
 h dispatch "hl.dsp.window.close({ window = \"address:$(addr aXb)\" })" >/dev/null
 h dispatch "hl.dsp.window.close({ window = \"address:$(addr a.b)\" })" >/dev/null
 
@@ -209,6 +213,19 @@ check "No Gaps on: Tracery's border, its sweep and the floating border stand dow
 "$nested" toggle window-no-gaps off
 wait_for 5 is_applied 11
 check "No Gaps off: they're back" "$(applied),$(opt general:border_size .int)" "11,4"
+
+# Omarchy's reload guard holds reloads during an update (R1-H1): with its
+# runtime values set as omarchy-hyprland-reload-guard pause sets them,
+# turning Tracery off doesn't reload, and the look stays until a reload.
+h eval 'hl.config({ misc = { disable_autoreload = true }, debug = { suppress_errors = true } })' >/dev/null
+tt service false >/dev/null; sleep 1
+check "turned off while Omarchy's guard holds reloads: no reload, the guard's values kept" \
+  "$(applied),$(opt misc:disable_autoreload .bool),$(opt debug:suppress_errors .bool)" "11,true,true"
+h reload >/dev/null; wait_for 5 is_applied none
+check "...the next reload takes the look off" "$(applied)" "none"
+tt service true >/dev/null
+wait_for 10 is_applied 11
+check "...and back on, it's applied again" "$(applied)" "11"
 
 # The shell dies (a crash): the look stays until the next config reload,
 # which then gives Omarchy's back with nothing to re-apply it.
@@ -222,7 +239,6 @@ wait_for 10 is_applied 11
 check "the shell back: so is the look" "$(applied)" "11"
 
 check "no notifications along the way" "$(cat "$dir/calls.txt" 2>/dev/null | wc -l)" "0"
-check "no config errors at the end" "$(h configerrors | tr -d '\n')" ""
 if grep -E "ReferenceError|TypeError|is not defined|Cannot assign|Unable to assign|Failed to load" "$dir/log.txt" >/dev/null; then
   echo "not ok - QML errors in the log"; grep -E "ReferenceError|TypeError|is not defined|Cannot assign|Unable to assign|Failed to load" "$dir/log.txt" | head -10; fail=1
 fi

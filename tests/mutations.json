@@ -146,5 +146,160 @@
     "replace": "    interval: 0\n    onTriggered: root.applyLook(\"settings read\")",
     "nested": true,
     "why": "an editor's in-place save flashes Omarchy's look and reloads twice"
+  },
+  {
+    "name": "r1-loop-flag-kept",
+    "file": "Service.qml",
+    "find": "      root.lastAppliedEmpty = request.empty === true\n      root.reloadedForApply = false\n",
+    "replace": "      root.lastAppliedEmpty = request.empty === true\n",
+    "why": "the loop flag survives a success (R1-L2)"
+  },
+  {
+    "name": "r1-loop-flag-stale",
+    "file": "Service.qml",
+    "find": "    if (root.reloadPending) root.reloadPending = false\n    else root.reloadedForApply = false\n",
+    "replace": "    if (root.reloadPending) root.reloadPending = false\n",
+    "why": "a reload Tracery didn't cause leaves the loop flag set (R1-L2)"
+  },
+  {
+    "name": "r1-no-rollback",
+    "file": "Service.qml",
+    "find": "    root.send({ kind: \"reload\", label: \"reloading Hyprland to undo the part that applied\" })\n",
+    "replace": "",
+    "why": "a refused look isn't rolled back (R1-T4)"
+  },
+  {
+    "name": "r1-no-timeout",
+    "file": "Service.qml",
+    "find": "    var argv = [\"timeout\", \"5\", \"hyprctl\"]",
+    "replace": "    var argv = [\"hyprctl\"]",
+    "why": "a hung hyprctl stops Tracery for good (R1-T5)"
+  },
+  {
+    "name": "r1-oldest-wins",
+    "file": "Service.qml",
+    "find": "    if (hyprctl.running) {\n      root.queued = request",
+    "replace": "    if (hyprctl.running) {\n      if (!root.queued) root.queued = request",
+    "why": "an old request runs instead of the latest (R1-T8)"
+  },
+  {
+    "name": "r1-undo-always",
+    "file": "Service.qml",
+    "find": "    + \"[ \\\"$r\\\" = true ] || exit 0; \"\n",
+    "replace": "",
+    "why": "turning off reloads even with nothing applied (R1-L3, T3)"
+  },
+  {
+    "name": "r1-guard-ignored",
+    "file": "Service.qml",
+    "find": "    + \"[ \\\"$v\\\" = true ] && exit 0; exit 1\"",
+    "replace": "    + \"exit 1\"",
+    "why": "Tracery reloads past Hyprland's auto-reload being off (R1-H1)"
+  },
+  {
+    "name": "r1-unreadable-is-missing",
+    "file": "Service.qml",
+    "find": "      if (error !== FileViewError.FileNotFound) {",
+    "replace": "      if (false) {",
+    "why": "an unreadable file counts as no file: Omarchy's look, saved over (R1-T8)"
+  },
+  {
+    "name": "r1-typo-default",
+    "file": "Service.qml",
+    "find": "    var read = Settings.read(text, root.settings)",
+    "replace": "    var read = Settings.read(text)",
+    "why": "a typo switches that setting to Omarchy's (R1-M1)"
+  },
+  {
+    "name": "r1-typo-default-settings",
+    "file": "Settings.js",
+    "find": "    } else if (keep !== undefined && checkValue(field, keep).ok) {",
+    "replace": "    } else if (false) {",
+    "why": "a bad value doesn't keep the last good one (R1-M1)"
+  },
+  {
+    "name": "r1-global-shadow",
+    "file": "Generator.js",
+    "find": "      table: { decoration: { glow: {",
+    "replace": "      table: { decoration: { shadow: { enabled: true }, glow: {",
+    "why": "the glow switches shadows on everywhere (rule 5, R1-T2)"
+  },
+  {
+    "name": "r1-no-padding",
+    "file": "Generator.js",
+    "find": "  if ((6 + text.length) % 1023 === 0) text += \" \"\n",
+    "replace": "",
+    "why": "a request of k*1023 bytes freezes Hyprland (R1-L1)"
+  },
+  {
+    "name": "r1-unreachable-silent",
+    "file": "Service.qml",
+    "find": "      if (root.unreachable >= 3) root.notifyOnce(",
+    "replace": "      if (false) root.notifyOnce(",
+    "why": "Hyprland unreachable is never said (R1-M3)"
+  },
+  {
+    "name": "r1-reload-failure-silent",
+    "file": "Service.qml",
+    "find": "      if (exitCode === 0 && reply === \"ok\") return\n",
+    "replace": "      return\n",
+    "why": "a failed reload goes unnoticed (R1-M3)"
+  },
+  {
+    "name": "r1-empty-look-evals",
+    "file": "Service.qml",
+    "find": "    if (reason === \"config reloaded\" && root.lastAppliedEmpty && empty) {",
+    "replace": "    if (false) {",
+    "why": "an empty look still evals after every reload, emptying config errors (R1-M2)",
+    "nested": true
+  },
+  {
+    "name": "r1-refused-never-retried",
+    "file": "Service.qml",
+    "find": "      root.failedCodes = ({})\n      root.failedCount = 0\n    }\n    if (root.settings === null) {",
+    "replace": "    }\n    if (root.settings === null) {",
+    "why": "a look Hyprland refused once is never tried again, even when chosen again"
+  },
+  {
+    "name": "fit-sweep-off-unset",
+    "file": "Generator.js",
+    "find": "    else animation({ leaf: leaf, enabled: false }, unless)\n",
+    "replace": "",
+    "why": "sweep off leaves the angle to whatever was there"
+  },
+  {
+    "name": "fit-problem-no-debounce",
+    "file": "Service.qml",
+    "find": "    id: problemNotice\n    interval: 500",
+    "replace": "    id: problemNotice\n    interval: 0",
+    "why": "a save caught half-written notifies"
+  },
+  {
+    "name": "fit-glow-angle-fixed",
+    "file": "Generator.js",
+    "find": "    return { colors = out, angle = math.floor((angle or 45) + 0.5) }",
+    "replace": "    return { colors = out, angle = 45 }",
+    "why": "the glow ignores the theme's gradient angle"
+  },
+  {
+    "name": "fit-savefail-no-rollback",
+    "file": "Service.qml",
+    "find": "      var disk = root.diskText\n      root.readText(disk)\n",
+    "replace": "      var disk = root.diskText\n",
+    "why": "after a failed save, the look in use isn't what's on disk"
+  },
+  {
+    "name": "fit-version-not-skipped",
+    "file": "Settings.js",
+    "find": "  readLevel(SCHEMA, data, \"\", settings, problems, notes, \"version\", fallback)",
+    "replace": "  readLevel(SCHEMA, data, \"\", settings, problems, notes, \"\", fallback)",
+    "why": "every saved file notes version as unknown"
+  },
+  {
+    "name": "fit-glow-power-unclamped",
+    "file": "Generator.js",
+    "find": "        render_power: int(glow.power, 1, 4, 2),",
+    "replace": "        render_power: int(glow.power, 1, 40, 2),",
+    "why": "a bad power from a Settings bug reaches Hyprland"
   }
 ]

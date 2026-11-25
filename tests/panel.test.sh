@@ -90,7 +90,7 @@ ShellRoot {
     target: "tracery.paneltest"
     function state(): string {
       return JSON.stringify({ opened: panel.opened, tab: panel.tab, message: panel.message, menu: panel.menuState,
-        status: panel.statusLine(), summons: fakeShell.summons, hides: fakeShell.hides, svcState: svc.state,
+        status: panel.statusLine(), summons: fakeShell.summons, hides: fakeShell.hides, svcState: svc.applyState,
         card: !!find(panel, "card") })
     }
     function visible(prefix: string): string { return names(panel, prefix, []).join(" ") }

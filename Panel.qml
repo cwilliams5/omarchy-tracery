@@ -147,10 +147,10 @@ Item {
     var status = root.service.statusText || ""
     if (status.indexOf("no-animations") >= 0) return "Appearance > Animations Off is on: motion and the glow stand down"
     if (status.indexOf("window-no-gaps") >= 0) return "No Gaps is on: the border stands down"
-    if (root.service.state === "error") return status
+    if (root.service.applyState === "error" || root.service.applyState === "waiting") return status
     var id = root.s ? root.s.look : ""
     var worn = id ? Looks.byId(id) : null
-    return worn ? worn.name + " look" + (root.service.state === "applied" ? ", applied" : "") : (root.service.state === "applied" ? "Applied" : "")
+    return worn ? worn.name + " look" + (root.service.applyState === "applied" ? ", applied" : "") : (root.service.applyState === "applied" ? "Applied" : "")
   }
 
   // The pieces below are inline components: they can't see this file's ids,

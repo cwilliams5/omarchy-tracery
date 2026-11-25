@@ -43,6 +43,8 @@ test("numbers out of range are clamped again here (a bug in Settings can't reach
   same(curve, G.spring(1.5, 0.6), "spring")
   const glow = p.steps.find((s) => s.key === "opt:decoration.glow").table.decoration.glow
   assert.deepStrictEqual([glow.range, glow.render_power, glow.color.__gradient.alpha], [40, 1, "ff"])
+  const high = G.plan(settings({}, { enabled: true, range: -5, power: 9, opacity: -1 })).steps.find((s) => s.key === "opt:decoration.glow").table.decoration.glow
+  assert.deepStrictEqual([high.range, high.render_power, high.color.__gradient.alpha], [1, 4, "0d"], "clamped from the other side too")
   const nan = G.plan(settings({ moves: "spring", duration: NaN, bounce: Infinity }, { enabled: true, opacity: NaN }))
   same(nan.curves.find((c) => c.name === "traceryMove").spec, G.spring(0.29, 0.15), "NaN spring")
   assert.strictEqual(nan.steps.find((s) => s.key === "opt:decoration.glow").table.decoration.glow.color.__gradient.alpha, "cc")
@@ -153,11 +155,10 @@ test("Tracery does what the playground did, for every choice it had", () => {
             delete w.from; delete g.from
             same(g, w, label + " " + leaf)
           }
-          for (const key of Object.keys(want.config).filter((k) => k.startsWith("decoration.glow"))) {
-            same(got.config[key], want.config[key], label + " " + key)
-          }
-          assert.strictEqual(Object.keys(got.config).filter((k) => k.startsWith("decoration.glow")).length,
-            Object.keys(want.config).filter((k) => k.startsWith("decoration.glow")).length, label + " glow keys")
+          // Every config key, not only the glow's: anything else Tracery set
+          // (a global shadow, rule 5) would differ from the playground.
+          const keys = new Set(Object.keys(want.config).concat(Object.keys(got.config)))
+          for (const key of keys) same(got.config[key], want.config[key], label + " " + key)
         }
 })
 

@@ -96,7 +96,8 @@ regime, with a README whose "why this exists" is CLAUDE.md's design list.
   (2026-11-25: `tests/nested.sh`, and `tests/nested.test.sh` running the
   real service in an offscreen Quickshell connected to it: apply, reload,
   less/more, Animations Off, off/on, a missing file, a shell crash. 26
-  checks, ~7 s. Screenshots work on the headless monitor.)
+  checks then, 43 after round 1, ~15 s. Screenshots work on the headless
+  monitor.)
 - [x] A7 Settings file live: watch `tracery.json`, re-apply on change,
   pause saving on a file it couldn't read (the `omarchy-plugin` skill's
   `settings.md`).
@@ -105,7 +106,8 @@ regime, with a README whose "why this exists" is CLAUDE.md's design list.
   notified once after 500 ms; a failed save rolls back; a file created
   after start is picked up on the next config reload or save.
   `omarchy-shell tracery set <path> <json>` saves one change, and
-  `status`/`apply` exist. 47 checks in `tests/service.test.sh`.)
+  `status`/`apply` exist. 44 checks in `tests/service.test.sh` then, 86
+  after round 1.)
 - [ ] A8 First deploy on the maintainer's machine, replacing the
   playground: remove the `require("hypr.motion")` block from
   `looknfeel.lua`, `motion.lua`, `motion_state.lua`, `hypr-motion` and the
@@ -113,6 +115,32 @@ regime, with a README whose "why this exists" is CLAUDE.md's design list.
   `tracery.json`; add Tracery to the dotfiles' `plugins.yaml`; follow the
   dotfiles CLAUDE.md (chezmoi status first, re-add, commit, push). With
   Cody, after the strict review of phase A.
+  Prepared 2026-11-25 (nothing done on his machine):
+  1. `chezmoi status` in `~/Work/dotfiles` (there was unrelated drift that
+     day: shell.json, mise, three plugins; `motion_state.lua` is the
+     playground's, expected).
+  2. Cody's look, as `~/.config/omarchy/tracery.json` (his playground picks
+     in Tracery's numbers): `{"version": 1, "motion": {"moves": "spring",
+     "duration": 0.29, "bounce": 0.15, "workspaces": "slide", "open":
+     "omarchy"}, "tiled": {"glow": {"enabled": true, "range": 8, "power":
+     2, "opacity": 0.8}}}`.
+  3. Take the playground out in the same step (otherwise Tracery's undo
+     reload would bring the playground's values back, not Omarchy's): the
+     `require("hypr.motion")` block in `looknfeel.lua`, `motion.lua`,
+     `motion_state.lua`, `~/.local/bin/hypr-motion`, and the 33
+     `appearance.motion*` rows in `omarchy-menu.jsonc`.
+  4. `omarchy plugin add https://github.com/cwilliams5/omarchy-tracery`
+     (private: gh's credentials), then `omarchy plugin enable
+     io.github.cwilliams5.tracery` (service + panel: it goes in
+     `plugins[]`). `omarchy plugin validate` passes (2026-11-25).
+  5. Cody opens the panel (`omarchy-shell tracery open`; a key of his
+     choosing), and presses "Add" for Appearance > Tracery if he wants it.
+  6. Dotfiles: add Tracery to `plugins.yaml`, `chezmoi add` tracery.json,
+     re-add looknfeel.lua and omarchy-menu.jsonc, forget the playground's
+     files, update docs/customizations.md, commit, push.
+  Tell him first: Animations Off now drops the glow too (the playground
+  kept it); with a look applied, `hyprctl configerrors` reads clean (R1-M2;
+  the startup line would fix it); the shell restart while installing.
 
 ### B. Decoration, and tiled vs floating
 
@@ -278,10 +306,87 @@ Design notes (2026-11-25, from Hyprland 0.56.2's source, before building):
   `tests/widget.test.sh`), every command a logging stand-in.
 - **On the desktop:** only with Cody, after telling him what will move.
 
+## Strict review, round 1 (2026-11-25)
+
+Fresh reviewers on a snapshot of phase A (commit c2e8729, before phase B
+and C). Reports: `~/Work/tracery-review/tracery-review1-safety.md` and
+`tracery-review1-fit.md`. Verdict (safety): rule 1 held under attack; no
+leftovers, no global shadows, nothing animating forever; fails on reloads
+past Omarchy's guard and on reporting.
+
+- [x] R1-H1 (high, verified): Tracery's own reloads (undo on destruction,
+  "reload needed", rollback) ignore Omarchy's reload guard
+  (`omarchy-hyprland-reload-guard`: `misc.disable_autoreload` and
+  `debug.suppress_errors` set at runtime during package transactions, and
+  left set after Hyprland's binary was replaced). `omarchy update` restarts
+  the shell; Tracery's onDestruction would reload the old compositor with
+  the new config. Fix: never reload while `misc:disable_autoreload` is true
+  or the guard's state file exists; hold the undo and say so.
+ Fixed: the reload goes through `reloadHeld` (the guard's state file, or `misc:disable_autoreload` true) and answers "held" (state "waiting", said in the status); onDestruction runs the same check. Tests: service (held on "reload needed", on destruction with the state file and with auto-reload off) and nested (the guard's runtime values kept).
+- [x] R1-M1 (medium, verified): a typo in a hand edit took that key back to
+  Omarchy's (with a reload) while the notice said the look was kept. Fix:
+  a bad value keeps the last good value of that key; the notice says so.
+ Fixed: `Settings.read(text, lastGood)`; the notice says so. Tests: node and service.
+- [x] R1-M2 (medium, verified): every eval/repl empties `hyprctl
+  configerrors`; Omarchy's `typing_setup.py` rolls back a keyboard layout
+  when a pre-existing error was there, and agents validate with it. Fix
+  now: no status `repl` after applies (the chunk writes its status to a
+  file); document; push the startup line (D), which needs no eval after
+  reloads. (Was "Findings to decide", below.)
+ Mitigated: the status comes from a file the chunk writes, and an empty look isn't evaluated after reloads (so most users are untouched); with a look applied, the eval after each reload still empties the list (documented). The real fix is the startup line (D): Cody's call (Findings to decide). Tests: service (no repl after applies), nested (an empty look leaves a planted error listed).
+- [x] R1-M3 (medium, verified): non-refusal failures never notified; the
+  reply to Tracery's own reloads ignored. Fix: a failed reload, or three
+  failed applies in a row, notify once; state shows it.
+ Fixed. Tests: service (three in a row, a failing reload).
+- [x] R1-L1 (low, verified in nested): a request of exactly k*1023 bytes
+  freezes Hyprland's main loop until hyprctl times out (HyprCtl.cpp reads
+  1023-byte chunks on a blocking socket). Fix: pad the chunk by a space
+  when it would land on a multiple; test over many looks and app lists.
+ Fixed in `Generator.chunk`. Test: a sweep of app class lengths over three looks, which reaches the boundary.
+- [x] R1-L2 (low, verified): the loop flag stayed set after a failed
+  follow-up apply and refused a later legitimate change. Fix: clear it on
+  a settings change and on a reload Tracery didn't cause.
+ Fixed (also: a refused look gets one more try on a settings change; it was refused for the whole session). Tests: service (the reviewer's X8 sequence; a loop still cut off).
+- [x] R1-L3 (low): every plugin reload or shell restart reloaded Hyprland,
+  even with nothing applied. Fix: only when `#tracery.keys > 0`.
+ Fixed. Test: service (an empty look applied: no reload).
+- [x] R1-L4 (low): Omarchy 4.5 timings hard-coded; glow dropped under
+  Animations Off; curves outlive undo. Fix: document all three (timings
+  read from Hyprland later, with D).
+ Documented (CLAUDE.md "How it works"). Reading Omarchy's timings from Hyprland waits for D.
+- [x] R1-L5 (low): rule 7 (fixed since by B7); the refusal notice said
+  "Omarchy's look" when the last good one stands in; an error text
+  notified once per session. Fix: wording; forget notified apply errors
+  after a success.
+ Fixed (B7 landed before the fix round).
+- [x] R1-nits: `state` shadows `Item.state` (rename); settingsPath ignores
+  XDG_CONFIG_HOME; check counts in this plan.
+ Fixed (`applyState`, `settingsData`: `data` shadowed `Item.data` too, from the fit review); counts below corrected.
+- [x] R1-T (tests that gave false confidence; 7 of the reviewer's 9 mutants
+  survived): undo condition untested (stand-in repl answers anything),
+  rollback reload not asserted, no hung hyprctl, latest-wins untested,
+  mode-000 file, loop flag reset, parity test compared only glow keys (a
+  global shadow would pass), nested "no config errors" checks can't fail.
+  Fix: a test for each, and each mutant into `tests/mutations.json`.
+ Done: 23 new mutants in `tests/mutations.json` (both reviewers' survivors and one per fix); the stand-in hyprctl now acts on simulated state (undo condition, hang, slow, guard, failing reload).
+
+Also from the fit review (`tracery-review1-fit.md`), fixed in the same
+round: the teardown check could miss an apply still in flight (now waits
+200 ms); a re-read on `configreloaded` nothing could observe (removed; the
+watch picks up a new file); the failed-save rollback, the theme's glow
+angle, a "version" note after a save and the upper clamps are now tested;
+`nested.sh` took another run's nested Hyprland when two started together
+(now matched by its config path). Claims corrected: design point 3
+("before the toggles" is only the startup line), the marketplace scan
+(expect "passed"), the reload time (a near-empty config), check counts.
+Left for later: notification text outside Omarchy's i18n, README lists
+features before they ship, a way to put one key back to Omarchy's through
+`set` (C4 wants it), LICENSE and CLAUDE.md's local paths (go-public).
+
 ## Findings to decide with Cody
 
 - **`hyprctl configerrors` can read clean while Tracery runs** (found
-  2026-11-25). Any `hyprctl eval` empties Hyprland's error list, and
+  2026-11-25; partly fixed in round 1, R1-M2). Any `hyprctl eval` empties Hyprland's error list, and
   Tracery evals ~25 ms after every reload. Hyprland's red error bar still
   shows at load, but a script or agent checking `hyprctl reload` then
   `hyprctl configerrors` (Omarchy's agent skill says to; Omarchy's
@@ -309,3 +414,10 @@ Design notes (2026-11-25, from Hyprland 0.56.2's source, before building):
   experiment (`AQ_BACKEND=headless`) crashed a throwaway Hyprland at 13:54
   and left a coredump entry; not Cody's session. Next: strict review of
   phase A, then A8 with Cody.
+- 2026-11-25: Strict review round 1 (two fresh reviewers on phase A) while
+  phase B's engine, C1 (panel), C2 (looks) and C7 (menu row) were built on
+  main. Round 1's findings fixed with tests (above). Two screenshot-harness
+  mistakes made Quickshell abort twice at 14:48-14:49 (four coredump
+  entries, scratch HOME; not Cody's shell). Cody's own shell restarted at
+  about 14:04, not by anything this session ran. Next: the mutation check
+  on the fixes, then round 2 over everything; A8 with Cody.

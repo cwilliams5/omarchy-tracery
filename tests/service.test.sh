@@ -9,8 +9,7 @@
 #   is a scratch file.
 # - No Hyprland connection (HYPRLAND_INSTANCE_SIGNATURE unset).
 # - Logging stand-ins for every command Tracery runs come first on PATH:
-#   hyprctl answers from $dir/reply-eval and $dir/reply-repl, so a test can
-#   say what "Hyprland" replies.
+#   hyprctl acts on a little state the test sets (see the stand-in below).
 set -uo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 dir=$(mktemp -d -t tracery-service.XXXXXX)
@@ -27,15 +26,42 @@ mkdir -p "$dir/cfg" "$home/.config/omarchy" "$home/.local/state" "$home/.cache" 
 ln -s /usr/share/omarchy/shell/Commons "$dir/cfg/Commons"
 ln -s /usr/share/omarchy/shell/Ui "$dir/cfg/Ui"
 
-# Every command Tracery runs, logged instead of run. hyprctl answers eval and
-# repl from files the test writes (default "ok"); Omarchy's Style reads
-# `hyprctl -j getoption`, which is allowed.
+# Every command Tracery runs, logged instead of run. The stand-in hyprctl
+# acts as Hyprland would from a little state the test sets:
+#   reply-eval      what eval answers (default "ok"); reply-status, if there,
+#                   is written where the real chunk writes its status
+#   hang / slow     eval hangs (until killed) / takes a second
+#   hypr-keys       how many things Tracery's look sets in "Hyprland" (none:
+#                   no tracery global); the undo condition's repl answers by it
+#   autoreload-off  `getoption misc:disable_autoreload` says true
+#   reload-fails    reload answers an error
+# Omarchy's Style reads `hyprctl -j getoption` too, which is allowed.
 cat > "$dir/bin/hyprctl" <<EOF
 #!/bin/sh
 case "\$1" in
-  -j) exit 0 ;;
-  eval) printf '%s\0' "\$2" >> "$dir/evals.bin"; echo "hyprctl eval" >> "$dir/calls.txt"; cat "$dir/reply-eval" 2>/dev/null || echo ok ;;
-  repl) echo "hyprctl repl" >> "$dir/calls.txt"; cat "$dir/reply-repl" 2>/dev/null || echo "" ;;
+  -j)
+    if [ "\$2" = getoption ] && [ "\$3" = misc:disable_autoreload ]; then
+      echo "hyprctl getoption \$3" >> "$dir/calls.txt"
+      [ -e "$dir/autoreload-off" ] && echo '{"option": "misc:disable_autoreload", "bool": true}' || echo '{"option": "misc:disable_autoreload", "bool": false}'
+    fi
+    exit 0 ;;
+  eval)
+    printf '%s\0' "\$2" >> "$dir/evals.bin"; echo "hyprctl eval" >> "$dir/calls.txt"
+    [ -e "$dir/hang" ] && sleep 30
+    [ -e "$dir/slow" ] && sleep 1
+    reply=\$(cat "$dir/reply-eval" 2>/dev/null || echo ok)
+    [ "\$reply" = ok ] && [ -e "$dir/reply-status" ] && mkdir -p "$dir/run/tracery" && cp "$dir/reply-status" "$dir/run/tracery/status"
+    echo "\$reply" ;;
+  repl)
+    echo "hyprctl repl \$2" >> "$dir/calls.txt"
+    case "\$2" in
+      *"#tracery.keys > 0"*) if [ -e "$dir/hypr-keys" ] && [ "\$(cat "$dir/hypr-keys")" -gt 0 ]; then echo true; else echo false; fi ;;
+      *) echo "" ;;
+    esac ;;
+  reload)
+    echo "hyprctl reload" >> "$dir/calls.txt"
+    [ -e "$dir/reload-fails" ] && { echo "error: couldn't"; exit 7; }
+    echo ok ;;
   animations) echo "hyprctl animations" >> "$dir/calls.txt"; cat "$dir/reply-animations" 2>/dev/null || cat "$dir/leaves-all.json" ;;
   *) echo "hyprctl \$*" >> "$dir/calls.txt"; echo ok ;;
 esac
@@ -67,14 +93,24 @@ ShellRoot {
     target: "tracery.test"
     function state(): string {
       if (!svc) return JSON.stringify({ loaded: false })
-      return JSON.stringify({ loaded: true, version: svc.version, state: svc.state, status: svc.statusText,
+      return JSON.stringify({ loaded: true, version: svc.version, state: svc.applyState, status: svc.statusText,
         problem: svc.settingsProblem, settingsError: svc.settingsError, saveError: svc.saveError,
-        hasSettings: svc.settings !== null, moves: svc.settings ? svc.settings.motion.moves : "",
+        hasSettings: svc.settings !== null, moves: svc.settings ? svc.settings.motion.moves : "", open: svc.settings ? svc.settings.motion.open : "",
         notes: svc.notes.length, lastGood: svc.lastGoodCode.length })
     }
     function service(on: bool): string { svcLoader.active = on; return String(!!svc) }
     function reloaded(): string { svc.configReloaded(); return "ok" }
     function setting(path: string, json: string): string { return svc.setSetting(path, JSON.parse(json)) }
+    // Three applies in a row with different speeds, as fast as they come.
+    function latest(): string {
+      for (var i = 1; i <= 3; i++) {
+        var next = JSON.parse(JSON.stringify(svc.settings))
+        next.motion.duration = 0.3 + i / 100
+        svc.settings = next
+        svc.applyLook("burst " + i)
+      }
+      return "ok"
+    }
   }
 }
 EOF
@@ -83,6 +119,7 @@ export PATH="$dir/bin:$PATH"
 unset HYPRLAND_INSTANCE_SIGNATURE
 HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_STATE_HOME="$home/.local/state" \
   XDG_CACHE_HOME="$home/.cache" XDG_DATA_HOME="$home/.local/share" XDG_RUNTIME_DIR="$dir/run" \
+  OMARCHY_HYPRLAND_RELOAD_GUARD_STATE_DIR="$dir/guard" \
   QT_QPA_PLATFORM=offscreen qs -p "$dir/cfg" > "$dir/log.txt" 2>&1 &
 qs_pid=$!
 
@@ -108,12 +145,13 @@ check "the version matches manifest.json" "$(st .version)" "$(jq -r .version "$r
 settle
 check "no settings file: the defaults are applied once" "$(evals),$(st .moves),$(st .state)" "1,omarchy,applied"
 check "...and the empty look sets nothing" "$(last_eval | grep -c 'hl.animation')" "0"
-check "...then Tracery's status is read from Hyprland" "$(calls 'hyprctl repl')" "1"
+check "...and no repl after it (every repl empties Hyprland's config errors, R1-M2)" "$(calls 'hyprctl repl')" "0"
 
 # A settings file appears through the command: saved, watched, applied.
 check "set saves a change" "$(tt setting motion.moves '"spring"')" "saved"
 settle
 check "...the file has it, with the version" "$(file .motion.moves),$(file .version)" '"spring",1'
+check "...and reading it back notes nothing (version is Tracery's own)" "$(st .notes)" "0"
 check "...and it's applied" "$(evals),$(last_eval | grep -c 'leaf = "windowsMove"')" "2,1"
 
 # Edited by hand: applied once the file settles.
@@ -140,9 +178,11 @@ echo "error: tracery: reload needed" > "$dir/reply-eval"
 printf '{"motion": {"moves": "omarchy"}}\n' > "$cfg"; settle 0.9
 tt reloaded >/dev/null; settle 0.6
 before=$(calls 'hyprctl reload')
+check "a reload loop is cut off: no reload straight after its own" "$(st '.status | test("still had")')" "true"
 tt reloaded >/dev/null; settle 0.6
-check "a reload loop is cut off: no reload after the next config reload" "$(( $(calls 'hyprctl reload') - before ))" "0"
-check "...and it says so, once" "$(st '.status | test("still had")'),$(grep -c 'still had' "$dir/calls.txt")" "true,1"
+check "...a reload Tracery didn't cause gets one more try (R1-L2), never a loop" "$(( $(calls 'hyprctl reload') - before ))" "1"
+tt reloaded >/dev/null; settle 0.6
+check "...stuck again after it, and said once" "$(( $(calls 'hyprctl reload') - before )),$(st '.status | test("still had")'),$(grep -c 'still had' "$dir/calls.txt")" "1,true,1"
 rm "$dir/reply-eval"
 tt reloaded >/dev/null; settle 0.4
 check "...the look wasn't marked as refused: the next reload applies it" "$(st .state)" "applied"
@@ -166,7 +206,7 @@ check "the last good look refused too (after a reload): nothing stands in" "$(st
 rm "$dir/reply-eval"
 n=$(evals); tt reloaded >/dev/null; settle 0.4
 check "...and nothing is sent on the next reload (no loop)" "$(( $(evals) - n ))" "0"
-check "...still one notification per distinct error" "$(grep -c "couldn't apply your look.*no such animation leaf" "$dir/calls.txt")" "1"
+check "...said again only because a look worked in between (R1-L5)" "$(grep -c "couldn't apply your look.*no such animation leaf" "$dir/calls.txt")" "2"
 printf '{"motion": {"moves": "spring", "open": "grow"}}\n' > "$cfg"; settle 0.9
 check "a new look is tried again" "$(st .state),$(last_eval | grep -c gnomed)" "applied,2"
 
@@ -176,7 +216,9 @@ mv "$dir/bin/hyprctl" "$dir/hyprctl.real"
 printf '#!/bin/sh\ncase "$1" in eval) echo "hyprctl eval" >> "%s/calls.txt"; echo "HYPRLAND_INSTANCE_SIGNATURE was not set!" ; exit 3 ;; *) exec "%s/hyprctl.real" "$@" ;; esac\n' "$dir" "$dir" > "$dir/bin/hyprctl"; chmod +x "$dir/bin/hyprctl"
 before=$(calls 'hyprctl reload'); notes=$(calls 'notify-send')
 tt reloaded >/dev/null; settle 0.4
-check "no Hyprland: an error, no reload, no notification" "$(st .state),$(( $(calls 'hyprctl reload') - before )),$(( $(calls 'notify-send') - notes ))" "error,0,0"
+check "no Hyprland: an error, no reload, no notification yet" "$(st .state),$(( $(calls 'hyprctl reload') - before )),$(( $(calls 'notify-send') - notes ))" "error,0,0"
+tt reloaded >/dev/null; settle 0.4; tt reloaded >/dev/null; settle 0.4; tt reloaded >/dev/null; settle 0.4
+check "...three in a row are said, once (R1-M3)" "$(grep -c "can't reach Hyprland" "$dir/calls.txt")" "1"
 mv "$dir/hyprctl.real" "$dir/bin/hyprctl"
 tt reloaded >/dev/null; settle 0.4
 check "...and fine again once it answers" "$(st .state)" "applied"
@@ -194,7 +236,7 @@ check "fixed: the problem clears and the new look applies" "$(st .problem),$(las
 
 # A bad value: that key's default, a problem, saving paused.
 printf '{"motion": {"moves": "sprung", "workspaces": "fade"}}\n' > "$cfg"; settle 1
-check "a bad value keeps its default and pauses saving" "$(st .moves),$(st '.problem | test("motion.moves")'),$(tt setting motion.open '"fade"' | cut -c1-9)" "omarchy,true,not saved"
+check "a bad value keeps its last good value (R1-M1) and pauses saving" "$(st .moves),$(st '.problem | test("motion.moves")'),$(tt setting motion.open '"fade"' | cut -c1-9)" "spring,true,not saved"
 printf '{"motion": {"moves": "spring", "workspaces": "fade"}, "_mine": "kept"}\n' > "$cfg"; settle 0.9
 
 # Saving keeps keys Tracery doesn't know.
@@ -213,14 +255,79 @@ before=$(grep -c "settings file has a problem" "$dir/calls.txt"); r=$(calls 'hyp
 text=$(cat "$cfg"); : > "$cfg"; sleep 0.15; printf '%s\n' "$text" > "$cfg"; settle 1
 check "an in-place save neither notifies nor reloads" "$(( $(grep -c "settings file has a problem" "$dir/calls.txt") - before )),$(( $(calls 'hyprctl reload') - r ))" "0,0"
 
+# A save caught half-written (an editor writing in two parts): no notice.
+before=$(grep -c "settings file has a problem" "$dir/calls.txt")
+text=$(cat "$cfg"); printf '{"motion": ' > "$cfg"; sleep 0.15; printf '%s\n' "$text" > "$cfg"; settle 1
+check "a half-written save doesn't notify" "$(( $(grep -c "settings file has a problem" "$dir/calls.txt") - before ))" "0"
+
 # A failed save: rolled back to what's on disk, and said.
 chmod 444 "$cfg"; chmod 555 "$home/.config/omarchy"
 check "a save that fails..." "$(tt setting motion.open '"grow"')" "saved"
 settle 0.4
 check "...rolls back and says so" "$(st '.saveError | test("couldn.t be saved")'),$(file .motion.open)" 'true,"slide"'
+check "...memory too: the look in use is what's on disk" "$(st .open)" "slide"
 chmod 755 "$home/.config/omarchy"; chmod 644 "$cfg"
 tt setting motion.open '"grow"' >/dev/null; settle 0.4
 check "...until a save works" "$(st .saveError),$(file .motion.open)" ',"grow"'
+
+# --- round 1 regressions (docs/PLAN.md, R1) ---------------------------------
+printf '{"motion": {"moves": "spring", "open": "fade"}}\n' > "$cfg"; settle 0.9; tt reloaded >/dev/null; settle 0.4
+
+# A refused look is rolled back by Tracery's own reload (R1-T4).
+r=$(calls 'hyprctl reload')
+echo 'error: hl.animation: no such animation leaf "x"' > "$dir/reply-eval"
+printf '{"motion": {"moves": "spring", "open": "bigpop"}}\n' > "$cfg"; settle 0.9
+rm -f "$dir/reply-eval"
+check "a refused look: Tracery itself reloads to roll it back" "$(( $(calls 'hyprctl reload') - r ))" "1"
+tt reloaded >/dev/null; settle 0.4
+
+# A hung hyprctl is cut off by the timeout (R1-T5).
+: > "$dir/hang"; tt reloaded >/dev/null; sleep 6
+check "a hung hyprctl is cut off by the timeout" "$(st .state),$(st .status)" "error,Hyprland didn't answer"
+rm -f "$dir/hang"; tt reloaded >/dev/null; settle 0.5
+
+# One request at a time, and only the latest waiting one runs (R1-T8).
+: > "$dir/slow"; n=$(evals)
+tt latest >/dev/null; sleep 2.6
+check "three applies while one runs: the first and the latest are sent" "$(( $(evals) - n )),$(last_eval | grep -c 'speed = 3.3 '),$(python3 -c 'import sys; print(sum(b"speed = 3.2 " in e for e in open(sys.argv[1],"rb").read().split(b"\0")[-3:]))' "$dir/evals.bin")" "2,1,0"
+rm -f "$dir/slow"
+
+# "Reload needed" while Omarchy's guard holds reloads: held, said, done later (R1-H1).
+echo 'error: tracery: reload needed' > "$dir/reply-eval"; : > "$dir/autoreload-off"; r=$(calls 'hyprctl reload')
+printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 0.9
+check "a reload Tracery needs is held while Hyprland's auto-reload is off" "$(( $(calls 'hyprctl reload') - r )),$(st .state)" "0,waiting"
+rm -f "$dir/autoreload-off" "$dir/reply-eval"
+tt reloaded >/dev/null; settle 0.4
+check "...and the look is applied at Hyprland's next reload" "$(st .state)" "applied"
+
+# The loop flag doesn't go stale (R1-L2): a reload, a follow-up apply that
+# can't reach Hyprland, then a smaller look still reloads.
+printf '{"motion": {"moves": "spring", "open": "slide"}}\n' > "$cfg"; settle 0.9; tt reloaded >/dev/null; settle 0.4
+echo 'error: tracery: reload needed' > "$dir/reply-eval"
+printf '{"motion": {"moves": "spring", "open": "fade"}}\n' > "$cfg"; settle 0.9
+echo "Couldn't connect to the socket" > "$dir/reply-eval"; tt reloaded >/dev/null; settle 0.4
+echo 'error: tracery: reload needed' > "$dir/reply-eval"; r=$(calls 'hyprctl reload')
+printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 0.9
+check "a later smaller look still reloads" "$(( $(calls 'hyprctl reload') - r )),$(grep -c 'still had' "$dir/calls.txt")" "1,1"
+rm -f "$dir/reply-eval"; tt reloaded >/dev/null; settle 0.4
+
+# A reload that fails is said, and the state shows it (R1-M3).
+: > "$dir/reload-fails"; echo 'error: tracery: reload needed' > "$dir/reply-eval"
+printf '{"motion": {"moves": "omarchy"}}\n' > "$cfg"; settle 0.9
+check "a reload that fails: said, and the state shows it" "$(grep -c "couldn't take part of your look off" "$dir/calls.txt"),$(st .state)" "1,error"
+rm -f "$dir/reload-fails" "$dir/reply-eval"; tt reloaded >/dev/null; settle 0.4
+
+# An unreadable file (mode 000) isn't taken for a missing one (R1-T8).
+printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 0.9
+chmod 000 "$cfg"; XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" call tracery apply >/dev/null 2>&1; settle 0.4
+check "an unreadable file: the look stays, and it says so" "$(st .moves),$(st '.problem | test("couldn.t be read")')" "spring,true"
+chmod 644 "$cfg"; XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" call tracery apply >/dev/null 2>&1; settle 0.6
+
+# A typo keeps the last good value: no change to the look (R1-M1).
+n=$(evals)
+printf '{"motion": {"moves": "sprung"}}\n' > "$cfg"; settle 0.9
+check "a typo keeps the last good value, and the look is sent unchanged" "$(st .moves),$(last_eval | grep -c 'leaf = \"windowsMove\"'),$(st '.problem | test("keeping")')" "spring,1,true"
+printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 0.9
 
 # Looks: worn through the command, cycled, undone once; the apps stay.
 ipc() { XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" call tracery "$@" 2>/dev/null; }
@@ -241,10 +348,10 @@ printf '[[{"name":"global"},{"name":"windows"},{"name":"workspaces"}],[]]\n' > "
 printf '{"motion": {"moves": "spring", "workspaces": "slide"}}\n' > "$cfg"
 tt service false >/dev/null; settle 0.4; tt service true >/dev/null; settle 1.2
 check "a leaf Hyprland lacks is left out of the look" "$(last_eval | grep -c 'leaf = "windowsMove"'),$(last_eval | grep -c 'leaf = "workspaces"')" "0,1"
-echo "applied 1, not in this Hyprland: anim:windowsMove" > "$dir/reply-repl"
+echo "applied 1, not in this Hyprland: anim:windowsMove" > "$dir/reply-status"
 tt reloaded >/dev/null; settle 0.5; tt reloaded >/dev/null; settle 0.5
-check "...and said once" "$(grep -c "isn't in this Hyprland" "$dir/calls.txt")" "1"
-rm -f "$dir/reply-repl" "$dir/reply-animations"
+check "...and said once (read from the status file the chunk writes)" "$(grep -c "isn't in this Hyprland" "$dir/calls.txt"),$(st .status)" "1,applied 1, not in this Hyprland: anim:windowsMove"
+rm -f "$dir/reply-status" "$dir/reply-animations"
 tt service false >/dev/null; settle 0.4; tt service true >/dev/null; settle 1.2
 check "a Hyprland with every leaf: windowsMove is back" "$(last_eval | grep -c 'leaf = "windowsMove"')" "1"
 
@@ -277,11 +384,23 @@ check "a symlinked menu file stays a symlink; its target gets the row" "$([ -L "
 rm "$menufile"; cp "$dir/menu-before" "$menufile"
 
 # Turned off: reload only if Hyprland has Tracery's look.
-echo "false" > "$dir/reply-repl"; r=$(calls 'hyprctl reload')
+rm -f "$dir/hypr-keys"; r=$(calls 'hyprctl reload')
 tt service false >/dev/null; settle 0.8
 check "turned off with nothing of Tracery's in Hyprland: no reload" "$(( $(calls 'hyprctl reload') - r ))" "0"
 tt service true >/dev/null; settle 1
-echo "true" > "$dir/reply-repl"; r=$(calls 'hyprctl reload')
+echo 0 > "$dir/hypr-keys"; r=$(calls 'hyprctl reload')
+tt service false >/dev/null; settle 0.8
+check "turned off with an empty look in Hyprland (nothing set): no reload (R1-L3)" "$(( $(calls 'hyprctl reload') - r ))" "0"
+tt service true >/dev/null; settle 1
+echo 4 > "$dir/hypr-keys"; mkdir -p "$dir/guard"; : > "$dir/guard/none"; r=$(calls 'hyprctl reload')
+tt service false >/dev/null; settle 0.8
+check "turned off during an Omarchy update (the reload guard's state file): no reload (R1-H1)" "$(( $(calls 'hyprctl reload') - r ))" "0"
+rm -f "$dir/guard/none"; tt service true >/dev/null; settle 1
+: > "$dir/autoreload-off"; r=$(calls 'hyprctl reload')
+tt service false >/dev/null; settle 0.8
+check "turned off with Hyprland's auto-reload off (left off after an update replaced Hyprland): no reload" "$(( $(calls 'hyprctl reload') - r ))" "0"
+rm -f "$dir/autoreload-off"; tt service true >/dev/null; settle 1
+r=$(calls 'hyprctl reload')
 tt service false >/dev/null; settle 0.8
 check "turned off with Tracery's look in Hyprland: a reload gives Omarchy's back" "$(( $(calls 'hyprctl reload') - r ))" "1"
 check "...and the running marker is gone" "$([ -e "$marker" ] && echo there || echo gone)" "gone"
@@ -291,7 +410,7 @@ check "a new instance writes its own marker" "$([ "$(cat "$marker")" != someone-
 token=$(cat "$marker"); echo "a-newer-instance" > "$marker"
 tt service false >/dev/null; settle 0.6
 check "an instance never removes a marker that isn't its own (a shell restart's race)" "$(cat "$marker")" "a-newer-instance"
-rm "$dir/reply-repl"
+rm -f "$dir/reply-repl"
 
 # Started on a broken file: nothing new applied at all.
 printf '{nope\n' > "$cfg"; n=$(evals)
