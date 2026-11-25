@@ -9,13 +9,15 @@ The reasons below matter as much as the rules.
 This file becomes public with the repo: no personal details, nothing about
 Cody's work setup.
 
-## Status (2026-11-24)
+## Status (2026-11-25)
 
-Identity done, development starting: phase A of `docs/PLAN.md`. Nothing is
-built or installed yet; the repo is private. The maintainer's machine runs
-Tracery's prototype, the no-plugin "Motion playground"
-(`docs/research/playground/`), which Tracery replaces at its first deploy
-(PLAN A8).
+Phase A built and tested except A8 (the first deploy, with Cody): the
+service applies the playground's effects from `tracery.json`, re-applies
+them after every config reload, undoes them by a reload, stands down for
+Animations Off, and keeps the settings file live. Not installed anywhere;
+the repo is private. The maintainer's machine still runs Tracery's
+prototype, the no-plugin "Motion playground" (`docs/research/playground/`),
+which Tracery replaces at A8.
 
 ## What Tracery is
 
@@ -125,14 +127,24 @@ justification is built from it.
 ## Layout
 
 ```
+manifest.json        the plugin (kind service, for now)
+Service.qml          the service: reads tracery.json, applies the look,
+                     re-applies after reloads, undoes it; IPC `tracery`
+Settings.js          tracery.json: schema, reading (problems, notes), saving
+                     one change (pure; node-tested)
+Generator.js         settings -> the one Lua chunk for `hyprctl eval` (pure)
+tests/run            every test that needs no Hyprland (node + offscreen QML)
+tests/*.test.js      node tests (Settings, Generator; the Lua runs in lua5.5)
+tests/lua/           a stand-in for Hyprland's `hl` API, and its runner
+tests/service.test.sh  the real service offscreen, stand-in hyprctl
+tests/nested.sh      a private nested Hyprland with Omarchy's look
+tests/nested.test.sh the real service against it, end to end
 README.md, CLAUDE.md, icon.svg (the app tile)
 branding/            logo kit: picked mark in framed/, alternatives/
 docs/PLAN.md         the development plan
 docs/research/       the prototype (playground/), the landscape, the glow
                      and titlebar findings, the nested screenshot script
 ```
-
-(Development fills this in.)
 
 ## Omarchy plugin design
 
@@ -233,10 +245,42 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
 
 ## How it works, in one screen
 
-(Development fills this in. The intended shape: `Settings.js` reads and
-validates `tracery.json`; `Generator.js` turns settings into one Lua chunk;
-the service applies it with `hyprctl` and again on every `configreloaded`
-event; the panel edits the settings.)
+- **`tracery.json`** (`~/.config/omarchy/`) holds only what the user set;
+  every key is optional and a missing one is Omarchy's look. `Settings.js`
+  reads it into a full set of values plus problems (a bad value keeps its
+  default and pauses saving) and notes (unknown keys, kept on save). An
+  unreadable file gives nothing to apply: the look in Hyprland stays as it
+  was (Omarchy's, at start-up).
+- **`Generator.js`** turns the values into a *plan* (curves, then steps:
+  each an animation leaf or an option group, with the toggles that make it
+  stand down) and the plan into one Lua chunk. Only "omarchy" choices add
+  nothing, so the defaults emit no steps at all. Strings reach the Lua only
+  through `luaString` (printable ASCII, everything else a `\ddd` escape);
+  numbers are clamped again; keys must be identifiers.
+- **The chunk** (run by `hyprctl eval`) drops steps whose Omarchy toggle is
+  on, then compares the keys it would set with the `tracery` global left by
+  the last apply in this Lua state. If an earlier key is missing, it stops
+  with `error("tracery: reload needed")` and changes nothing; otherwise it
+  records `tracery = { keys, skipped, loaded_by = "plugin", status }`,
+  defines the curves and runs every step (a Lua error in one doesn't stop
+  the rest; it's raised at the end).
+- **`Service.qml`** sends one hyprctl at a time (latest wins, under
+  `timeout 5`): the chunk on start, on every `configreloaded`, and when
+  `tracery.json` settles (250 ms after a change). "ok" means applied (then
+  it reads `tracery.status` with `repl`); "reload needed" means `hyprctl
+  reload`, and the `configreloaded` that follows applies the smaller look
+  (a second "reload needed" in a row stops instead of looping); any other
+  `error:` means Hyprland refused the look: it's remembered, notified once,
+  rolled back with a reload, and the last good look stands in. On
+  destruction (plugin off or removed, shell restart) it reloads Hyprland if
+  the `tracery` global says the plugin's look is there.
+- **Undo is a config reload**, measured 2026-11-25 in nested Hyprland: a
+  reload takes 12-19 ms and restores Omarchy's values exactly, including
+  each leaf's "inherits from its parent" state, which no in-place reset can
+  recreate (`hl.animation` always marks a leaf overridden, and Lua can't
+  read animation leaves back). Re-applied 25 ms after a reload command.
+  Settings changes that only add or change values apply in place, so
+  playing with a slider never reloads.
 
 ## Platform facts this depends on (re-check after updates)
 
@@ -294,10 +338,25 @@ Qt 6.12, 2026-11-24.
   `hl.get_config("general.col.active_border")` then returns
   `{ colors = { "0xAARRGGBB", ... }, angle }`.
 - **Runtime Lua:** `hyprctl eval '<lua>'` runs Lua in Hyprland's state and
-  prints only "ok"; `hyprctl repl '<lua>'` returns values. A config reload
+  replies "ok", or `error: ...` lines: a raised Lua error, or the errors
+  `hl.*` calls recorded (they don't raise; `Internal::configError` only
+  records). `hyprctl repl '<lua>'` returns the chunk's values **and hides
+  those recorded errors when it returns any** (`ConfigManager::eval`,
+  prints before errors), so Tracery applies with `eval` and reads with
+  `repl`. During an eval, errors are collected, never shown on screen
+  (`addError`). Both prepend "return " when that compiles. A config reload
   starts a fresh Lua state (anything applied at runtime is gone), then
-  posts `configreloaded` on the event socket (Sash's loader, re-applied
-  about 40 ms later).
+  posts `configreloaded` on the event socket.
+- **Any `eval` or `repl` empties `hyprctl configerrors`**
+  (`ConfigManager::eval` clears `m_errors`; verified in nested Hyprland
+  2026-11-25). The red error bar is drawn once at load and stays, but a
+  script or agent that runs `hyprctl reload` then `hyprctl configerrors`
+  (Omarchy's own agent skill says to) can read a clean list while Tracery,
+  Sash's loader or anything else evals after reloads. The startup line
+  (PLAN D) avoids it for Tracery.
+- **Hyprland starts `borderangle`, `shadowangle` and `glowangle` switched
+  off** (`AnimationTree.cpp:64-66`), so a glow or border gradient sits
+  still unless something enables its angle leaf.
 - **Omarchy floating workspaces** tag windows `omarchy-floating-workspace`,
   load the titlebars plugin (`omarchy-hyprland-titlebars`, a hyprbars fork,
   `bar_part_of_window` and `bar_precedence_over_border` both true), and
@@ -323,13 +382,22 @@ Qt 6.12, 2026-11-24.
 
 ## Working on it
 
-- **Visual checks:** `docs/research/glowshot.sh` stages a disposable nested
-  Hyprland (own `XDG_RUNTIME_DIR`, `AQ_BACKEND=wayland`), opens a window,
-  and screenshots it cropped. The test harness grows from it (PLAN A6); a
-  nested Hyprland started from the desktop inherits the real HOME and
-  Omarchy's Lua writes state files, so give it a scratch HOME (Kumiko's
-  `tests/nested.sh`).
-- (Development fills in build, test and deploy steps.)
+- **Tests:** `tests/run` (node + the service offscreen, ~1 min, nothing
+  near the desktop); `tests/nested.test.sh` (the real service against a
+  private nested Hyprland with Omarchy's look, ~10 s). Run both before a
+  commit that touches the service or the generator.
+- **The nested Hyprland** (`tests/nested.sh start|run|eval|window|shot|
+  toggle|stop`) is started by the desktop's Hyprland onto a hidden special
+  workspace and switches its own window off at once (output WAYLAND-1
+  disabled), drawing only to a headless monitor, TEST-A. HOME and the XDG
+  folders are a scratch folder; the current theme's `hyprland.lua` and
+  `colors.toml` are copied in. `shot` takes screenshots of TEST-A (grim
+  works on it). Don't try `AQ_BACKEND=headless` instead: Hyprland 0.56.2
+  aborts ("CBackend::create() failed"), drops a crash report in the real
+  `~/.cache/hyprland`, and leaves a coredump entry.
+- **Old visual checks:** `docs/research/glowshot.sh` (a nested Hyprland
+  with its own window, on the desktop) made the titlebar screenshots.
+- (Deploy steps come with PLAN A8.)
 
 ## Credits
 

@@ -51,7 +51,7 @@ for _, a in ipairs(arg) do
     -- What a reload does to Tracery's view of things: a fresh Lua state.
     -- The stub's settings are reset too; the caller re-runs the config.
     _G.tracery = nil
-    stub.leaves = { global = stub.leaves.global }
+    stub.leaves = stub.initial_leaves()
     stub.config = {}
     stub.errors = {}
   else

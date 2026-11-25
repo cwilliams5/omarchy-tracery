@@ -1,0 +1,174 @@
+#!/bin/bash
+# Tracery for real, end to end: the real Service.qml in an offscreen
+# Quickshell, connected to a private nested Hyprland that runs Omarchy's
+# look (tests/nested.sh). Settings go in through the scratch HOME's
+# tracery.json; what Hyprland ends up doing is read back with
+# `hyprctl animations -j` and `getoption`.
+#
+# Nothing reaches the desktop: the nested Hyprland draws to a headless
+# monitor, has its own HOME, and its window on the desktop is switched off
+# as it starts. The only stand-in is notify-send.
+#
+#   tests/nested.test.sh            run it (about 30 s)
+#   KEEP=1 tests/nested.test.sh     leave the nested Hyprland running after
+set -uo pipefail
+repo=$(cd "$(dirname "$0")/.." && pwd)
+nested=$repo/tests/nested.sh
+dir=$(mktemp -d -t tracery-nested-test.XXXXXX)
+qs_pid=""
+cleanup() {
+  [ -n "$qs_pid" ] && kill "$qs_pid" 2>/dev/null
+  [ "${KEEP:-}" = 1 ] || "$nested" stop >/dev/null
+  rm -rf "$dir"
+}
+trap cleanup EXIT
+
+"$nested" stop >/dev/null
+"$nested" start >/dev/null || { echo "not ok - the nested Hyprland didn't start"; exit 1; }
+# shellcheck disable=SC1091
+source "$XDG_RUNTIME_DIR/tracery-nested/env"
+home=$NESTED_HOME
+cfgfile=$home/.config/omarchy/tracery.json
+
+mkdir -p "$dir/repo" "$dir/cfg" "$dir/bin"
+(cd "$repo" && tar --exclude=.git --exclude=branding --exclude=docs --exclude=tests -cf - .) | (cd "$dir/repo" && tar -xf -)
+ln -s /usr/share/omarchy/shell/Commons "$dir/cfg/Commons"
+ln -s /usr/share/omarchy/shell/Ui "$dir/cfg/Ui"
+printf '#!/bin/sh\necho "notify-send $*" >> "%s/calls.txt"\n' "$dir" > "$dir/bin/notify-send"
+chmod +x "$dir/bin/notify-send"
+cat > "$dir/cfg/shell.qml" <<EOF
+import QtQuick
+import Quickshell
+import qs.Commons
+import "file://$dir/repo" as T
+ShellRoot {
+  QtObject { id: fakeShell; property var barConfig: ({ layout: {} }); property var bar: ({ barHidden: false }) }
+  Loader { id: svcLoader; active: true; sourceComponent: Component { T.Service { shell: fakeShell } } }
+  readonly property var svc: svcLoader.item
+  ShellIpc {
+    target: "tracery.nestedtest"
+    function state(): string {
+      if (!svc) return JSON.stringify({ loaded: false })
+      return JSON.stringify({ loaded: true, state: svc.state, status: svc.statusText, problem: svc.settingsProblem })
+    }
+    function service(on: bool): string { svcLoader.active = on; return String(!!svc) }
+  }
+}
+EOF
+
+# Cody's playground picks: spring, quick, light bounce, workspace slide,
+# Omarchy's pop-in, the bold glow.
+cat > "$cfgfile" <<'EOF'
+{
+  "motion": { "moves": "spring", "duration": 0.29, "bounce": 0.15, "workspaces": "slide", "open": "omarchy" },
+  "tiled": { "glow": { "enabled": true, "range": 8, "power": 2, "opacity": 0.8, "sweep": "once" } }
+}
+EOF
+
+start_qs() {
+  PATH="$dir/bin:$PATH" QT_QPA_PLATFORM=offscreen qs -p "$dir/cfg" >> "$dir/log.txt" 2>&1 &
+  qs_pid=$!
+}
+start_qs
+
+fail=0
+h() { "$nested" run hyprctl "$@"; }
+anim() { h animations -j | jq -c --arg n "$1" '.[0][] | select(.name == $n) | {o: .overridden, c: .bezier, e: .enabled, s: .style}'; }
+opt() { h getoption "$1" -j | jq -r "${2:-.int // .bool // .custom // .gradient}"; }
+applied() { h repl 'type(rawget(_G, "tracery")) == "table" and #tracery.keys or "none"'; }
+tt() { qs ipc -p "$dir/cfg" call tracery.nestedtest "$@" 2>/dev/null; }
+check() { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "not ok - $1"; echo "    got:  $2"; echo "    want: $3"; fail=1; fi; }
+wait_for() { # wait_for <seconds> <command...>: until the command succeeds
+  local n=$(( $1 * 20 )); shift
+  for _ in $(seq "$n"); do "$@" >/dev/null 2>&1 && return 0; sleep 0.05; done; return 1
+}
+is_applied() { [ "$(applied)" = "$1" ]; }
+
+OMARCHY_MOVE='{"o":false,"c":"","e":true,"s":""}'
+SPRING_MOVE='{"o":true,"c":"spring:traceryMove","e":true,"s":""}'
+
+check "before Tracery: Omarchy's look (window moves inherit, workspaces off, no glow)" \
+  "$(anim windowsMove),$(anim workspaces | jq -r .e),$(opt decoration:glow:enabled .bool)" "$OMARCHY_MOVE,false,false"
+
+wait_for 10 is_applied 4
+check "started: Cody's look is applied (4 things set)" "$(applied)" "4"
+check "...window moves spring" "$(anim windowsMove)" "$SPRING_MOVE"
+check "...workspaces slide on the spring" "$(anim workspaces)" '{"o":true,"c":"spring:traceryMove","e":true,"s":"slide"}'
+check "...windows still open with Omarchy's pop-in" "$(anim windowsIn)" '{"o":true,"c":"easeOutQuint","e":true,"s":"popin 87%"}'
+check "...the drop-down terminal keeps Omarchy's slide" "$(anim specialWorkspaceIn)" '{"o":true,"c":"easeOutQuint","e":true,"s":"slide top"}'
+check "...the glow is on, in the theme's border colours at 0.8" "$(opt decoration:glow:enabled .bool),$(opt decoration:glow:color .gradient | cut -c1-2)" "true,cc"
+theme_border=$(h getoption general:col.active_border -j | jq -r .gradient | sed 's/\(^\| \)\([0-9a-f]\{2\}\)\([0-9a-f]\{6\}\)/\1cc\3/g')
+check "...exactly those colours" "$(opt decoration:glow:color .gradient)" "$theme_border"
+check "...the sweep runs once" "$(anim glowangle | jq -r .s)" "once"
+check "no config errors" "$(h configerrors | tr -d '\n')" ""
+
+# A config reload starts Hyprland's Lua afresh; Tracery applies again.
+t0=$(date +%s%N)
+h reload >/dev/null
+wait_for 5 is_applied 4
+t1=$(date +%s%N)
+gap=$(( (t1 - t0) / 1000000 ))
+check "after a config reload, the look is back" "$(applied),$(anim windowsMove)" "4,$SPRING_MOVE"
+echo "# re-applied ${gap} ms after the reload command (Sash's loader: about 40 ms)"
+check "...within half a second" "$([ "$gap" -lt 500 ] && echo yes)" "yes"
+
+# Setting less: the glow off. Tracery reloads and applies the smaller look.
+jq '.tiled.glow.enabled = false' "$cfgfile" > "$dir/t.json" && cat "$dir/t.json" > "$cfgfile"
+wait_for 5 is_applied 2
+check "the glow switched off: Omarchy's (no glow), the motion stays" "$(applied),$(opt decoration:glow:enabled .bool),$(anim windowsMove)" "2,false,$SPRING_MOVE"
+check "...and the sweep is Hyprland's default again (off)" "$(anim glowangle)" '{"o":true,"c":"default","e":false,"s":""}'
+
+# Setting more applies in place, without a reload.
+reloads_before=$(grep -c "reloading Hyprland" "$dir/log.txt")
+jq '.motion.open = "slide"' "$cfgfile" > "$dir/t.json" && cat "$dir/t.json" > "$cfgfile"
+wait_for 5 is_applied 4
+check "opening windows slide: applied in place, no reload" "$(anim windowsIn | jq -r .s),$(( $(grep -c "reloading Hyprland" "$dir/log.txt") - reloads_before ))" "slide,0"
+jq '.motion.duration = 0.6 | .motion.bounce = 0.4' "$cfgfile" > "$dir/t.json" && cat "$dir/t.json" > "$cfgfile"
+sleep 0.8
+check "a slower, bouncier spring: in place too" "$(( $(grep -c "reloading Hyprland" "$dir/log.txt") - reloads_before )),$(anim windowsMove | jq -r .c)" "0,spring:traceryMove"
+
+# Omarchy's Animations Off wins (rule 4).
+"$nested" toggle no-animations on
+wait_for 5 is_applied 0
+check "Animations Off: Tracery stands down" "$(applied),$(anim windowsMove),$(opt animations:enabled .bool)" "0,$OMARCHY_MOVE,false"
+check "...and says why" "$(tt state | jq -r '.status | test("stood down: .*no-animations")')" "true"
+"$nested" toggle no-animations off
+wait_for 5 is_applied 4
+check "Animations back on: so is the look" "$(applied),$(anim windowsMove)" "4,$SPRING_MOVE"
+
+# Turned off: Omarchy's look, nothing of Tracery's left.
+tt service false >/dev/null
+wait_for 5 is_applied none
+check "turned off: Hyprland reloaded, nothing of Tracery's left" "$(applied),$(anim windowsMove),$(anim workspaces | jq -r .e),$(anim windowsIn | jq -r .s)" "none,$OMARCHY_MOVE,false,popin 87%"
+tt service true >/dev/null
+wait_for 5 is_applied 4
+check "turned back on: the look is back" "$(applied)" "4"
+
+# Removed by hand while it was off: no tracery.json means Omarchy's look.
+mv "$cfgfile" "$dir/saved.json"
+tt service false >/dev/null; wait_for 5 is_applied none
+tt service true >/dev/null; sleep 1.2
+check "no settings file: nothing applied" "$(applied)" "0"
+mv "$dir/saved.json" "$cfgfile"
+h reload >/dev/null
+wait_for 5 is_applied 4
+check "...a file that appears is read on the next config reload" "$(applied)" "4"
+
+# The shell dies (a crash): the look stays until the next config reload,
+# which then gives Omarchy's back with nothing to re-apply it.
+kill -9 "$qs_pid"; qs_pid=""
+sleep 0.3
+check "the shell gone: the look stays until the next reload" "$(applied)" "4"
+h reload >/dev/null; sleep 0.3
+check "...and the next reload takes it off" "$(applied),$(anim windowsMove)" "none,$OMARCHY_MOVE"
+start_qs
+wait_for 10 is_applied 4
+check "the shell back: so is the look" "$(applied)" "4"
+
+check "no notifications along the way" "$(cat "$dir/calls.txt" 2>/dev/null | wc -l)" "0"
+check "no config errors at the end" "$(h configerrors | tr -d '\n')" ""
+if grep -E "ReferenceError|TypeError|is not defined|Cannot assign|Unable to assign|Failed to load" "$dir/log.txt" >/dev/null; then
+  echo "not ok - QML errors in the log"; grep -E "ReferenceError|TypeError|is not defined|Cannot assign|Unable to assign|Failed to load" "$dir/log.txt" | head -10; fail=1
+fi
+[ $fail = 0 ] || { echo "--- log"; grep "tracery:" "$dir/log.txt" | tail -40; }
+exit $fail

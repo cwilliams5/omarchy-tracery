@@ -30,6 +30,16 @@ local function err(msg) M.errors[#M.errors + 1] = msg end
 -- Hyprland's built-in curve.
 M.curves.default = { type = "bezier", points = { { 0, 0.75 }, { 0.15, 1 } } }
 M.leaves.global = { enabled = true, speed = 8, curve = "default", style = "" }
+-- Hyprland starts the angle leaves switched off (AnimationTree.cpp:64-66).
+local function initial_leaves()
+  local leaves = { global = M.leaves.global }
+  for _, leaf in ipairs({ "borderangle", "shadowangle", "glowangle" }) do
+    leaves[leaf] = { enabled = false, speed = 1, curve = "default", style = "" }
+  end
+  return leaves
+end
+M.initial_leaves = initial_leaves
+M.leaves = initial_leaves()
 
 local function style_error(leaf, style)
   if leaf:sub(1, 6) == "window" then

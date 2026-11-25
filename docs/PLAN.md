@@ -39,33 +39,73 @@ regime, with a README whose "why this exists" is CLAUDE.md's design list.
 
 ### A. The engine: parity with the playground
 
-- [ ] A1 Skeleton: `manifest.json` (kind `service` first), `Service.qml`
+- [x] A1 Skeleton: `manifest.json` (kind `service` first), `Service.qml`
   that logs it started, version 0.1.0. Test: loads in a scratch Omarchy
   shell (Transom's `tests/widget.test.sh` approach) with no errors.
-- [ ] A2 `Settings.js` (pure, node-tested): the schema for the playground's
+  (2026-11-25: `tests/service.test.sh`.)
+- [x] A2 `Settings.js` (pure, node-tested): the schema for the playground's
   options (window moves spring/omarchy, speed, bounce, workspace style,
   open style, glow off/soft/bold), defaults, read/merge with problems,
   unknown keys kept, bad values reported. Tests for each problem class.
-- [ ] A3 `Generator.js` (pure): settings → one Lua chunk. Only fixed-table
+  (2026-11-25. Shape: `motion` {moves, duration s, bounce, workspaces,
+  open}, `tiled.glow` {enabled, range, power, opacity, sweep}, `floating`
+  {} for B5, `version` 1. Numbers in the file, not the playground's names:
+  the UI's presets name them. Glow is per workspace type from the start;
+  `tiled` applies to every window until B5 adds floating overrides,
+  because Hyprland 0.56 can't switch the glow off per window: that's 0.57's
+  `no_glow`.)
+- [x] A3 `Generator.js` (pure): settings → one Lua chunk. Only fixed-table
   choices, clamped numbers, validated colours. Tests run the output in a
   real `lua` against a stand-in `hl` API (Transom's `scripts.test.sh` and
   Kumiko's `test_dispatch.js` do this) and compare with what the
   playground's `motion.lua` produces for the same choices.
-- [ ] A4 Apply and undo: the service sends the chunk with `hyprctl` (one
+  (2026-11-25: `tests/lua/hl_stub.lua` checks calls as Hyprland 0.56.2
+  does and resolves the animation tree; all 216 playground combinations
+  match, leaf by leaf, on top of Omarchy's real `looknfeel.lua`. Tracery
+  defines its own curves, `traceryMove` (spring), `traceryEase` and
+  `traceryLinear` (Omarchy's points), so it never depends on Omarchy's
+  curve names.)
+- [x] A4 Apply and undo: the service sends the chunk with `hyprctl` (one
   request at a time, latest wins, reply read: Sash loader's `Loader.js` /
   `Service.qml`), re-applies on `configreloaded`, and on disable or removal
   restores Omarchy's look (decide: a `hyprctl reload`, or resetting the
   leaves it set; measure both in nested Hyprland and record why).
-- [ ] A5 Omarchy's switches win (rule 4): detect Animations Off and the
+  (2026-11-25. **Decided: a reload**, only when needed. Resetting can't be
+  exact: `hl.animation` always marks a leaf overridden, nothing un-marks
+  it, and Lua can't read leaves back (no getter; `hyprctl animations -j`
+  only from outside). A reload took 12-19 ms in nested Hyprland and gave
+  back Omarchy's tree exactly. So: a look that sets the same or more
+  applies in place (sliders never reload); one that sets less makes the
+  chunk answer "reload needed"; turning the plugin off reloads if the
+  `tracery` global says the look is there. Apply uses `eval` (its reply
+  lists `hl.*` errors; `repl` hides them). Re-applied 25 ms after a
+  reload. CLAUDE.md "How it works".)
+- [x] A5 Omarchy's switches win (rule 4): detect Animations Off and the
   other toggles before applying; stand down where they apply. Test in
   nested Hyprland with the toggle files present.
-- [ ] A6 Nested test harness: a hidden nested Hyprland with a scratch HOME
+  (2026-11-25: the chunk checks the toggle files itself, in
+  `paths.state_home`, as `toggles.lua` loads them; Animations Off drops
+  every motion step and the glow, and the status says so. Toggling
+  reloads Hyprland, so the check is always fresh. The other toggles touch
+  nothing Tracery sets yet: no-gaps matters at B2 (border width),
+  corners never (rounding is Omarchy's).)
+- [x] A6 Nested test harness: a hidden nested Hyprland with a scratch HOME
   and Omarchy's own `looknfeel`/toggles (Kumiko's `tests/nested.sh` with
   NESTED_OMARCHY=1, `docs/research/glowshot.sh`): apply settings, assert
   with `hyprctl animations -j` and `getoption`, take screenshots.
-- [ ] A7 Settings file live: watch `tracery.json`, re-apply on change,
+  (2026-11-25: `tests/nested.sh`, and `tests/nested.test.sh` running the
+  real service in an offscreen Quickshell connected to it: apply, reload,
+  less/more, Animations Off, off/on, a missing file, a shell crash. 26
+  checks, ~7 s. Screenshots work on the headless monitor.)
+- [x] A7 Settings file live: watch `tracery.json`, re-apply on change,
   pause saving on a file it couldn't read (the `omarchy-plugin` skill's
   `settings.md`).
+  (2026-11-25: applied 250 ms after the file settles (an in-place save
+  neither flickers nor notifies); re-read before every save; problems
+  notified once after 500 ms; a failed save rolls back; a file created
+  after start is picked up on the next config reload or save.
+  `omarchy-shell tracery set <path> <json>` saves one change, and
+  `status`/`apply` exist. 47 checks in `tests/service.test.sh`.)
 - [ ] A8 First deploy on the maintainer's machine, replacing the
   playground: remove the `require("hypr.motion")` block from
   `looknfeel.lua`, `motion.lua`, `motion_state.lua`, `hypr-motion` and the
@@ -165,6 +205,22 @@ regime, with a README whose "why this exists" is CLAUDE.md's design list.
   `tests/widget.test.sh`), every command a logging stand-in.
 - **On the desktop:** only with Cody, after telling him what will move.
 
+## Findings to decide with Cody
+
+- **`hyprctl configerrors` can read clean while Tracery runs** (found
+  2026-11-25). Any `hyprctl eval` empties Hyprland's error list, and
+  Tracery evals ~25 ms after every reload. Hyprland's red error bar still
+  shows at load, but a script or agent checking `hyprctl reload` then
+  `hyprctl configerrors` (Omarchy's agent skill says to; Omarchy's
+  `typing_setup.py` does) can miss real errors. Sash's loader has the same
+  effect. Options: (a) accept and document it (README, and a note in the
+  dotfiles for agents); (b) the startup line (D) as the default way to
+  run Tracery, which needs no eval after reloads; (c) Tracery reads
+  `configerrors` itself before each apply and shows them in its status
+  (helps only someone who looks there). Recommendation: (a) now, (b) when
+  D lands. Upstream, Hyprland could keep load errors through an eval;
+  Cody writes any such report himself (Hyprland's AI policy).
+
 ## Log
 
 - 2026-11-24: Named (Tracery, over Stile), branded (Framed, stained glass
@@ -174,3 +230,9 @@ regime, with a README whose "why this exists" is CLAUDE.md's design list.
   row that hides itself whenever Tracery isn't running (C7; the menu
   re-checks `when:` on every open). Handed off to a fresh session (the
   naming session stays open for questions).
+- 2026-11-25: A1-A7 built and tested (overnight, Cody away; nothing ran on
+  his desktop: offscreen Quickshell and a private nested Hyprland only).
+  Undo is a reload (A4 note). Found the configerrors effect (above). One
+  experiment (`AQ_BACKEND=headless`) crashed a throwaway Hyprland at 13:54
+  and left a coredump entry; not Cody's session. Next: strict review of
+  phase A, then A8 with Cody.
