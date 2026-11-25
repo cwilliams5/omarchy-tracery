@@ -150,15 +150,37 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   invisible *and* zero-sized. The way back that isn't the icon:
   `omarchy-shell tracery icon show` (which puts the widget back with
   Omarchy's `omarchy-shell shell putBarWidget <id> '{}'` if it was dragged
-  off, on that command only), and an opt-in "Add to Omarchy menu" action
-  (PLAN C). On `omarchy plugin add --enable` installs, dragging the widget
-  off turns the whole plugin off: say so next to the hide switch (read
-  `shell.json`'s `plugins` list, never write it).
-- **Omarchy plugins can't add rows to the Omarchy menu.** The `menu` kind
-  *is* Omarchy's menu UI. The only way in is the user's
-  `~/.config/omarchy/extensions/omarchy-menu.jsonc`, so Tracery writes rows
-  there only on an explicit user action, only rows it owns (ids under one
-  prefix), and removes exactly those.
+  off, on that command only), `omarchy-shell tracery open` (bindable to a
+  key), and the opt-in Omarchy menu row below. On
+  `omarchy plugin add --enable` installs, dragging the widget off turns the
+  whole plugin off: say so next to the hide switch (read `shell.json`'s
+  `plugins` list, never write it).
+- **One opt-in Omarchy menu row, hidden whenever Tracery isn't running**
+  (decided with Cody, 2026-11-24). Omarchy plugins can't add rows to the
+  Omarchy menu: the `menu` kind *is* Omarchy's menu UI, and
+  `PluginAppLibraryApi` only lets a replacement menu read the app list. The
+  only way in is the user's `~/.config/omarchy/extensions/omarchy-menu.jsonc`.
+  So:
+  - **One row, Appearance > Tracery**, which opens the panel (presets live
+    in the panel, not in a submenu). Written only when the user presses
+    "Add to Omarchy menu" in the panel; "Remove from Omarchy menu" deletes
+    exactly that row. Atomic write, a backup, and Tracery never touches a
+    row it didn't write (one id, `appearance.tracery`).
+  - **Its `when:` condition is "Tracery is running":** a marker file the
+    service creates in `$XDG_RUNTIME_DIR` when it starts and deletes when
+    it's disabled (`when: "[ -e \"$XDG_RUNTIME_DIR/tracery/running\" ]"`,
+    or similar). Omarchy re-evaluates every `when:` each time the menu
+    opens, so after Tracery is disabled or removed the row disappears, and
+    comes back on re-enable. Never write the menu file on start, stop or
+    reload: only on the button.
+  - **What can be left behind:** Omarchy gives plugins no uninstall hook,
+    so removing Tracery without pressing "Remove" leaves one hidden line in
+    the user's menu file (harmless, invisible). The README says so. If the
+    shell crashes and Tracery is removed before it restarts, the marker can
+    survive until the next reboot (the row shows but does nothing).
+  - The clean fix would be Omarchy letting a plugin's manifest declare menu
+    rows that come and go with the plugin (the same gap Sash hit for
+    Hyprland lines). Cody writes any such suggestion himself.
 - **Settings live in `~/.config/omarchy/tracery.json`**, never in the
   widget's bar entry (Omarchy deletes it on disable or drag-off). Never save
   over a file Tracery couldn't fully read; re-read before saving; keep keys
@@ -282,6 +304,22 @@ Qt 6.12, 2026-11-24.
   turn on shadows for those windows only.
 - **Hyprland 0.57.0** was released 2026-10-28; Omarchy 4.5 is still on
   0.56.2 (Arch `hyprland 0.56.2-4`).
+- **The Omarchy menu** reads `~/.config/omarchy/extensions/omarchy-menu.jsonc`
+  (hot-reloads on save). Rows have `when:` (hide on an explicit false) and
+  `checked:` (a ✓), both bash expressions run in one batched background
+  process each time the menu opens (`plugins/menu/Menu.qml`,
+  `openExistingMenu` → `evaluateGuards`), so the open never waits on them
+  and the previous answers show until the new ones land. `action:` runs as
+  a shell command. A row's parent is its dotted id (`appearance.tracery`
+  sits under Appearance).
+- **No Omarchy update has changed this area yet:** the next point release
+  (branch `v4-5-1`) touches only bar widgets; `main` (`quattro`) retunes the
+  default animation speeds (every duration cut by a fifth) and rewrites the
+  bar, but adds no glow, spring or motion settings. Open upstream PRs that
+  would overlap: themes setting rounding and shadow in `colors.toml`
+  (#8210), dimming instead of borders (#15936), and the never-themed glow
+  colour (#9737). Treat theme values as the baseline and override only the
+  user's explicit choices, so these improve Tracery rather than break it.
 
 ## Working on it
 

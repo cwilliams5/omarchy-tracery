@@ -23,8 +23,11 @@ regime, with a README whose "why this exists" is CLAUDE.md's design list.
   re-applied on `configreloaded`; an optional documented startup line.
   Not clone-and-install, not a required line.
 - **Widget:** optional and supplemental, per the `omarchy-plugin` skill;
-  the way back is `omarchy-shell tracery icon show` and an opt-in Omarchy
-  menu entry.
+  the way back is `omarchy-shell tracery icon show`, `omarchy-shell tracery
+  open`, and an opt-in Omarchy menu row.
+- **Omarchy menu:** keep the opt-in row, as one row (Appearance > Tracery)
+  that hides itself whenever Tracery isn't running (C7). Never written
+  except by the user's button.
 - **Settings:** `~/.config/omarchy/tracery.json`, own file.
 - **Native only:** no compiled compositor plugin, ever.
 - **Ids:** `io.github.cwilliams5.tracery`, IPC `tracery`, log `tracery:`,
@@ -109,10 +112,18 @@ regime, with a README whose "why this exists" is CLAUDE.md's design list.
 - [ ] C6 The optional bar widget, by the `omarchy-plugin` skill's
   `optional-widget.md` (hide switch in the panel, zero-sized when hidden,
   way back, the `--enable` warning, tests).
-- [ ] C7 Opt-in "Add to Omarchy menu": writes only Tracery's own rows to
-  `~/.config/omarchy/extensions/omarchy-menu.jsonc` (one id prefix,
-  atomic write, backup, refuses rows it didn't write), and a matching
-  "Remove". Explicit user action only.
+- [ ] C7 Opt-in "Add to Omarchy menu" (decided with Cody: keep it, one
+  row). Writes one row, `appearance.tracery` ("Tracery", opens the panel),
+  to `~/.config/omarchy/extensions/omarchy-menu.jsonc` only when the user
+  presses the button; "Remove from Omarchy menu" deletes exactly that row.
+  Atomic write, backup, never touches rows it didn't write, keeps the
+  file's comments and other entries byte-for-byte. The row's `when:` checks
+  a "running" marker the service creates in `$XDG_RUNTIME_DIR` on start and
+  deletes on disable, so the row hides itself whenever Tracery isn't
+  running (CLAUDE.md, "Omarchy plugin design"). Tests: add, remove,
+  re-add (idempotent), a file with other rows and comments, a missing
+  file, an unreadable or invalid file (refuse, say so), and the marker's
+  lifecycle (start, disable, shell restart).
 
 ### D. Startup line (optional)
 
@@ -159,3 +170,7 @@ regime, with a README whose "why this exists" is CLAUDE.md's design list.
 - 2026-11-24: Named (Tracery, over Stile), branded (Framed, stained glass
   in cobalt and ruby), repo set up. The playground runs on the
   maintainer's machine as the reference. Next: A1.
+- 2026-11-24: Decided with Cody to keep the Omarchy menu entry as one opt-in
+  row that hides itself whenever Tracery isn't running (C7; the menu
+  re-checks `when:` on every open). Handed off to a fresh session (the
+  naming session stays open for questions).
