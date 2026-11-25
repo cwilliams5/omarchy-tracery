@@ -34,10 +34,31 @@ set -euo pipefail
 
 name=${TRACERY_NESTED:-tracery-nested}
 [[ $name =~ ^tracery-nested[A-Za-z0-9_-]*$ ]] || { echo "TRACERY_NESTED must start with tracery-nested" >&2; exit 2; }
-state=$XDG_RUNTIME_DIR/$name
+# The desktop's runtime folder (kept in the env file: commands run with that
+# file sourced see the nested one's), where this script keeps its state.
+host_rt=${NESTED_HOST_RUNTIME:-$XDG_RUNTIME_DIR}
+state=$host_rt/$name
+# The nested Hyprland's own runtime folder: its sockets, and everything
+# Tracery keeps in $XDG_RUNTIME_DIR (the running marker, the status, the
+# line's note), apart from every other run's. Short, because Unix socket
+# paths stop at 107 characters and Hyprland's include its 61-character
+# signature.
+rt=$host_rt/tq-$(printf '%s' "$name" | md5sum | cut -c1-6)
 here=$(cd "$(dirname "$0")" && pwd)
 
 run() { (source "$state/env" && "$@"); }
+
+# Empties the private runtime folder: a FUSE mount the session left there
+# (GNOME's gvfs, if it started despite GVFS_DISABLE_FUSE) is unmounted first,
+# or the folder can't be removed.
+clear_rt() {
+  [[ $rt == "$host_rt"/tq-* && -d $rt ]] || return 0
+  local m
+  for m in $(awk -v d="$rt/" 'index($2, d) == 1 { print $2 }' /proc/self/mounts); do
+    fusermount3 -u "$m" 2>/dev/null || fusermount -u "$m" 2>/dev/null || true
+  done
+  rm -rf -- "$rt" 2>/dev/null || echo "warning: couldn't remove $rt" >&2
+}
 
 start() {
   if [[ -f $state/env ]]; then echo "already running (nested.sh stop)" >&2; exit 1; fi
@@ -74,31 +95,34 @@ hl.monitor({ output = "TEST-A", mode = "$NESTED_MODE", position = "0x0", scale =
 EOF
   # NESTED_EXTRA_LUA=<file>: appended to the config (the startup-line tests).
   [[ -n ${NESTED_EXTRA_LUA:-} ]] && cat "$NESTED_EXTRA_LUA" >> "$state/hyprland.lua"
-  local host_focus before instance
+  local host_focus instance
   host_focus=$(hyprctl activewindow -j | jq -r '.address // ""')
-  before=$(hyprctl instances -j | jq -c '[.[].instance]')
-  hyprctl dispatch "hl.dsp.exec_cmd(\"env HOME=$home XDG_CONFIG_HOME=$home/.config XDG_STATE_HOME=$home/.local/state XDG_CACHE_HOME=$home/.cache XDG_DATA_HOME=$home/.local/share dbus-run-session -- Hyprland --config $state/hyprland.lua > $state/hyprland.log 2>&1\", { workspace = \"special:$name silent\", no_initial_focus = true })" >/dev/null
-  # Ours is the new instance whose process was started with our config file:
-  # two runs starting at the same moment (two test runs, a reviewer and a
-  # build) each see the other's as "new" too.
-  local candidate pid_of cmdline
-  for _ in $(seq 100); do
-    instance=""
-    while read -r candidate; do
-      [[ -z $candidate ]] && continue
-      pid_of=${candidate##* }
-      cmdline=$(tr '\0' ' ' < "/proc/$pid_of/cmdline" 2>/dev/null)
-      if [[ $cmdline == *"--config $state/hyprland.lua"* ]]; then instance=$candidate; break; fi
-    done < <(hyprctl instances -j | jq -r --argjson before "$before" \
-      '.[] | select(.instance as $i | $before | index($i) | not) | "\(.instance) \(.wl_socket) \(.pid)"')
+  # A Hyprland a crashed run left with this config would lose its sockets
+  # when the folder is cleared: end it first.
+  pkill -f "Hyprland --config $state/hyprland.lua" 2>/dev/null || true
+  clear_rt
+  mkdir -p "$rt" && chmod 700 "$rt"
+  # Started by the desktop's Hyprland, in its own runtime folder, reaching
+  # the desktop's Wayland socket by its full path.
+  hyprctl dispatch "hl.dsp.exec_cmd(\"env XDG_RUNTIME_DIR=$rt WAYLAND_DISPLAY=$host_rt/$WAYLAND_DISPLAY GVFS_DISABLE_FUSE=1 HOME=$home XDG_CONFIG_HOME=$home/.config XDG_STATE_HOME=$home/.local/state XDG_CACHE_HOME=$home/.cache XDG_DATA_HOME=$home/.local/share dbus-run-session -- Hyprland --config $state/hyprland.lua > $state/hyprland.log 2>&1\", { workspace = \"special:$name silent\", no_initial_focus = true })" >/dev/null
+  # The only instance in its own runtime folder is ours. (Up to 30 s: two
+  # starting at once, each with its own D-Bus session, can take a while.)
+  for _ in $(seq 300); do
+    # (hyprctl fails, or prints broken JSON, while there's no instance yet.)
+    instance=$(XDG_RUNTIME_DIR=$rt hyprctl instances -j 2>/dev/null | jq -r '.[0] // empty | "\(.instance) \(.wl_socket) \(.pid)"' 2>/dev/null || true)
     [[ -n $instance ]] && break
     sleep 0.1
   done
-  [[ -n $instance ]] || { echo "nested Hyprland did not start; see $state/hyprland.log" >&2; exit 1; }
+  if [[ -z $instance ]]; then
+    # Nothing may be left running: whatever started with our config goes.
+    pkill -f "Hyprland --config $state/hyprland.lua" 2>/dev/null
+    echo "nested Hyprland did not start; see $state/hyprland.log" >&2
+    exit 1
+  fi
   local signature socket pid
   read -r signature socket pid <<< "$instance"
-  printf 'export HYPRLAND_INSTANCE_SIGNATURE=%s WAYLAND_DISPLAY=%s NESTED_HOME=%s HOME=%s XDG_CONFIG_HOME=%s XDG_STATE_HOME=%s XDG_CACHE_HOME=%s XDG_DATA_HOME=%s\nNESTED_PID=%s\n' \
-    "$signature" "$socket" "$home" "$home" "$home/.config" "$home/.local/state" "$home/.cache" "$home/.local/share" "$pid" > "$state/env"
+  printf 'export HYPRLAND_INSTANCE_SIGNATURE=%s WAYLAND_DISPLAY=%s XDG_RUNTIME_DIR=%s NESTED_HOST_RUNTIME=%s NESTED_HOME=%s HOME=%s XDG_CONFIG_HOME=%s XDG_STATE_HOME=%s XDG_CACHE_HOME=%s XDG_DATA_HOME=%s\nNESTED_PID=%s\n' \
+    "$signature" "$socket" "$rt" "$host_rt" "$home" "$home" "$home/.config" "$home/.local/state" "$home/.cache" "$home/.local/share" "$pid" > "$state/env"
   for _ in $(seq 50); do run hyprctl monitors >/dev/null 2>&1 && break; sleep 0.1; done
   run hyprctl output create headless TEST-A >/dev/null
   sleep 0.3
@@ -149,6 +173,8 @@ stop() {
   for _ in $(seq 30); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
   kill "$pid" 2>/dev/null || true
   rm -f "$state/env"
+  sleep 0.3
+  clear_rt
   echo "stopped"
 }
 

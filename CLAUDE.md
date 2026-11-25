@@ -451,8 +451,15 @@ Qt 6.12, 2026-11-24.
   `node tests/mutate.js` (and `--all` for the nested-only mutants) after a
   review round: every entry in `tests/mutations.json` must be killed.
 - **Two runs at once** (a reviewer and a build): give each its own nested
-  Hyprland with `TRACERY_NESTED=tracery-nested-<name>`. `nested.sh` finds
-  its instance by the config file on its command line.
+  Hyprland with `TRACERY_NESTED=tracery-nested-<name>`. Each nested
+  Hyprland has its own short runtime folder (`$XDG_RUNTIME_DIR/tq-<hash>`),
+  so its sockets and Tracery's marker, status and line note are its own;
+  the env file points the test's Quickshell there. Two full nested tests
+  ran in parallel cleanly (2026-11-25). The nested session runs with
+  `GVFS_DISABLE_FUSE=1` (its D-Bus otherwise starts gvfs, which mounts a
+  FUSE filesystem in the folder and blocks its removal); `stop` unmounts
+  anything left before removing the folder, and `start` ends any Hyprland
+  a crashed run left with the same config.
 - **Hyprland's option list** for the Lua stand-in, after a Hyprland update:
   regenerate `tests/lua/hyprland_options.lua` with `grep -oP
   'MS<\w+>\(\s*"\K[^"]+' src/config/values/ConfigValues.cpp | tr ':' '.'`
