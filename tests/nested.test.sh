@@ -161,16 +161,53 @@ h reload >/dev/null
 wait_for 5 is_applied 4
 check "...a file that appears is read on the next config reload" "$(applied)" "4"
 
+# Decoration: a border in a palette colour, dimming, a border of their own
+# for floating windows, and the shadow's style.
+jq '.tiled.border = {"enabled": true, "width": 4, "colors": ["accent"]}
+  | .tiled.dim = {"enabled": true, "strength": 0.3}
+  | .floating.border = {"same": false, "width": 1, "colors": ["magenta"]}
+  | .floating.shadow = {"enabled": true, "range": 33, "colors": ["#ff0000"], "opacity": 0.5}' "$cfgfile" > "$dir/t.json" && cat "$dir/t.json" > "$cfgfile"
+wait_for 5 is_applied 10
+accent=$(sed -n 's/^accent *= *"#\([0-9a-fA-F]\{6\}\)".*/\1/p' "$home/.local/state/omarchy/current/theme/colors.toml" | tr 'A-F' 'a-f')
+check "decoration applied in place (10 things set)" "$(applied)" "10"
+check "...the border: 4 px in the theme's accent" "$(opt general:border_size .int),$(opt general:col.active_border .gradient)" "4,ff$accent 45deg"
+check "...dimming at 0.3" "$(opt decoration:dim_inactive .bool),$(opt decoration:dim_strength .float | cut -c1-4)" "true,0.30"
+check "...the shadow's size, while shadows stay off (no workspace floats yet)" "$(opt decoration:shadow:range .int),$(opt decoration:shadow:enabled .bool)" "33,false"
+check "no config errors" "$(h configerrors | tr -d '\n')" ""
+
+# Super + L floats a workspace at runtime: Omarchy turns shadows on for its
+# windows and sets their style, replacing Tracery's, without a reload.
+# Tracery applies again once the windows have settled.
+"$nested" window floaty 1 >/dev/null
+h eval 'o.workspace_mode({ workspace = "1", mode = "floating" })' >/dev/null
+sleep 0.15
+check "Omarchy's floating mode set its shadow (16 px)" "$(opt decoration:shadow:range .int),$(opt decoration:shadow:enabled .bool)" "16,true"
+shadow_back() { [ "$(opt decoration:shadow:range .int)" = 33 ]; }
+wait_for 3 shadow_back
+check "...and Tracery's style is back once the window settled" "$(opt decoration:shadow:range .int),$(opt decoration:shadow:color .gradient)" "33,80ff0000 45deg"
+check "...shadows on only through Omarchy's scoping (no_shadow on everything else)" "$(h repl 'hl.get_config("decoration.shadow.enabled")')" "true"
+floaty=$(h clients -j | jq -r '.[] | select(.title == "floaty") | .address')
+check "...the floating window has Omarchy's tag" "$(h clients -j | jq -r '.[] | select(.title == "floaty") | .tags | index("omarchy-floating-workspace") != null')" "true"
+check "...and Tracery's floating border: 1 px" "$(h getprop "address:$floaty" border_size 2>/dev/null | tr -d '\n')" "1"
+
+# No Gaps wins over Tracery's border.
+"$nested" toggle window-no-gaps on
+wait_for 5 is_applied 7
+check "No Gaps on: Tracery's border, its sweep and the floating border stand down" "$(applied),$(opt general:border_size .int)" "7,0"
+"$nested" toggle window-no-gaps off
+wait_for 5 is_applied 10
+check "No Gaps off: they're back" "$(applied),$(opt general:border_size .int)" "10,4"
+
 # The shell dies (a crash): the look stays until the next config reload,
 # which then gives Omarchy's back with nothing to re-apply it.
 kill -9 "$qs_pid"; qs_pid=""
 sleep 0.3
-check "the shell gone: the look stays until the next reload" "$(applied)" "4"
+check "the shell gone: the look stays until the next reload" "$(applied)" "10"
 h reload >/dev/null; sleep 0.3
 check "...and the next reload takes it off" "$(applied),$(anim windowsMove)" "none,$OMARCHY_MOVE"
 start_qs
-wait_for 10 is_applied 4
-check "the shell back: so is the look" "$(applied)" "4"
+wait_for 10 is_applied 10
+check "the shell back: so is the look" "$(applied)" "10"
 
 check "no notifications along the way" "$(cat "$dir/calls.txt" 2>/dev/null | wc -l)" "0"
 check "no config errors at the end" "$(h configerrors | tr -d '\n')" ""

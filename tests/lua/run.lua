@@ -54,6 +54,8 @@ for _, a in ipairs(arg) do
     stub.leaves = stub.initial_leaves()
     stub.config = {}
     stub.errors = {}
+    stub.rules = {}
+    stub.rule_order = {}
   else
     error("unknown argument: " .. a)
   end

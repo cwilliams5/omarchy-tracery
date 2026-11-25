@@ -19,18 +19,41 @@ test("the defaults leave everything to Omarchy", () => {
   const d = S.defaults()
   assert.deepStrictEqual(d.motion, { moves: "omarchy", duration: 0.29, bounce: 0.15, workspaces: "omarchy", open: "omarchy" })
   assert.strictEqual(d.tiled.glow.enabled, false)
-  assert.deepStrictEqual(d.floating, {})
+  assert.strictEqual(d.tiled.border.enabled, false)
+  assert.strictEqual(d.tiled.dim.enabled, false)
+  assert.deepStrictEqual(d.floating.glow, { same: true })
+  assert.strictEqual(d.floating.border.same, true)
+  assert.deepStrictEqual(d.floating.dim, { same: true })
+  assert.strictEqual(d.floating.shadow.enabled, false)
 })
 
 test("a full valid file is used as written", () => {
   const r = S.read(JSON.stringify({
     version: 1,
     motion: { moves: "spring", duration: 0.2, bounce: 0.4, workspaces: "slidefadevert", open: "springpop" },
-    tiled: { glow: { enabled: true, range: 4, power: 3, opacity: 0.53, sweep: "off" } }
+    tiled: {
+      glow: { enabled: true, range: 4, power: 3, opacity: 0.53, colors: ["accent", "#FF0000"], unfocused: 0.3, sweep: "loop", sweep_time: 2.5 },
+      border: { enabled: true, width: 3, colors: "magenta", unfocused: ["background"], angle: 90, sweep: "once", sweep_time: 0.6 },
+      dim: { enabled: true, strength: 0.3, fade: 0 }
+    },
+    floating: {
+      glow: { same: false },
+      border: { same: false, width: 1, colors: ["blue", "cyan"], angle: 0 },
+      dim: { same: false },
+      shadow: { enabled: true, range: 30, power: 2, colors: "#112233", opacity: 0.5 }
+    }
   }))
   assert.deepStrictEqual(r.problems, [])
   assert.deepStrictEqual(r.settings.motion, { moves: "spring", duration: 0.2, bounce: 0.4, workspaces: "slidefadevert", open: "springpop" })
-  assert.deepStrictEqual(r.settings.tiled.glow, { enabled: true, range: 4, power: 3, opacity: 0.53, sweep: "off" })
+  assert.deepStrictEqual(r.settings.tiled.glow, { enabled: true, range: 4, power: 3, opacity: 0.53, colors: ["accent", "#ff0000"], unfocused: 0.3, sweep: "loop", sweep_time: 2.5 })
+  assert.deepStrictEqual(r.settings.tiled.border, { enabled: true, width: 3, colors: ["magenta"], unfocused: ["background"], angle: 90, sweep: "once", sweep_time: 0.6 })
+  assert.deepStrictEqual(r.settings.tiled.dim, { enabled: true, strength: 0.3, fade: 0 })
+  assert.deepStrictEqual(r.settings.floating, {
+    glow: { same: false },
+    border: { same: false, width: 1, colors: ["blue", "cyan"], angle: 0 },
+    dim: { same: false },
+    shadow: { enabled: true, range: 30, power: 2, colors: ["#112233"], opacity: 0.5 }
+  })
 })
 
 test("a partial file: the rest stays at the defaults", () => {
@@ -39,7 +62,7 @@ test("a partial file: the rest stays at the defaults", () => {
   assert.strictEqual(r.settings.motion.moves, "spring")
   assert.strictEqual(r.settings.motion.duration, 0.29)
   assert.strictEqual(r.settings.motion.workspaces, "omarchy")
-  assert.deepStrictEqual(r.settings.tiled.glow, { enabled: true, range: 8, power: 2, opacity: 0.8, sweep: "once" })
+  assert.deepStrictEqual(r.settings.tiled.glow, { enabled: true, range: 8, power: 2, opacity: 0.8, colors: ["theme"], unfocused: 0, sweep: "once", sweep_time: 1 })
 })
 
 test("broken JSON, or not an object: unreadable, nothing to apply, one problem", () => {
@@ -107,12 +130,12 @@ test("one bad value doesn't spoil the others", () => {
 })
 
 test("keys Tracery doesn't know are notes, not problems, and stay in data", () => {
-  const r = S.read('{"_comment": "mine", "motion": {"moves": "spring", "wobble": 3}, "floating": {"border": 2}, "icon": false}')
+  const r = S.read('{"_comment": "mine", "motion": {"moves": "spring", "wobble": 3}, "floating": {"wobble": 2}, "icon": false}')
   assert.deepStrictEqual(r.problems, [])
   assert.deepStrictEqual(r.notes, [
     "_comment: not a Tracery setting; kept as it is",
     "motion.wobble: not a Tracery setting; kept as it is",
-    "floating.border: not a Tracery setting; kept as it is",
+    "floating.wobble: not a Tracery setting; kept as it is",
     "icon: not a Tracery setting; kept as it is"
   ])
   assert.strictEqual(r.data._comment, "mine")
@@ -184,4 +207,37 @@ test("serialize puts version first and ends with a newline; read takes it back",
   const r = S.read(text)
   assert.deepStrictEqual(r.problems, [])
   assert.strictEqual(r.settings.motion.moves, "spring")
+})
+
+test("colours: theme, a palette name, #rrggbb (any case), or a list of up to 3", () => {
+  const ok = (v) => S.read(JSON.stringify({ tiled: { glow: { colors: v } } }))
+  assert.deepStrictEqual(ok("theme").settings.tiled.glow.colors, ["theme"])
+  assert.deepStrictEqual(ok("accent").settings.tiled.glow.colors, ["accent"])
+  assert.deepStrictEqual(ok("#AbCdEf").settings.tiled.glow.colors, ["#abcdef"])
+  assert.deepStrictEqual(ok(["red", "#00ff00", "bright_blue"]).settings.tiled.glow.colors, ["red", "#00ff00", "bright_blue"])
+  for (const bad of [[], ["a", "b", "c", "d"], ["theme", "red"], "Accent", "#fff", "#12345g", "rgb(1,2,3)", 3, [3], null, "]] os.exit()", "accent\n"]) {
+    const r = ok(bad)
+    assert.deepStrictEqual(r.settings.tiled.glow.colors, ["theme"], JSON.stringify(bad))
+    assert.strictEqual(r.problems.length, 1, JSON.stringify(bad))
+  }
+  assert.match(ok("pink").problems[0], /should be "theme", a theme colour name/)
+})
+
+test("every palette name is accepted, and nothing else that looks like one", () => {
+  for (const name of S.PALETTE) assert.deepStrictEqual(S.read(JSON.stringify({ tiled: { border: { colors: name } } })).problems, [], name)
+  for (const name of ["constructor", "__proto__", "toString", "hyprland_active_border", "mode"]) {
+    assert.strictEqual(S.read(JSON.stringify({ tiled: { border: { colors: name } } })).problems.length, 1, name)
+  }
+})
+
+test("withChange takes colours as a list or a single name, normalised", () => {
+  assert.deepStrictEqual(S.withChange({}, "tiled.border.colors", "Accent").ok, false)
+  assert.deepStrictEqual(S.withChange({}, "tiled.border.colors", "accent").data.tiled.border.colors, ["accent"])
+  assert.deepStrictEqual(S.withChange({}, "floating.shadow.colors", ["#AABBCC"]).data.floating.shadow.colors, ["#aabbcc"])
+})
+
+test("the defaults are fresh copies (changing one doesn't change the next)", () => {
+  const a = S.defaults()
+  a.tiled.glow.colors.push("red")
+  assert.deepStrictEqual(S.defaults().tiled.glow.colors, ["theme"])
 })

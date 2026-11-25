@@ -116,6 +116,37 @@ regime, with a README whose "why this exists" is CLAUDE.md's design list.
 
 ### B. Decoration, and tiled vs floating
 
+Design notes (2026-11-25, from Hyprland 0.56.2's source, before building):
+
+- **What Hyprland can do per window** (`WindowRuleEffectContainer.cpp`):
+  `border_size`, `border_color`, `no_shadow`, `no_dim`, `dim_around`,
+  `animation` (an open/close style per window), `opacity`, `rounding`.
+  **No glow rule** until 0.57 (`no_glow`), and **no shadow colour rule**.
+  So: the global options are the tiled look; floating workspaces override
+  with rules on the `omarchy-floating-workspace` tag; the glow can only be
+  "same as tiled" on floating (or off, from 0.57); a shadow only ever
+  shows on floating windows (Omarchy's scoping, rule 5), so its colour and
+  size are global options that only floating windows show.
+- **Rules re-created at runtime pile up:** a named `hl.window_rule` reuses
+  its object, replaces its matches but *appends* its effects
+  (`RuleWithEffects::addEffect`); an unnamed one stays registered, disabled,
+  until a reload. So the chunk records each rule's content, leaves an
+  identical rule alone, and asks for a reload when one changes. Rule edits
+  reload (debounced by the 250 ms settle); option edits stay in place.
+- **Colours by palette name, resolved in Lua when the chunk runs** (design
+  point 3, and the startup line needs it: a theme change reloads Hyprland
+  before the service could rewrite a file). The chunk reads the theme's
+  `colors.toml` where Omarchy does (`~/.local/state/omarchy/current/theme/`,
+  `workspace-modes.lua` `theme_colors`), names from a fixed list (the 23
+  keys every Omarchy theme has, plus `orange` and `brown`), or the theme's
+  border colours (`hl.get_config`), or a fixed `#RRGGBB`. A name a theme
+  lacks falls back to the theme's border colours.
+- **B7 at runtime:** the service reads the leaf names once
+  (`hyprctl animations -j`; they change only with Hyprland, which restarts
+  the shell) and the generator drops steps for leaves Hyprland doesn't
+  have; the chunk checks each option with `hl.get_config` and skips
+  missing ones. Both are listed in the status and notified once.
+
 - [ ] B1 Glow: range, falloff, brightness, colours from theme palette
   names (resolved at load) or a fixed colour, unfocused glow, sweep
   off/once (loop labelled as a battery cost, off by default), sweep speed.

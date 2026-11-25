@@ -5,7 +5,25 @@
 -- recorded rather than raised, as Hyprland does. Plus a resolver for the
 -- animation tree (src/config/shared/animation/AnimationTree.cpp), so tests
 -- compare what each leaf ends up doing, inheritance included.
-local M = { errors = {}, curves = {}, leaves = {}, config = {} }
+local M = { errors = {}, curves = {}, leaves = {}, config = {}, rules = {}, rule_order = {} }
+local here = debug.getinfo(1, "S").source:match("^@(.*)/[^/]*$") or "."
+M.options = dofile(here .. "/hyprland_options.lua")
+-- STUB_HIDE_OPTIONS=a,b: a Hyprland without those options (a rename).
+for option in (os.getenv("STUB_HIDE_OPTIONS") or ""):gmatch("[^,]+") do M.options[option] = nil end
+
+-- Window rule fields Hyprland 0.56.2 knows (WindowRuleEffectContainer.cpp);
+-- no_glow arrives in 0.57 (PR #15863).
+local rule_effects = {}
+for _, name in ipairs({ "float", "tile", "fullscreen", "maximize", "fullscreen_state", "move", "size", "center",
+  "pseudo", "monitor", "workspace", "no_initial_focus", "pin", "group", "suppress_event", "content", "no_close_for",
+  "scrolling_width", "rounding", "rounding_power", "persistent_size", "animation", "border_color", "idle_inhibit",
+  "opacity", "tag", "max_size", "min_size", "border_size", "allows_input", "dim_around", "decorate",
+  "focus_on_activate", "keep_aspect_ratio", "nearest_neighbor", "no_anim", "no_blur", "no_dim", "no_focus",
+  "no_follow_mouse", "no_max_size", "no_shadow", "no_shortcuts_inhibit", "opaque", "force_rgbx", "sync_fullscreen",
+  "immediate", "xray", "render_unfocused", "no_screen_share", "no_vrr", "no_auto_hdr", "tonemap", "scroll_mouse",
+  "scroll_touchpad", "stay_focused", "confine_pointer" }) do rule_effects[name] = true end
+M.version = os.getenv("STUB_HYPRLAND_VERSION") or "0.56.2"
+if M.version >= "0.57" then rule_effects.no_glow = true end
 
 local parents = {
   global = false,
@@ -156,8 +174,10 @@ end
 local function flatten(prefix, t)
   for k, v in pairs(t) do
     local path = prefix == "" and k or (prefix .. "." .. k)
-    if type(v) == "table" and not gradients[path] and #v == 0 and next(v) ~= nil then
+    if type(v) == "table" and not gradients[path] and #v == 0 and next(v) ~= nil and not M.options[path] then
       flatten(path, v)
+    elseif not M.options[path] and not path:match("^plugin%.") then
+      err("hl.config: unknown config key '" .. path .. "'")
     else
       store(path, v)
     end
@@ -169,10 +189,63 @@ function hl.config(t)
   flatten("", t)
 end
 
+-- Hyprland's own defaults for the options tests read back unset.
+local defaults = {
+  ["general.col.active_border"] = { colors = { "0xffffffff" }, angle = 0 },
+  ["general.col.inactive_border"] = { colors = { "0xff444444" }, angle = 0 },
+  ["general.border_size"] = 1,
+  ["decoration.glow.enabled"] = false,
+  ["decoration.shadow.enabled"] = true,
+  ["animations.enabled"] = true,
+}
+M.no_theme_border = os.getenv("STUB_NO_BORDER") == "1"
+
 function hl.get_config(key)
+  if type(key) ~= "string" then return nil, "bad key" end
   local v = M.config[key]
-  if v == nil then return nil, "unknown config key '" .. tostring(key) .. "'" end
-  return v
+  if v ~= nil then return v end
+  if not M.options[key] then return nil, "unknown config key '" .. key .. "'" end
+  if M.no_theme_border and key:match("^general%.col%.") then return { colors = {}, angle = 0 } end
+  if defaults[key] ~= nil then return defaults[key] end
+  return 0
+end
+
+function hl.version()
+  return M.version
+end
+
+-- As Hyprland 0.56.2's hl.window_rule: a named rule that exists is reused,
+-- its matches replaced and its effects *appended*
+-- (LuaBindingsConfigRules.cpp hlWindowRule, RuleWithEffects::addEffect).
+function hl.window_rule(t)
+  if type(t) ~= "table" then return err("hl.window_rule: argument must be a table") end
+  local name = type(t.name) == "string" and t.name or ("__unnamed" .. (#M.rule_order + 1))
+  local rule = M.rules[name]
+  if not rule then
+    rule = { match = {}, effects = {} }
+    M.rules[name] = rule
+    M.rule_order[#M.rule_order + 1] = name
+  end
+  if type(t.match) == "table" then
+    for k, v in pairs(t.match) do rule.match[k] = v end
+  end
+  local keys = {}
+  for k in pairs(t) do if k ~= "name" and k ~= "match" and k ~= "enabled" then keys[#keys + 1] = k end end
+  table.sort(keys)
+  for _, k in ipairs(keys) do
+    if not rule_effects[k] then
+      err("hl.window_rule: unknown field '" .. k .. "'")
+    else
+      local v = t[k]
+      if k == "border_color" then
+        local g = { colors = {}, angle = (type(v) == "table" and v.angle) or 0 }
+        for _, c in ipairs(type(v) == "table" and v.colors or {}) do g.colors[#g.colors + 1] = to_argb(c) or ("BAD:" .. tostring(c)) end
+        v = g
+      end
+      rule.effects[#rule.effects + 1] = { [k] = v }
+    end
+  end
+  return { set_enabled = function() end }
 end
 
 M.hl = hl
@@ -227,7 +300,7 @@ M.json = json
 function M.dump(extra)
   local tree = {}
   for leaf in pairs(parents) do tree[leaf] = M.effective(leaf) end
-  local out = { tree = tree, config = M.config, errors = M.errors, curves = M.curves }
+  local out = { tree = tree, config = M.config, errors = M.errors, curves = M.curves, rules = M.rules }
   for k, v in pairs(extra or {}) do out[k] = v end
   return json(out)
 end

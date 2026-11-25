@@ -75,6 +75,10 @@ Item {
   // Errors already shown as a notification, so a broken look doesn't notify
   // again on every config reload.
   property var notified: ({})
+  // The animation leaves this Hyprland has (null until Hyprland says), so a
+  // look never names one a newer or older Hyprland renamed (rule 7). They
+  // change only with Hyprland itself, which restarts the shell.
+  property var leaves: null
 
   // --- reading tracery.json ---------------------------------------------
 
@@ -236,7 +240,7 @@ Item {
       console.log("tracery: nothing to apply yet (" + reason + ")")
       return
     }
-    var code = Generator.chunk(root.settings, { version: root.version })
+    var code = Generator.chunk(root.settings, { version: root.version, leaves: root.leaves })
     if (root.failedCodes[code]) {
       if (root.lastGoodCode === "" || root.failedCodes[root.lastGoodCode]) {
         console.log("tracery: not applying a look Hyprland refused (" + reason + ")")
@@ -264,6 +268,7 @@ Item {
     if (request.kind === "apply") argv = argv.concat(["eval", request.code])
     else if (request.kind === "status") argv = argv.concat(["repl", "type(rawget(_G, \"tracery\")) == \"table\" and tostring(tracery.status) or \"nothing applied\""])
     else if (request.kind === "reload") argv = argv.concat(["reload"])
+    else if (request.kind === "leaves") argv = argv.concat(["animations", "-j"])
     hyprctl.command = argv
     hyprctl.running = true
   }
@@ -284,9 +289,23 @@ Item {
   }
 
   function handleReply(request, reply, exitCode) {
+    if (request.kind === "leaves") {
+      root.leaves = root.parseLeaves(reply)
+      if (root.leaves === null) console.warn("tracery: couldn't read Hyprland's animation leaves; assuming all")
+      return
+    }
     if (request.kind === "status") {
       if (exitCode === 0 && reply !== "") root.statusText = reply
       console.log("tracery: " + root.statusText)
+      // Part of the look this Hyprland doesn't have: said once.
+      var at = root.statusText.indexOf("not in this Hyprland: ")
+      if (at >= 0) {
+        var what = root.statusText.slice(at + 22)
+        if (!root.notified["missing " + what]) {
+          root.notified["missing " + what] = true
+          root.notify("Part of your look isn't in this Hyprland", "Tracery left out: " + what + ". The rest is applied.")
+        }
+      }
       return
     }
     if (request.kind === "reload") return
@@ -349,6 +368,23 @@ Item {
     root.send({ kind: "reload", label: "reloading Hyprland to undo the part that applied" })
   }
 
+  // `hyprctl animations -j`: [[{ name, ... }, ...], [beziers]]. Returns the
+  // leaf names, or null if the reply isn't that.
+  function parseLeaves(text) {
+    try {
+      var data = JSON.parse(text)
+      if (!Array.isArray(data) || !Array.isArray(data[0])) return null
+      var names = []
+      for (var i = 0; i < data[0].length; i++) {
+        var name = data[0][i] && data[0][i].name
+        if (typeof name === "string" && /^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) names.push(name)
+      }
+      return names.length > 0 ? names : null
+    } catch (error) {
+      return null
+    }
+  }
+
   function notify(title, body) {
     Quickshell.execDetached(["notify-send", "-a", "Tracery", title, body])
   }
@@ -356,8 +392,25 @@ Item {
   Connections {
     target: Hyprland
     function onRawEvent(event) {
-      if (event && String(event.name) === "configreloaded") root.configReloaded()
+      if (!event) return
+      var name = String(event.name)
+      if (name === "configreloaded") root.configReloaded()
+      else if (name === "changefloatingmode" && root.stylesShadow()) floatingChanged.restart()
     }
+  }
+
+  // Omarchy sets up floating workspaces' shadow the first time one floats
+  // in a Lua state (workspace-modes.lua, set_up_floating). Super + L does
+  // that at runtime, without a reload, and its values replace Tracery's: so
+  // when Tracery styles the shadow, it applies again once the windows have
+  // settled (in place: the same keys).
+  function stylesShadow() {
+    return root.settings !== null && !!root.settings.floating && !!root.settings.floating.shadow && root.settings.floating.shadow.enabled === true
+  }
+  Timer {
+    id: floatingChanged
+    interval: 300
+    onTriggered: root.applyLook("a window floated")
   }
 
   function configReloaded() {
@@ -373,7 +426,10 @@ Item {
     "r=$(timeout 3 hyprctl repl 'type(rawget(_G, \"tracery\")) == \"table\" and tracery.loaded_by == \"plugin\"' 2>/dev/null); "
     + "[ \"$r\" = true ] && timeout 3 hyprctl reload >/dev/null 2>&1; exit 0"])
 
-  Component.onCompleted: console.log("tracery: started " + root.version)
+  Component.onCompleted: {
+    console.log("tracery: started " + root.version)
+    root.send({ kind: "leaves" })
+  }
 
   // --- commands: omarchy-shell tracery <fn> ---------------------------------
 

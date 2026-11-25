@@ -4,22 +4,26 @@
 //
 // Rule 1: nothing from outside reaches Hyprland's Lua as code. Everything
 // emitted is a number (finite, clamped again here), a boolean, or a string
-// from a fixed table below, and every string goes through luaString(). The
-// settings were validated by Settings.js already; this checks again, so a bug
-// there can't become Lua here.
+// from a fixed table below or checked against a fixed pattern, and every
+// string goes through luaString(). The settings were validated by
+// Settings.js already; this checks again, so a bug there can't become Lua.
 //
 // The chunk is for `hyprctl eval`, which puts "return " in front: one
 // expression, an immediately called function. What it does:
-//   1. Drops the steps an Omarchy toggle says to skip (rule 4: Appearance >
-//      Animations Off turns off motion and the glow).
+//   1. Drops the steps an Omarchy toggle says to skip (rule 4), the ones
+//      whose options this Hyprland doesn't have, and the ones that need a
+//      newer Hyprland (rule 7). Animation leaves Hyprland doesn't have were
+//      dropped before (the service asks Hyprland for its leaves once).
 //   2. Compares what it will set with what Tracery set before in this Lua
-//      state (the global `tracery`). If something set before isn't set now,
-//      only a config reload can give Omarchy's value back, so it stops with
-//      the error "tracery: reload needed" and changes nothing.
-//   3. Records what it sets, then sets it. A Lua error in a step doesn't stop
-//      the others; it's raised at the end, so the reply says so.
-// Errors from Hyprland's own hl.* calls (an option it doesn't know) don't
-// raise in Lua: `hyprctl eval` lists them in its reply.
+//      state (the global `tracery`). Something set before and not now, or a
+//      window rule whose content changed, can only be undone by a config
+//      reload: it stops with the error "tracery: reload needed" and changes
+//      nothing. (A window rule made again at runtime keeps its old effects,
+//      so an unchanged rule is left alone and a changed one reloads.)
+//   3. Records what it sets, then sets it. A Lua error in a step doesn't
+//      stop the others; it's raised at the end, so the reply says so.
+// Errors from Hyprland's own hl.* calls don't raise in Lua: `hyprctl eval`
+// lists them in its reply.
 
 // Tracery's own curves, so nothing depends on the names in Omarchy's config.
 var CURVES = {
@@ -58,7 +62,20 @@ var OPEN_STYLES = {
 
 // The Omarchy toggles that make Tracery stand down
 // (~/.local/state/omarchy/toggles/hypr/<name>.lua).
-var TOGGLES = { animationsOff: "no-animations" }
+var TOGGLES = { animationsOff: "no-animations", noGaps: "window-no-gaps" }
+
+// Omarchy's tag for every window on a floating workspace
+// (default/hypr/workspace-modes.lua).
+var FLOATING_TAG = "omarchy-floating-workspace"
+
+// Theme colour names (Settings.PALETTE), checked again here.
+var PALETTE = [
+  "accent", "selection", "muted",
+  "foreground", "dark_foreground", "light_foreground", "bright_foreground",
+  "background", "dark_background", "darker_background", "lighter_background",
+  "red", "yellow", "green", "cyan", "blue", "magenta", "orange", "brown",
+  "bright_red", "bright_yellow", "bright_green", "bright_cyan", "bright_blue", "bright_magenta"
+]
 
 function own(object, key) {
   return Object.prototype.hasOwnProperty.call(object, key)
@@ -67,6 +84,15 @@ function own(object, key) {
 function clamp(value, min, max, fallback) {
   if (typeof value !== "number" || !isFinite(value)) return fallback
   return Math.min(max, Math.max(min, value))
+}
+
+function int(value, min, max, fallback) {
+  return Math.round(clamp(value, min, max, fallback))
+}
+
+function hex2(value) {
+  var n = Math.round(clamp(value, 0, 1, 1) * 255)
+  return (n < 16 ? "0" : "") + n.toString(16)
 }
 
 // A spring that settles in `duration` seconds with `bounce` (0 none): mass 1,
@@ -84,47 +110,94 @@ function spring(duration, bounce) {
   }
 }
 
-function pick(table, key, fallback) {
-  return typeof key === "string" && own(table, key) ? table[key] : fallback
+// A colour list from Settings ("theme", palette names, "#rrggbb") as the
+// items the chunk's gradient() reads: "theme", "p:<name>", "h:<rrggbb>".
+// Anything else is dropped; an empty result means the theme's colours.
+function colorItems(colors) {
+  var list = Array.isArray(colors) ? colors : (typeof colors === "string" ? [colors] : [])
+  var out = []
+  for (var i = 0; i < list.length && out.length < 3; i++) {
+    var item = list[i]
+    if (item === "theme") out.push("theme")
+    else if (typeof item === "string" && PALETTE.indexOf(item) >= 0) out.push("p:" + item)
+    else if (typeof item === "string" && /^#[0-9a-fA-F]{6}$/.test(item)) out.push("h:" + item.slice(1).toLowerCase())
+  }
+  return out.length > 0 ? out : ["theme"]
+}
+
+// A gradient for the chunk to build when it runs (the theme is read then):
+// base "active" or "inactive" says which of the theme's border colours
+// "theme" means; alpha null keeps the theme's own alpha for theme colours
+// (and opaque for the others); angle null takes the theme's.
+function gradient(colors, alpha, angle, base) {
+  return { __gradient: { items: colorItems(colors), alpha: alpha, angle: angle, base: base || "active" } }
+}
+
+function speedFor(seconds, min, max, fallback) {
+  return Math.round(clamp(seconds, min, max, fallback) * 100) / 10
 }
 
 // What the settings ask Hyprland to do, as data:
-//   curves: [{ name, spec }]      defined first (no undo needed: unused
-//                                 curves change nothing)
-//   steps:  [{ key, unless, kind, ... }]
+//   curves:  [{ name, spec }] defined first (no undo needed: unused curves
+//            change nothing)
+//   steps:   [{ key, unless, kind, ... }]
 //     kind "animation": args for hl.animation
-//     kind "glow":      range, power, alpha (two hex digits)
+//     kind "config":    table for hl.config; needs: the options it sets
+//     kind "rule":      args for hl.window_rule; exact (changing it reloads)
+//   missing: keys of steps dropped because Hyprland lacks their leaf
+// env.leaves: the animation leaves this Hyprland has (null: assume all).
 // Only what differs from Omarchy is in it ("omarchy" choices add nothing).
-function plan(settings) {
+function plan(settings, env) {
   var s = settings || {}
   var motion = s.motion || {}
-  var glow = (s.tiled && s.tiled.glow) || {}
+  var tiled = s.tiled || {}
+  var floating = s.floating || {}
+  var glow = tiled.glow || {}
+  var border = tiled.border || {}
+  var dim = tiled.dim || {}
+  var leaves = env && Array.isArray(env.leaves) ? env.leaves : null
   var curves = []
   var steps = []
+  var missing = []
   var used = {}
 
   var springSpec = spring(motion.duration, motion.bounce)
   // Hyprland requires a speed next to a spring and ignores it (springs run
   // on real time); the playground's convention, ten times the duration.
-  var springSpeed = Math.round(clamp(motion.duration, 0.1, 1.5, 0.29) * 100) / 10
+  var springSpeed = speedFor(motion.duration, 0.1, 1.5, 0.29)
   var springy = motion.moves === "spring"
 
   function timing(anim, fallback) {
     if (springy) {
       anim.spring = CURVES.spring
       anim.speed = springSpeed
-      used.spring = true
     } else {
       anim.bezier = CURVES[fallback.curve]
       anim.speed = fallback.speed
-      used[fallback.curve] = true
     }
     return anim
   }
 
-  function animation(anim) {
-    steps.push({ key: "anim:" + anim.leaf, unless: [TOGGLES.animationsOff], kind: "animation", args: anim })
+  function animation(anim, unless) {
+    var key = "anim:" + anim.leaf
+    if (leaves && leaves.indexOf(anim.leaf) < 0) {
+      missing.push(key)
+      return
+    }
+    if (anim.spring) used.spring = true
+    if (anim.bezier === CURVES.ease) used.ease = true
+    if (anim.bezier === CURVES.linear) used.linear = true
+    steps.push({ key: key, unless: unless || [TOGGLES.animationsOff], kind: "animation", args: anim })
   }
+
+  // An angle sweep (glowangle, borderangle): once on focus, forever, or off.
+  function sweep(leaf, choice, seconds, unless) {
+    if (choice === "once") animation({ leaf: leaf, enabled: true, speed: speedFor(seconds, 0.2, 5, 1), bezier: CURVES.ease, style: "once" }, unless)
+    else if (choice === "loop") animation({ leaf: leaf, enabled: true, speed: speedFor(seconds, 0.2, 5, 1), bezier: CURVES.linear, style: "loop" }, unless)
+    else animation({ leaf: leaf, enabled: false }, unless)
+  }
+
+  // --- motion ---
 
   // Window moves and resizes.
   if (springy) animation(timing({ leaf: "windowsMove", enabled: true }, OMARCHY.windows))
@@ -133,45 +206,125 @@ function plan(settings) {
   // Omarchy's own slide (default/hypr/qconsole.lua sets their leaves).
   if (motion.workspaces === "instant") {
     animation({ leaf: "workspaces", enabled: false })
-  } else if (own(WORKSPACE_STYLES, motion.workspaces)) {
+  } else if (typeof motion.workspaces === "string" && own(WORKSPACE_STYLES, motion.workspaces)) {
     animation(timing({ leaf: "workspaces", enabled: true, style: WORKSPACE_STYLES[motion.workspaces] }, OMARCHY.windows))
   }
 
   // Opening and closing windows.
   if (motion.open === "springpop") {
-    used.spring = true
     animation({ leaf: "windowsIn", enabled: true, spring: CURVES.spring, speed: springSpeed, style: "popin 87%" })
-  } else if (own(OPEN_STYLES, motion.open)) {
+  } else if (typeof motion.open === "string" && own(OPEN_STYLES, motion.open)) {
     var style = OPEN_STYLES[motion.open]
-    used.ease = true
-    used.linear = true
     animation({ leaf: "windowsIn", enabled: true, speed: OMARCHY.windowsIn.speed, bezier: CURVES.ease, style: style })
     animation({ leaf: "windowsOut", enabled: true, speed: OMARCHY.windowsOut.speed, bezier: CURVES.linear, style: style })
   }
 
-  // The glow on the focused window, and its sweep when focus arrives.
-  if (glow.enabled === true) {
-    var alpha = Math.round(clamp(glow.opacity, 0.05, 1, 0.8) * 255)
+  // --- decoration ---
+
+  // The glow on the focused window (and, faintly, on the others), and its
+  // sweep when focus arrives. Appearance > Animations Off ("draw nothing
+  // just for show") turns it off.
+  var glowOn = glow.enabled === true
+  if (glowOn) {
+    var opacity = clamp(glow.opacity, 0.05, 1, 0.8)
+    var unfocused = clamp(glow.unfocused, 0, 1, 0)
     steps.push({
       key: "opt:decoration.glow",
       unless: [TOGGLES.animationsOff],
-      kind: "glow",
-      range: Math.round(clamp(glow.range, 1, 40, 8)),
-      power: Math.round(clamp(glow.power, 1, 4, 2)),
-      alpha: (alpha < 16 ? "0" : "") + alpha.toString(16)
+      kind: "config",
+      needs: ["decoration.glow.enabled", "decoration.glow.range", "decoration.glow.render_power", "decoration.glow.color", "decoration.glow.color_inactive"],
+      table: { decoration: { glow: {
+        enabled: true,
+        range: int(glow.range, 1, 40, 8),
+        render_power: int(glow.power, 1, 4, 2),
+        color: gradient(glow.colors, hex2(opacity), null, "active"),
+        color_inactive: unfocused > 0 ? gradient(glow.colors, hex2(opacity * unfocused), null, "active") : "rgba(00000000)"
+      } } }
     })
-    if (glow.sweep === "off") {
-      animation({ leaf: "glowangle", enabled: false })
-    } else {
-      used.ease = true
-      animation({ leaf: "glowangle", enabled: true, speed: 10, bezier: CURVES.ease, style: "once" })
-    }
+    sweep("glowangle", glow.sweep, glow.sweep_time)
+  }
+
+  // The border: width, colours, angle. Appearance > No Gaps (border 0) wins.
+  var borderOn = border.enabled === true
+  if (borderOn) {
+    steps.push({
+      key: "opt:general.border",
+      unless: [TOGGLES.noGaps],
+      kind: "config",
+      needs: ["general.border_size", "general.col.active_border", "general.col.inactive_border"],
+      table: { general: {
+        border_size: int(border.width, 0, 10, 2),
+        col: {
+          active_border: gradient(border.colors, null, int(border.angle, 0, 359, 45), "active"),
+          inactive_border: gradient(border.unfocused, null, int(border.angle, 0, 359, 45), "inactive")
+        }
+      } }
+    })
+    sweep("borderangle", border.sweep, border.sweep_time, [TOGGLES.animationsOff, TOGGLES.noGaps])
+  }
+
+  // Dimming unfocused windows, and how long the dimming takes to change.
+  var dimOn = dim.enabled === true
+  if (dimOn) {
+    steps.push({
+      key: "opt:decoration.dim",
+      unless: [],
+      kind: "config",
+      needs: ["decoration.dim_inactive", "decoration.dim_strength"],
+      table: { decoration: { dim_inactive: true, dim_strength: Math.round(clamp(dim.strength, 0.05, 0.8, 0.2) * 100) / 100 } }
+    })
+    var fade = clamp(dim.fade, 0, 2, 0.3)
+    if (fade === 0) animation({ leaf: "fadeDim", enabled: false })
+    else animation({ leaf: "fadeDim", enabled: true, speed: speedFor(fade, 0.1, 2, 0.3), bezier: CURVES.ease })
+  }
+
+  // --- floating workspaces (window rules on Omarchy's tag) ---
+
+  var fGlow = floating.glow || {}
+  var fBorder = floating.border || {}
+  var fDim = floating.dim || {}
+  var fShadow = floating.shadow || {}
+  var match = { tag: FLOATING_TAG }
+
+  // No glow on floating windows: Hyprland 0.57's no_glow rule.
+  if (glowOn && fGlow.same === false) {
+    steps.push({ key: "rule:floating-glow", unless: [TOGGLES.animationsOff], kind: "rule", minVersion: [0, 57, 0],
+      args: { name: "tracery-floating-glow", match: match, no_glow: true } })
+  }
+  // A border of their own (it wraps Omarchy's titlebar too).
+  if (fBorder.same === false) {
+    steps.push({ key: "rule:floating-border", unless: [TOGGLES.noGaps], kind: "rule",
+      args: { name: "tracery-floating-border", match: match,
+        border_size: int(fBorder.width, 0, 10, 2),
+        border_color: gradient(fBorder.colors, null, int(fBorder.angle, 0, 359, 45), "active") } })
+  }
+  // Floating windows never dim.
+  if (dimOn && fDim.same === false) {
+    steps.push({ key: "rule:floating-dim", unless: [], kind: "rule",
+      args: { name: "tracery-floating-dim", match: match, no_dim: true } })
+  }
+  // The shadow Omarchy turns on for floating windows: its size and colour.
+  // Never shadow.enabled (rule 5): set while shadows are off, Omarchy's
+  // floating mode would skip its own scoping and every tiled window would
+  // get one.
+  if (fShadow.enabled === true) {
+    steps.push({
+      key: "opt:decoration.shadow",
+      unless: [TOGGLES.animationsOff],
+      kind: "config",
+      needs: ["decoration.shadow.range", "decoration.shadow.render_power", "decoration.shadow.color"],
+      table: { decoration: { shadow: {
+        range: int(fShadow.range, 1, 60, 16),
+        render_power: int(fShadow.power, 1, 4, 3),
+        color: gradient(fShadow.colors, hex2(clamp(fShadow.opacity, 0.05, 1, 0.21)), null, "active")
+      } } }
+    })
   }
 
   if (used.spring) curves.push({ name: CURVES.spring, spec: springSpec })
   if (used.ease) curves.push({ name: CURVES.ease, spec: { type: "bezier", points: BEZIERS.traceryEase } })
   if (used.linear) curves.push({ name: CURVES.linear, spec: { type: "bezier", points: BEZIERS.traceryLinear } })
-  return { curves: curves, steps: steps }
+  return { curves: curves, steps: steps, missing: missing }
 }
 
 // --- Lua text ------------------------------------------------------------
@@ -215,14 +368,16 @@ function luaNumber(value) {
 
 var IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/
 
-// A Lua value from plain data: numbers, booleans, strings, lists and
-// objects with identifier keys. Anything else is a bug, so it throws.
+// A Lua value from plain data: numbers, booleans, strings, lists, objects
+// with identifier keys, and gradients (built by the chunk's gradient()).
+// Anything else is a bug, so it throws.
 function luaValue(value) {
   if (typeof value === "number") return luaNumber(value)
   if (typeof value === "boolean") return value ? "true" : "false"
   if (typeof value === "string") return luaString(value)
   if (Array.isArray(value)) return "{ " + value.map(luaValue).join(", ") + " }"
   if (value !== null && typeof value === "object") {
+    if (own(value, "__gradient")) return "gradient(" + luaGradient(value.__gradient) + ")"
     var parts = []
     for (var key in value) {
       if (!own(value, key)) continue
@@ -234,51 +389,122 @@ function luaValue(value) {
   throw new Error("can't write " + typeof value + " as Lua")
 }
 
+function luaGradient(spec) {
+  var items = (spec.items || []).map(function(item) {
+    if (item === "theme" || /^h:[0-9a-f]{6}$/.test(item) || (/^p:[a-z_]+$/.test(item) && PALETTE.indexOf(item.slice(2)) >= 0)) return luaString(item)
+    throw new Error("bad colour item: " + item)
+  })
+  if (spec.alpha !== null && !/^[0-9a-f]{2}$/.test(spec.alpha)) throw new Error("bad alpha: " + spec.alpha)
+  if (spec.base !== "active" && spec.base !== "inactive") throw new Error("bad base: " + spec.base)
+  return "{ items = { " + items.join(", ") + " }"
+    + (spec.alpha !== null ? ", alpha = " + luaString(spec.alpha) : "")
+    + (spec.angle !== null ? ", angle = " + luaNumber(spec.angle) : "")
+    + ", base = " + luaString(spec.base) + " }"
+}
+
 // The body of one step's run function.
 function stepBody(step) {
   if (step.kind === "animation") return "hl.animation(" + luaValue(step.args) + ")"
-  if (step.kind === "glow") {
-    if (!/^[0-9a-f]{2}$/.test(step.alpha)) throw new Error("bad alpha: " + step.alpha)
-    // The theme's border colours, read when the step runs, so the glow
-    // follows the theme (a theme change reloads Hyprland, and Tracery
-    // applies again). Hyprland returns them as "0xAARRGGBB"; the glow keeps
-    // the colour and uses its own alpha.
-    return [
-      "local colors, angle = {}, 45",
-      "local ok, border = pcall(hl.get_config, \"general.col.active_border\")",
-      "if ok and type(border) == \"table\" and type(border.colors) == \"table\" then",
-      "  for _, c in ipairs(border.colors) do",
-      "    local rgb = type(c) == \"string\" and c:match(\"^0[xX]%x%x(%x%x%x%x%x%x)$\")",
-      "    if rgb then colors[#colors + 1] = \"rgba(\" .. rgb .. " + luaString(step.alpha) + " .. \")\" end",
-      "  end",
-      "  angle = tonumber(border.angle) or angle",
-      "end",
-      "if #colors == 0 then colors = { \"rgba(ffffff\" .. " + luaString(step.alpha) + " .. \")\" } end",
-      "hl.config({ decoration = { glow = { enabled = true, range = " + luaNumber(step.range) + ", render_power = " + luaNumber(step.power)
-        + ", color = { colors = colors, angle = math.floor(angle + 0.5) }, color_inactive = \"rgba(00000000)\" } } })"
-    ].join("\n      ")
-  }
+  if (step.kind === "config") return "hl.config(" + luaValue(step.table) + ")"
+  if (step.kind === "rule") return "hl.window_rule(" + luaValue(step.args) + ")"
   throw new Error("unknown step kind: " + step.kind)
 }
 
-// The chunk for `hyprctl eval`. meta.version: Tracery's version.
+// The chunk's fixed part: helpers every chunk has. No settings in here.
+var PRELUDE = [
+  "  local home = os.getenv(\"HOME\") or \"\"",
+  "  local ok_paths, paths = pcall(require, \"default.hypr.paths\")",
+  "  local state_home = ok_paths and type(paths) == \"table\" and paths.state_home or nil",
+  "  if type(state_home) ~= \"string\" then",
+  "    state_home = os.getenv(\"XDG_STATE_HOME\")",
+  "    if state_home == nil or state_home == \"\" then state_home = home .. \"/.local/state\" end",
+  "  end",
+  "  local function toggled(name)",
+  "    local file = io.open(state_home .. \"/omarchy/toggles/hypr/\" .. name .. \".lua\", \"r\")",
+  "    if file then file:close() return true end",
+  "    return false",
+  "  end",
+  "  local function has(option)",
+  "    local ok, value = pcall(hl.get_config, option)",
+  "    return ok and value ~= nil",
+  "  end",
+  "  local function version_below(want)",
+  "    local ok, v = pcall(hl.version)",
+  "    local a, b, c = (ok and type(v) == \"string\" and v or \"\"):match(\"^v?(%d+)%.(%d+)%.?(%d*)\")",
+  "    if not a then return true end",
+  "    local have = { tonumber(a), tonumber(b), tonumber(c) or 0 }",
+  "    for i = 1, 3 do",
+  "      if have[i] ~= want[i] then return have[i] < want[i] end",
+  "    end",
+  "    return false",
+  "  end",
+  // The theme's border colours, as they were before Tracery changed them in
+  // this Lua state (a reload starts a new one and reads them again).
+  "  local function read_gradient(option)",
+  "    local out = { colors = {}, angle = 45 }",
+  "    local ok, g = pcall(hl.get_config, option)",
+  "    if ok and type(g) == \"table\" and type(g.colors) == \"table\" then",
+  "      for _, c in ipairs(g.colors) do",
+  "        if type(c) == \"string\" then",
+  "          local a, rgb = c:match(\"^0[xX](%x%x)(%x%x%x%x%x%x)$\")",
+  "          if a then out.colors[#out.colors + 1] = { rgb = rgb:lower(), a = a:lower() } end",
+  "        end",
+  "      end",
+  "      out.angle = tonumber(g.angle) or out.angle",
+  "    end",
+  "    return out",
+  "  end",
+  "  local previous = rawget(_G, \"tracery\")",
+  "  if type(previous) ~= \"table\" then previous = nil end",
+  "  local base = previous and type(previous.base) == \"table\" and previous.base",
+  "    or { active = read_gradient(\"general.col.active_border\"), inactive = read_gradient(\"general.col.inactive_border\") }",
+  // The theme's palette, read where Omarchy reads it
+  // (default/hypr/workspace-modes.lua, theme_colors).
+  "  local palette_cache",
+  "  local function palette()",
+  "    if palette_cache then return palette_cache end",
+  "    palette_cache = {}",
+  "    local file = io.open(home .. \"/.local/state/omarchy/current/theme/colors.toml\", \"r\")",
+  "    if file then",
+  "      for line in file:lines() do",
+  "        local key, value = line:match('^%s*([%w_]+)%s*=%s*\"#(%x%x%x%x%x%x)\"')",
+  "        if key then palette_cache[key] = value:lower() end",
+  "      end",
+  "      file:close()",
+  "    end",
+  "    return palette_cache",
+  "  end",
+  "  local function gradient(spec)",
+  "    local from = base[spec.base] or { colors = {}, angle = 45 }",
+  "    local out, angle = {}, spec.angle",
+  "    local function add(rgb, a) out[#out + 1] = \"rgba(\" .. rgb .. (spec.alpha or a or \"ff\") .. \")\" end",
+  "    local function add_theme()",
+  "      for _, c in ipairs(from.colors) do add(c.rgb, c.a) end",
+  "      if angle == nil then angle = from.angle end",
+  "    end",
+  "    for _, item in ipairs(spec.items) do",
+  "      if item == \"theme\" then add_theme()",
+  "      else",
+  "        local kind, value = item:match(\"^(%a):([%w_]+)$\")",
+  "        if kind == \"h\" and value:match(\"^%x%x%x%x%x%x$\") then add(value)",
+  "        elseif kind == \"p\" and palette()[value] then add(palette()[value]) end",
+  "      end",
+  "    end",
+  "    if #out == 0 then add_theme() end",
+  "    if #out == 0 then add(\"ffffff\") end",
+  "    return { colors = out, angle = math.floor((angle or 45) + 0.5) }",
+  "  end"
+].join("\n")
+
+// The chunk for `hyprctl eval`. meta.version: Tracery's version; meta.leaves:
+// the animation leaves this Hyprland has (null: assume all).
 function chunk(settings, meta) {
-  var p = plan(settings)
+  var p = plan(settings, { leaves: meta && meta.leaves })
   var version = meta && typeof meta.version === "string" ? meta.version : "0"
   var lines = []
   lines.push("(function()")
   lines.push("  local version = " + luaString(version))
-  lines.push("  local ok_paths, paths = pcall(require, \"default.hypr.paths\")")
-  lines.push("  local state_home = ok_paths and type(paths) == \"table\" and paths.state_home or nil")
-  lines.push("  if type(state_home) ~= \"string\" then")
-  lines.push("    state_home = os.getenv(\"XDG_STATE_HOME\")")
-  lines.push("    if state_home == nil or state_home == \"\" then state_home = (os.getenv(\"HOME\") or \"\") .. \"/.local/state\" end")
-  lines.push("  end")
-  lines.push("  local function toggled(name)")
-  lines.push("    local file = io.open(state_home .. \"/omarchy/toggles/hypr/\" .. name .. \".lua\", \"r\")")
-  lines.push("    if file then file:close() return true end")
-  lines.push("    return false")
-  lines.push("  end")
+  lines.push(PRELUDE)
   lines.push("  local curves = {")
   p.curves.forEach(function(curve) {
     lines.push("    { " + luaString(curve.name) + ", " + luaValue(curve.spec) + " },")
@@ -286,37 +512,60 @@ function chunk(settings, meta) {
   lines.push("  }")
   lines.push("  local steps = {")
   p.steps.forEach(function(step) {
-    lines.push("    { key = " + luaString(step.key) + ", unless = " + luaValue(step.unless || []) + ", run = function()")
+    var fields = ["key = " + luaString(step.key), "unless = " + luaValue(step.unless || [])]
+    if (step.needs) fields.push("needs = " + luaValue(step.needs))
+    if (step.minVersion) fields.push("min_version = " + luaValue(step.minVersion))
+    // A rule's content, to tell an unchanged rule from a changed one.
+    if (step.kind === "rule") fields.push("sig = " + luaString(JSON.stringify(step.args)))
+    lines.push("    { " + fields.join(", ") + ", run = function()")
     lines.push("      " + stepBody(step))
     lines.push("    end },")
   })
   lines.push("  }")
-  lines.push("  local wanted, keys, skipped, off = {}, {}, {}, {}")
+  lines.push("  local wanted, keys, sigs, skipped, missing, off = {}, {}, {}, {}, " + luaValue(p.missing) + ", {}")
   lines.push("  for _, step in ipairs(steps) do")
   lines.push("    local skip = nil")
   lines.push("    for _, name in ipairs(step.unless) do")
   lines.push("      if off[name] == nil then off[name] = toggled(name) end")
-  lines.push("      if off[name] then skip = name end")
+  lines.push("      if off[name] and not skip then skip = name end")
+  lines.push("    end")
+  lines.push("    local lacks = nil")
+  lines.push("    for _, option in ipairs(step.needs or {}) do")
+  lines.push("      if not lacks and not has(option) then lacks = option end")
   lines.push("    end")
   lines.push("    if skip then skipped[#skipped + 1] = step.key .. \" (\" .. skip .. \")\"")
-  lines.push("    else wanted[#wanted + 1] = step; keys[#keys + 1] = step.key end")
+  lines.push("    elseif lacks then missing[#missing + 1] = step.key .. \" (no \" .. lacks .. \")\"")
+  lines.push("    elseif step.min_version and version_below(step.min_version) then")
+  lines.push("      missing[#missing + 1] = step.key .. \" (needs Hyprland \" .. table.concat(step.min_version, \".\") .. \")\"")
+  lines.push("    else")
+  lines.push("      wanted[#wanted + 1] = step; keys[#keys + 1] = step.key")
+  lines.push("      if step.sig then sigs[step.key] = step.sig end")
+  lines.push("    end")
   lines.push("  end")
-  lines.push("  local previous = rawget(_G, \"tracery\")")
-  lines.push("  if type(previous) == \"table\" and type(previous.keys) == \"table\" then")
+  lines.push("  if previous and type(previous.keys) == \"table\" then")
   lines.push("    local mine = {}")
   lines.push("    for _, key in ipairs(keys) do mine[key] = true end")
   lines.push("    for _, key in ipairs(previous.keys) do")
   lines.push("      if not mine[key] then error(\"tracery: reload needed\", 0) end")
   lines.push("    end")
+  lines.push("    local before = type(previous.sigs) == \"table\" and previous.sigs or {}")
+  lines.push("    for key, sig in pairs(sigs) do")
+  lines.push("      if before[key] ~= nil and before[key] ~= sig then error(\"tracery: reload needed\", 0) end")
+  lines.push("    end")
   lines.push("  end")
-  lines.push("  tracery = { version = version, loaded_by = \"plugin\", keys = keys, skipped = skipped }")
+  lines.push("  local had = previous and type(previous.sigs) == \"table\" and previous.sigs or {}")
+  lines.push("  tracery = { version = version, loaded_by = \"plugin\", keys = keys, sigs = sigs, skipped = skipped, missing = missing, base = base }")
   lines.push("  for _, curve in ipairs(curves) do hl.curve(curve[1], curve[2]) end")
   lines.push("  local failed = {}")
   lines.push("  for _, step in ipairs(wanted) do")
-  lines.push("    local ok, err = pcall(step.run)")
-  lines.push("    if not ok then failed[#failed + 1] = step.key .. \": \" .. tostring(err) end")
+  lines.push("    if not (step.sig and had[step.key] == step.sig) then")
+  lines.push("      local ok, err = pcall(step.run)")
+  lines.push("      if not ok then failed[#failed + 1] = step.key .. \": \" .. tostring(err) end")
+  lines.push("    end")
   lines.push("  end")
-  lines.push("  tracery.status = \"applied \" .. #keys .. (#skipped > 0 and (\", stood down: \" .. table.concat(skipped, \", \")) or \"\")")
+  lines.push("  tracery.status = \"applied \" .. #keys")
+  lines.push("    .. (#skipped > 0 and (\", stood down: \" .. table.concat(skipped, \", \")) or \"\")")
+  lines.push("    .. (#missing > 0 and (\", not in this Hyprland: \" .. table.concat(missing, \", \")) or \"\")")
   lines.push("  if #failed > 0 then error(\"tracery: \" .. table.concat(failed, \"; \"), 0) end")
   lines.push("  return tracery.status")
   lines.push("end)()")
@@ -327,6 +576,8 @@ if (typeof module !== "undefined") {
   module.exports = {
     CURVES: CURVES,
     TOGGLES: TOGGLES,
+    PALETTE: PALETTE,
+    FLOATING_TAG: FLOATING_TAG,
     spring: spring,
     plan: plan,
     luaString: luaString,

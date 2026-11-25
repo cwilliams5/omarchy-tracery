@@ -36,6 +36,7 @@ case "\$1" in
   -j) exit 0 ;;
   eval) printf '%s\0' "\$2" >> "$dir/evals.bin"; echo "hyprctl eval" >> "$dir/calls.txt"; cat "$dir/reply-eval" 2>/dev/null || echo ok ;;
   repl) echo "hyprctl repl" >> "$dir/calls.txt"; cat "$dir/reply-repl" 2>/dev/null || echo "" ;;
+  animations) echo "hyprctl animations" >> "$dir/calls.txt"; cat "$dir/reply-animations" 2>/dev/null || cat "$dir/leaves-all.json" ;;
   *) echo "hyprctl \$*" >> "$dir/calls.txt"; echo ok ;;
 esac
 EOF
@@ -43,6 +44,11 @@ for c in omarchy-notification-send notify-send omarchy-shell; do
   printf '#!/bin/sh\necho "%s $*" >> "%s/calls.txt"\n' "$c" "$dir" > "$dir/bin/$c"
 done
 chmod +x "$dir/bin/"*
+# Hyprland 0.56.2's animation leaves (AnimationTree.cpp), as animations -j lists them.
+python3 -c 'import json,sys; print(json.dumps([[{"name": n} for n in sys.argv[1:]], []]))' global windows windowsIn windowsOut windowsMove \
+  layers layersIn layersOut fade fadeIn fadeOut fadeSwitch fadeShadow fadeGlow fadeDim fadeLayers fadeLayersIn fadeLayersOut \
+  fadePopups fadePopupsIn fadePopupsOut fadeDpms border borderangle shadowangle glowangle workspaces workspacesIn workspacesOut \
+  specialWorkspace specialWorkspaceIn specialWorkspaceOut zoomFactor monitorAdded > "$dir/leaves-all.json"
 
 cat > "$dir/cfg/shell.qml" <<EOF
 import QtQuick
@@ -215,6 +221,18 @@ check "...rolls back and says so" "$(st '.saveError | test("couldn.t be saved")'
 chmod 755 "$home/.config/omarchy"; chmod 644 "$cfg"
 tt setting motion.open '"grow"' >/dev/null; settle 0.4
 check "...until a save works" "$(st .saveError),$(file .motion.open)" ',"grow"'
+
+# A Hyprland without windowsMove (a rename): left out, and said once.
+printf '[[{"name":"global"},{"name":"windows"},{"name":"workspaces"}],[]]\n' > "$dir/reply-animations"
+printf '{"motion": {"moves": "spring", "workspaces": "slide"}}\n' > "$cfg"
+tt service false >/dev/null; settle 0.4; tt service true >/dev/null; settle 1.2
+check "a leaf Hyprland lacks is left out of the look" "$(last_eval | grep -c 'leaf = "windowsMove"'),$(last_eval | grep -c 'leaf = "workspaces"')" "0,1"
+echo "applied 1, not in this Hyprland: anim:windowsMove" > "$dir/reply-repl"
+tt reloaded >/dev/null; settle 0.5; tt reloaded >/dev/null; settle 0.5
+check "...and said once" "$(grep -c "isn't in this Hyprland" "$dir/calls.txt")" "1"
+rm -f "$dir/reply-repl" "$dir/reply-animations"
+tt service false >/dev/null; settle 0.4; tt service true >/dev/null; settle 1.2
+check "a Hyprland with every leaf: windowsMove is back" "$(last_eval | grep -c 'leaf = "windowsMove"')" "1"
 
 # Turned off: reload only if Hyprland has Tracery's look.
 echo "false" > "$dir/reply-repl"; r=$(calls 'hyprctl reload')

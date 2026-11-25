@@ -10,6 +10,18 @@
 
 var VERSION = 1
 
+// Colour names Tracery accepts: the keys every Omarchy theme's colors.toml
+// has (all 23 themes in Omarchy 4.5), plus orange and brown (20 of them).
+// A theme without one falls back to its own border colours. "theme" alone
+// means the theme's border colours themselves.
+var PALETTE = [
+  "accent", "selection", "muted",
+  "foreground", "dark_foreground", "light_foreground", "bright_foreground",
+  "background", "dark_background", "darker_background", "lighter_background",
+  "red", "yellow", "green", "cyan", "blue", "magenta", "orange", "brown",
+  "bright_red", "bright_yellow", "bright_green", "bright_cyan", "bright_blue", "bright_magenta"
+]
+
 // Hyprland's floor for a spring's dampening is 0.5 (hl.curve refuses less),
 // and dampening = 4*pi*(1 - bounce) / duration, so the longest spring with
 // the most bounce (1.5 s, 0.6) still has 3.35. The limits below keep every
@@ -30,11 +42,10 @@ var SCHEMA = {
     // Windows opening and closing. "omarchy" is Omarchy's pop-in.
     open: { type: "choice", values: ["omarchy", "springpop", "bigpop", "fade", "slide", "grow"], value: "omarchy" }
   },
-  // Decorations of windows on tiled workspaces. Until floating workspaces get
-  // their own settings, windows on floating workspaces look the same.
+  // Decorations. These apply to every window; on floating workspaces the
+  // `floating` section below can differ.
   tiled: {
-    // A glow just inside the focused window's edge, in the theme's border
-    // colours.
+    // A glow just inside the focused window's edge.
     glow: {
       type: "group",
       fields: {
@@ -43,14 +54,83 @@ var SCHEMA = {
         range: { type: "integer", min: 1, max: 40, value: 8 },
         power: { type: "integer", min: 1, max: 4, value: 2 },
         opacity: { type: "number", min: 0.05, max: 1, digits: 2, value: 0.8 },
-        // A sweep around the window when it gains focus. Never a loop: that
-        // redraws every window edge every frame (a battery cost).
-        sweep: { type: "choice", values: ["once", "off"], value: "once" }
+        colors: { type: "colors", value: ["theme"] },
+        // The same glow on unfocused windows, this much as strong (0: none).
+        unfocused: { type: "number", min: 0, max: 1, digits: 2, value: 0 },
+        // A sweep around the window when it gains focus. "loop" never stops:
+        // it redraws every window edge every frame for as long as you're
+        // logged in (a battery cost; the UI says so).
+        sweep: { type: "choice", values: ["once", "off", "loop"], value: "once" },
+        sweep_time: { type: "number", min: 0.2, max: 5, digits: 1, value: 1 }
+      }
+    },
+    // The border. Omarchy draws one in the theme's colours (2 px); Appearance
+    // > No Gaps turns it off, and then Tracery's stands down too.
+    border: {
+      type: "group",
+      fields: {
+        enabled: { type: "boolean", value: false },
+        width: { type: "integer", min: 0, max: 10, value: 2 },
+        colors: { type: "colors", value: ["theme"] },
+        unfocused: { type: "colors", value: ["theme"] },
+        angle: { type: "integer", min: 0, max: 359, value: 45 },
+        sweep: { type: "choice", values: ["off", "once", "loop"], value: "off" },
+        sweep_time: { type: "number", min: 0.2, max: 5, digits: 1, value: 1 }
+      }
+    },
+    // Dimming windows that don't have focus.
+    dim: {
+      type: "group",
+      fields: {
+        enabled: { type: "boolean", value: false },
+        strength: { type: "number", min: 0.05, max: 0.8, digits: 2, value: 0.2 },
+        // Seconds the dimming takes to change (0: at once).
+        fade: { type: "number", min: 0, max: 2, digits: 2, value: 0.3 }
       }
     }
   },
-  // Overrides for windows on floating workspaces: none yet.
-  floating: {}
+  // Windows on Omarchy's floating workspaces (tagged
+  // omarchy-floating-workspace). "same": true follows the tiled settings.
+  floating: {
+    // false: no glow on floating windows (needs Hyprland 0.57's no_glow;
+    // Tracery says so on 0.56).
+    glow: {
+      type: "group",
+      fields: {
+        same: { type: "boolean", value: true }
+      }
+    },
+    // A border of their own (around the window and its titlebar).
+    border: {
+      type: "group",
+      fields: {
+        same: { type: "boolean", value: true },
+        width: { type: "integer", min: 0, max: 10, value: 2 },
+        colors: { type: "colors", value: ["theme"] },
+        angle: { type: "integer", min: 0, max: 359, value: 45 }
+      }
+    },
+    // false: floating windows never dim.
+    dim: {
+      type: "group",
+      fields: {
+        same: { type: "boolean", value: true }
+      }
+    },
+    // The shadow Omarchy gives floating windows: its size and colour.
+    // Tracery never switches shadows on (Omarchy does, for floating
+    // workspaces only).
+    shadow: {
+      type: "group",
+      fields: {
+        enabled: { type: "boolean", value: false },
+        range: { type: "integer", min: 1, max: 60, value: 16 },
+        power: { type: "integer", min: 1, max: 4, value: 3 },
+        colors: { type: "colors", value: ["#000000"] },
+        opacity: { type: "number", min: 0.05, max: 1, digits: 2, value: 0.21 }
+      }
+    }
+  }
 }
 
 function own(object, key) {
@@ -67,6 +147,7 @@ function defaultsOf(spec) {
     if (!own(spec, key)) continue
     var field = spec[key]
     if (field.type === "group") out[key] = defaultsOf(field.fields)
+    else if (field.type === "colors") out[key] = field.value.slice()
     else if (field.type) out[key] = field.value
     else out[key] = defaultsOf(field)
   }
@@ -99,6 +180,21 @@ function checkValue(field, value) {
   if (field.type === "choice") {
     if (typeof value === "string" && field.values.indexOf(value) >= 0) return { ok: true, value: value }
     return { ok: false, why: "should be one of " + field.values.join(", ") }
+  }
+  if (field.type === "colors") {
+    var list = typeof value === "string" ? [value] : value
+    var why = "should be \"theme\", a theme colour name (" + PALETTE.slice(0, 3).join(", ") + ", ...), \"#rrggbb\", or a list of up to 3 of those"
+    if (!Array.isArray(list) || list.length < 1 || list.length > 3) return { ok: false, why: why }
+    var out = []
+    for (var i = 0; i < list.length; i++) {
+      var item = list[i]
+      if (typeof item !== "string") return { ok: false, why: why }
+      if (item === "theme" && list.length === 1) out.push(item)
+      else if (PALETTE.indexOf(item) >= 0) out.push(item)
+      else if (/^#[0-9a-fA-F]{6}$/.test(item)) out.push(item.toLowerCase())
+      else return { ok: false, why: why }
+    }
+    return { ok: true, value: out }
   }
   if (field.type === "number" || field.type === "integer") {
     if (typeof value !== "number" || !isFinite(value) || value < field.min || value > field.max) {
@@ -225,6 +321,7 @@ function serialize(data) {
 if (typeof module !== "undefined") {
   module.exports = {
     VERSION: VERSION,
+    PALETTE: PALETTE,
     SCHEMA: SCHEMA,
     defaults: defaults,
     read: read,
