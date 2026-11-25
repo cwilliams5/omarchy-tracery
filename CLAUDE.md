@@ -131,11 +131,13 @@ justification is built from it.
 ## Layout
 
 ```
-manifest.json        the plugin: kinds service and panel
+manifest.json        the plugin: kinds service, panel and bar-widget
 Service.qml          the service: reads tracery.json, applies the look,
                      re-applies after reloads, undoes it, the menu row and
                      its marker; IPC `tracery`
 Panel.qml            the panel (opened by `omarchy-shell tracery open`)
+BarWidget.qml        the optional top-bar icon: looks, the panel, hide
+Registry.js          the service, for a widget on a bar that can't look it up
 PanelModel.js        the panel's choices, labels and drawn spring (pure)
 Settings.js          tracery.json: schema, reading (problems, notes, last
                      good values), saving one change (pure; node-tested)
@@ -148,6 +150,7 @@ tests/lua/           a stand-in for Hyprland's `hl` API (its options list is
                      generated from Hyprland's source), and its runner
 tests/service.test.sh  the real service offscreen, a stand-in hyprctl
 tests/panel.test.sh  the real panel and service offscreen
+tests/widget.test.sh the real top-bar widget and service offscreen
 tests/nested.sh      a private nested Hyprland with Omarchy's look
 tests/nested.test.sh the real service against it, end to end
 tests/panel.shot.sh  screenshots of the panel, drawn in the nested Hyprland
@@ -263,10 +266,10 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
 
 - **`tracery.json`** (`~/.config/omarchy/`) holds only what the user set;
   every key is optional and a missing one is Omarchy's look. `Settings.js`
-  reads it into a full set of values plus problems (a bad value keeps its
-  default and pauses saving) and notes (unknown keys, kept on save). An
-  unreadable file gives nothing to apply: the look in Hyprland stays as it
-  was (Omarchy's, at start-up).
+  reads it into a full set of values plus problems (a bad value keeps that
+  key's last good value, or its default at start-up, and pauses saving)
+  and notes (unknown keys, kept on save). An unreadable file gives nothing
+  to apply: the look in Hyprland stays as it was (Omarchy's, at start-up).
 - **`Generator.js`** turns the values into a *plan* (curves, then steps:
   each an animation leaf or an option group, with the toggles that make it
   stand down) and the plan into one Lua chunk. Only "omarchy" choices add
@@ -279,17 +282,30 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   with `error("tracery: reload needed")` and changes nothing; otherwise it
   records `tracery = { keys, skipped, loaded_by = "plugin", status }`,
   defines the curves and runs every step (a Lua error in one doesn't stop
-  the rest; it's raised at the end).
+  the rest; it's raised at the end). It writes its summary to
+  `$XDG_RUNTIME_DIR/tracery/status`. Window rules are exact: an unchanged
+  one is left alone, a changed one asks for a reload (Hyprland appends a
+  re-made rule's effects). Options are checked with `hl.get_config` and a
+  missing one skipped (rule 7); a request that would be a multiple of 1023
+  bytes gets a space.
 - **`Service.qml`** sends one hyprctl at a time (latest wins, under
-  `timeout 5`): the chunk on start, on every `configreloaded`, and when
-  `tracery.json` settles (250 ms after a change). "ok" means applied (then
-  it reads `tracery.status` with `repl`); "reload needed" means `hyprctl
-  reload`, and the `configreloaded` that follows applies the smaller look
-  (a second "reload needed" in a row stops instead of looping); any other
-  `error:` means Hyprland refused the look: it's remembered, notified once,
-  rolled back with a reload, and the last good look stands in. On
-  destruction (plugin off or removed, shell restart) it reloads Hyprland if
-  the `tracery` global says the plugin's look is there.
+  `timeout 5`): the chunk on start, on every `configreloaded` (skipped when
+  the look is empty and so was the last one: no eval, so Hyprland's config
+  errors stay listed), and when `tracery.json` settles (250 ms after a
+  change). "ok" means applied (it then reads the status file, not a
+  `repl`, which would empty `hyprctl configerrors`); "reload needed" means
+  a reload, and the `configreloaded` that follows applies the smaller look
+  (one "reload needed" straight after Tracery's own reload stops instead of
+  looping; a reload it didn't cause, or a settings change, gives one more
+  try); any other `error:` means Hyprland refused the look: notified once,
+  rolled back with a reload, and the last good look stands in until the
+  settings change. Every reload goes through Omarchy's reload guard first
+  (held, state "waiting", while `misc:disable_autoreload` is on or the
+  guard's state file exists). Three unanswered requests in a row, or a
+  reload that fails, are notified once. On destruction (plugin off or
+  removed, shell restart) it waits 200 ms (an apply in flight), then
+  reloads Hyprland only if the `tracery` global sets something, and not
+  past the guard.
 - **Undo is a config reload**, measured 2026-11-25 in nested Hyprland: a
   reload takes 12-19 ms there (a near-empty config: a lower bound) and
   restores Omarchy's values exactly, including each leaf's "inherits from
@@ -299,17 +315,9 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   only add or change values apply in place, so playing with a slider never
   reloads. (Tracery's three curves stay defined after an undo: Lua config
   reloads never remove curves. Inert.)
-- **After strict review round 1:** every reload Tracery asks for goes
-  through Omarchy's reload guard first (held, and said, while
-  `misc:disable_autoreload` is on or the guard's state file exists); on
-  destruction it reloads only when the `tracery` global sets something; the
-  chunk writes its status to `$XDG_RUNTIME_DIR/tracery/status` instead of a
-  `repl` (every repl empties `hyprctl configerrors`); an empty look isn't
-  evaluated after a reload; a bad value in a hand edit keeps the last good
-  value; a refused look gets one more try when the settings change; three
-  unanswered requests in a row, or a reload that fails, are notified once;
-  a chunk that would make the request a multiple of 1023 bytes gets a
-  space.
+- **The panel and the widget** edit `tracery.json` only through the
+  service (`setSetting`, `wearLook`, `setIcon`, `setMenuRow`), so every
+  change gets the same checks as a hand edit or the command line.
 
 ## Platform facts this depends on (re-check after updates)
 
@@ -371,8 +379,8 @@ Qt 6.12, 2026-11-24.
   `hl.*` calls recorded (they don't raise; `Internal::configError` only
   records). `hyprctl repl '<lua>'` returns the chunk's values **and hides
   those recorded errors when it returns any** (`ConfigManager::eval`,
-  prints before errors), so Tracery applies with `eval` and reads with
-  `repl`. During an eval, errors are collected, never shown on screen
+  prints before errors), so Tracery applies with `eval` (and reads its own
+  status from a file). During an eval, errors are collected, never shown on screen
   (`addError`). Both prepend "return " when that compiles. A config reload
   starts a fresh Lua state (anything applied at runtime is gone), then
   posts `configreloaded` on the event socket.

@@ -7,6 +7,7 @@ import "Settings.js" as Settings
 import "Generator.js" as Generator
 import "Looks.js" as Looks
 import "MenuRow.js" as MenuRow
+import "Registry.js" as Registry
 
 // Tracery's service: applies the look in ~/.config/omarchy/tracery.json to
 // the running Hyprland, and takes it off again.
@@ -547,6 +548,59 @@ Item {
     return !!root.shell && typeof root.shell.summon === "function" && root.shell.summon(id, "{}") === true
   }
 
+  // --- the optional top-bar widget (omarchy-plugin skill, optional-widget.md) --
+
+  readonly property string pluginId: (root.manifest && root.manifest.id) || "io.github.cwilliams5.tracery"
+  // Whether the icon shows (tracery.json "icon"; shown while unread).
+  readonly property bool topBarIconShown: root.settings === null || root.settings.icon !== false
+  // Live copies of the widget, counted by BarWidget.qml.
+  property int widgetCopies: 0
+  function widgetAdded() { root.widgetCopies++ }
+  function widgetRemoved() { root.widgetCopies = Math.max(0, root.widgetCopies - 1) }
+
+  // Shows or hides the icon. Showing it when no copy of the widget is on a
+  // bar (dragged off) first puts it back, with Omarchy's own command, which
+  // writes Omarchy's own file and only if the widget isn't there. Only ever
+  // on a user's request.
+  function setIcon(on) {
+    if (on && root.widgetCopies === 0) {
+      console.log("tracery: putting the widget back on the top bar")
+      Quickshell.execDetached(["omarchy-shell", "shell", "putBarWidget", root.pluginId, "{}"])
+    }
+    return root.setSetting("icon", on === true)
+  }
+
+  // shell.json's plugins list (read, never written): on an `omarchy plugin
+  // add --enable` install Tracery isn't in it, and is enabled only through
+  // the widget, so dragging the widget off the bar turns Tracery off. The
+  // UI says so next to the icon switch. Unreadable: assume listed.
+  property var shellPlugins: null
+  readonly property bool onlyThroughWidget: {
+    var list = root.shellPlugins
+    if (!list || typeof list === "string" || typeof list.length !== "number") return false
+    for (var i = 0; i < list.length; i++) {
+      var entry = list[i]
+      var id = typeof entry === "string" ? entry : (entry && typeof entry === "object" ? entry.id : "")
+      if (id === root.pluginId) return false
+    }
+    return true
+  }
+  FileView {
+    path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/omarchy/shell.json"
+    watchChanges: true
+    printErrors: false
+    onFileChanged: reload()
+    onLoaded: {
+      try {
+        var config = JSON.parse(text())
+        root.shellPlugins = config && typeof config === "object" && !Array.isArray(config) ? config.plugins : null
+      } catch (error) {
+        root.shellPlugins = null
+      }
+    }
+    onLoadFailed: root.shellPlugins = null
+  }
+
   // --- "Tracery is running", for the Omarchy menu row's when: ----------------
 
   // A marker in $XDG_RUNTIME_DIR while this service runs (the menu row hides
@@ -635,15 +689,22 @@ Item {
   // guard (R1-H1, R1-L3).
   // (A moment first: an apply this instance sent just before may still be
   // landing, and the check must see it.)
-  Component.onDestruction: Quickshell.execDetached(["sh", "-c",
+  Component.onDestruction: {
+    if (Registry.service === root) Registry.service = null
+    root.undoOnTeardown()
+  }
+  function undoOnTeardown() {
+    Quickshell.execDetached(["sh", "-c",
     "[ \"$(cat \"$1/running\" 2>/dev/null)\" = \"$2\" ] && rm -f \"$1/running\"; sleep 0.2; "
     + "r=$(timeout 3 hyprctl repl 'type(rawget(_G, \"tracery\")) == \"table\" and tracery.loaded_by == \"plugin\" and #tracery.keys > 0' 2>/dev/null); "
     + "[ \"$r\" = true ] || exit 0; "
     + "sh -c \"$3\" && exit 0; "
     + "timeout 3 hyprctl reload >/dev/null 2>&1; exit 0", "sh", root.runDir, root.runToken, root.reloadHeld])
+  }
 
   Component.onCompleted: {
     console.log("tracery: started " + root.version)
+    Registry.service = root
     root.markRunning()
     root.send({ kind: "leaves" })
   }
@@ -685,6 +746,15 @@ Item {
 
     // Back to the settings before the last look.
     function undo(): string { return root.undoLook() }
+
+    // Tracery's top-bar icon: icon show, icon hide, or icon state
+    // ("shown", "hidden"; ", off the bar" when no copy is on a bar).
+    function icon(what: string): string {
+      if (what === "show") return root.setIcon(true)
+      if (what === "hide") return root.setIcon(false)
+      if (what === "state") return (root.topBarIconShown ? "shown" : "hidden") + (root.widgetCopies === 0 ? ", off the bar" : "")
+      return "icon show, icon hide or icon state"
+    }
 
     // The opt-in Omarchy menu row, Appearance > Tracery: menu add, menu
     // remove, or menu state ("ours", "theirs", "none").

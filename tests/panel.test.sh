@@ -169,6 +169,11 @@ check "an app's open style too" "$(file '.apps[0].open')" '"fade"'
 pt click app-remove:0 >/dev/null; sleep 0.4
 check "Remove takes it off the list" "$(file '.apps | length')" "0"
 
+pt click switch:icon >/dev/null; sleep 0.4
+check "the top-bar icon switch hides the icon (saved)" "$(jq -c .icon "$cfg")" "false"
+pt click switch:icon >/dev/null; sleep 0.4
+check "...and shows it again" "$(jq -c .icon "$cfg")" "true"
+
 check "the menu row: added from the panel" "$(pt click menu),$(sleep 0.5; st .menu)" "ok,ours"
 check "...and the file has it" "$(grep -c 'appearance.tracery' "$home/.config/omarchy/extensions/omarchy-menu.jsonc")" "1"
 pt click menu >/dev/null; sleep 0.4

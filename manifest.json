@@ -7,11 +7,20 @@
   "description": "Window animations and decorations for Omarchy: spring motion with your choice of speed and bounce, workspace and open/close styles, and a glow on the focused window. Hyprland's own settings, applied on top of Omarchy's and undone when Tracery is turned off.",
   "kinds": [
     "service",
-    "panel"
+    "panel",
+    "bar-widget"
   ],
   "entryPoints": {
     "service": "Service.qml",
-    "panel": "Panel.qml"
+    "panel": "Panel.qml",
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Tracery",
+    "description": "Optional: the looks and Tracery's panel from the top bar. Tracery works without it; hide the icon from its own dropdown or panel rather than removing it (see the README).",
+    "category": "System",
+    "allowMultiple": false,
+    "defaultSection": "right"
   },
   "license": "MIT"
 }

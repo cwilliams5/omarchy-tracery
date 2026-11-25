@@ -595,6 +595,19 @@ Item {
               save: function(v) { root.addApp(v) }
             }
 
+            // --- the top-bar icon ---
+            PanelSectionHeader { text: "Top-bar icon"; foreground: root.fg; Layout.fillWidth: true }
+            Toggle {
+              objectName: "switch:icon"
+              Layout.fillWidth: true
+              label: "Show Tracery's icon on the top bar"
+              description: root.service && root.service.onlyThroughWidget
+                ? "Hide it here, not by dragging it off: on this install, dragging it off the bar turns Tracery off."
+                : "Hidden, Tracery keeps working; this switch, or omarchy-shell tracery icon show, brings it back."
+              checked: !!root.service && root.service.topBarIconShown
+              onClicked: if (root.service) root.message = (function(r) { return r.indexOf("not saved") === 0 ? r : "" })(root.service.setIcon(!root.service.topBarIconShown))
+            }
+
             // --- the Omarchy menu ---
             PanelSectionHeader { text: "Omarchy menu"; foreground: root.fg; Layout.fillWidth: true }
             RowLayout {

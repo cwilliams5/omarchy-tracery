@@ -131,6 +131,11 @@ var SCHEMA = {
       }
     }
   },
+  // Tracery's icon on the top bar (the optional widget). false: hidden, but
+  // still on the bar, invisible and zero-sized, so an `omarchy plugin add
+  // --enable` install (which lists Tracery only through the widget) keeps
+  // running. `omarchy-shell tracery icon show` brings it back.
+  icon: { type: "boolean", value: true },
   // The look last worn (Looks.js), for cycling looks and for the UI. Changing
   // a setting afterwards keeps it: the look is where the settings started.
   look: { type: "text", max: 64, value: "" },

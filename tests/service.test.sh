@@ -326,7 +326,7 @@ chmod 644 "$cfg"; XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" call tracery a
 # A typo keeps the last good value: no change to the look (R1-M1).
 n=$(evals)
 printf '{"motion": {"moves": "sprung"}}\n' > "$cfg"; settle 0.9
-check "a typo keeps the last good value, and the look is sent unchanged" "$(st .moves),$(last_eval | grep -c 'leaf = \"windowsMove\"'),$(st '.problem | test("keeping")')" "spring,1,true"
+check "a typo keeps the last good value, and the look is sent unchanged" "$(st .moves),$(last_eval | grep -c 'leaf = "windowsMove"'),$(st '.problem | test("keeping")')" "spring,1,true"
 printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 0.9
 
 # Looks: worn through the command, cycled, undone once; the apps stay.
@@ -336,7 +336,7 @@ check "a look is worn" "$(ipc look lively)" "saved"
 settle 0.4
 check "...its settings replace motion and decoration; the apps and unknown keys stay" \
   "$(file .look),$(file .motion.open),$(file .tiled.glow.enabled),$(file '.apps[0].class'),$(file ._mine)" '"lively","springpop",true,"mpv",1'
-check "...and it's applied" "$(last_eval | grep -c 'popin 87%'),$(last_eval | grep -c 'leaf = \"glowangle\"')" "1,1"
+check "...and it's applied" "$(last_eval | grep -c 'popin 87%'),$(last_eval | grep -c 'leaf = "glowangle"')" "1,1"
 check "the next look after lively is calm" "$(ipc nextLook),$(file .look)" 'saved,"calm"'
 check "undo goes back to before the last look (lively)" "$(ipc undo),$(file .look),$(file .motion.open)" 'saved,"lively","springpop"'
 check "...once" "$(ipc undo)" "nothing to undo"

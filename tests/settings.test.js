@@ -130,13 +130,13 @@ test("one bad value doesn't spoil the others", () => {
 })
 
 test("keys Tracery doesn't know are notes, not problems, and stay in data", () => {
-  const r = S.read('{"_comment": "mine", "motion": {"moves": "spring", "wobble": 3}, "floating": {"wobble": 2}, "icon": false}')
+  const r = S.read('{"_comment": "mine", "motion": {"moves": "spring", "wobble": 3}, "floating": {"wobble": 2}, "wallpaper": false}')
   assert.deepStrictEqual(r.problems, [])
   assert.deepStrictEqual(r.notes, [
     "_comment: not a Tracery setting; kept as it is",
     "motion.wobble: not a Tracery setting; kept as it is",
     "floating.wobble: not a Tracery setting; kept as it is",
-    "icon: not a Tracery setting; kept as it is"
+    "wallpaper: not a Tracery setting; kept as it is"
   ])
   assert.strictEqual(r.data._comment, "mine")
   assert.strictEqual(r.data.motion.wobble, 3)

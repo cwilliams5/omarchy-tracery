@@ -301,5 +301,40 @@
     "find": "        render_power: int(glow.power, 1, 4, 2),",
     "replace": "        render_power: int(glow.power, 1, 40, 2),",
     "why": "a bad power from a Settings bug reaches Hyprland"
+  },
+  {
+    "name": "c6-no-way-back",
+    "file": "Service.qml",
+    "find": "    if (on && root.widgetCopies === 0) {",
+    "replace": "    if (false) {",
+    "why": "a widget dragged off can't be brought back"
+  },
+  {
+    "name": "c6-putback-always",
+    "file": "Service.qml",
+    "find": "    if (on && root.widgetCopies === 0) {",
+    "replace": "    if (on) {",
+    "why": "the way back writes Omarchy's layout even when the widget is on the bar"
+  },
+  {
+    "name": "c6-hidden-takes-room",
+    "file": "BarWidget.qml",
+    "find": "  implicitWidth: showIcon ? button.implicitWidth : 0",
+    "replace": "  implicitWidth: button.implicitWidth",
+    "why": "a hidden icon still takes room and a panel-key slot"
+  },
+  {
+    "name": "c6-not-counted",
+    "file": "BarWidget.qml",
+    "find": "      root.service.widgetAdded()\n",
+    "replace": "",
+    "why": "the service never knows the widget is on a bar"
+  },
+  {
+    "name": "c6-warning-inverted",
+    "file": "Service.qml",
+    "find": "      if (id === root.pluginId) return false\n    }\n    return true",
+    "replace": "      if (id === root.pluginId) return true\n    }\n    return false",
+    "why": "the --enable warning shows for the wrong installs"
   }
 ]

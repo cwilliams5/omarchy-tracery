@@ -239,9 +239,19 @@ Design notes (2026-11-25, from Hyprland 0.56.2's source, before building):
   clipboard, as Tricky Tiles' and Rice Bar's reviews found).
 - [ ] C5 IPC: `omarchy-shell tracery status | apply | look <name> |
   next-look | icon show|hide | open`.
-- [ ] C6 The optional bar widget, by the `omarchy-plugin` skill's
+- [x] C6 The optional bar widget, by the `omarchy-plugin` skill's
   `optional-widget.md` (hide switch in the panel, zero-sized when hidden,
   way back, the `--enable` warning, tests).
+  (2026-11-25: `BarWidget.qml`: the icon, a dropdown with the looks, "Open
+  Tracery's panel" and the icon switch; finds the service by
+  `shell.serviceFor` or `Registry.js`, counts itself; hidden = invisible and
+  zero-sized; `omarchy-shell tracery icon show|hide|state`, show putting
+  the widget back with `putBarWidget` only when no copy is on a bar; the
+  warning from shell.json's plugins list. `tests/widget.test.sh`. Note:
+  `qs ipc call` won't pass "show"/"hide" as an argument; `omarchy-shell`
+  goes through Omarchy's socket and does, but that path isn't tested.
+  Adding the bar-widget kind changes A8: `omarchy plugin enable` now puts
+  the widget on the bar instead of adding Tracery to `plugins[]`.)
 - [ ] C7 Opt-in "Add to Omarchy menu" (decided with Cody: keep it, one
   row). Writes one row, `appearance.tracery` ("Tracery", opens the panel),
   to `~/.config/omarchy/extensions/omarchy-menu.jsonc` only when the user

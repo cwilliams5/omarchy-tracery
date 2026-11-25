@@ -1,0 +1,188 @@
+#!/bin/bash
+# The optional top-bar widget (BarWidget.qml) loaded for real next to the
+# real Service.qml, the omarchy-plugin skill's checks for an optional
+# widget: it finds the service and counts itself; hidden it's invisible and
+# zero-sized; the way back puts it on the bar again with Omarchy's own
+# command, only when it's off the bar; the --enable warning shows only when
+# shell.json's plugins doesn't list Tracery; its looks and "open" work.
+#
+# Nothing reaches the desktop: Qt's offscreen platform, Omarchy's
+# KeyboardPanel (a full-screen layer-shell surface) swapped for a stub that
+# builds the dropdown in place, a scratch HOME, no Hyprland, logging
+# stand-ins for hyprctl, notify-send and omarchy-shell.
+set -uo pipefail
+repo=$(cd "$(dirname "$0")/.." && pwd)
+dir=$(mktemp -d -t tracery-widget.XXXXXX)
+qs_pid=""
+trap '[ -n "$qs_pid" ] && kill $qs_pid 2>/dev/null; cp "$dir/log.txt" /tmp/claude-1000/-home-cody-Work/c7b3c98e-3a1b-466a-aa03-ef1fc8a173cb/scratchpad/widget-log.txt 2>/dev/null; rm -rf "$dir"' EXIT
+
+mkdir -p "$dir/repo"
+(cd "$repo" && tar --exclude=.git --exclude=branding --exclude=docs --exclude=tests -cf - .) | (cd "$dir/repo" && tar -xf -)
+# The panel names its layer surface; the stand-in window isn't one (see
+# tests/panel.test.sh).
+sed -i '/WlrLayershell.namespace/d' "$dir/repo/Panel.qml"
+home="$dir/home"
+mkdir -p "$dir/cfg/Ui" "$home/.config/omarchy" "$home/.local/state" "$home/.cache" "$home/.local/share" "$dir/bin" "$dir/run"
+[ -e "${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/current" ] && ln -s "$(readlink -f "${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/current")" "$home/.config/omarchy/current"
+ln -s /usr/share/omarchy/shell/Commons "$dir/cfg/Commons"
+for f in /usr/share/omarchy/shell/Ui/*; do
+  case "$(basename "$f")" in KeyboardPanel.qml|OverlayWindow.qml) ;; *) ln -s "$f" "$dir/cfg/Ui/" ;; esac
+done
+cat > "$dir/cfg/Ui/KeyboardPanel.qml" <<'EOF'
+import QtQuick
+// Test stand-in for Omarchy's KeyboardPanel: its content built at once,
+// never a window.
+Item {
+  id: root
+  required property Item anchorItem
+  property var owner: null
+  property QtObject bar: null
+  property bool open: false
+  property Item focusTarget: null
+  property int contentWidth: 420
+  property int contentHeight: 480
+  property Component content: null
+  readonly property Item loadedContent: loader.item
+  readonly property real loadedContentHeight: loader.item ? loader.item.implicitHeight : 0
+  function fittedContentWidth(w) { return w }
+  function fittedContentHeight(h, max) { return Math.min(h, max) }
+  width: contentWidth
+  height: 600
+  Loader { id: loader; sourceComponent: root.content; width: root.contentWidth; height: 600 }
+}
+EOF
+printf 'import QtQuick\nItem { property bool shown: false; width: 1440; height: 900 }\n' > "$dir/cfg/Ui/OverlayWindow.qml"
+cat > "$dir/bin/hyprctl" <<EOF
+#!/bin/sh
+case "\$1" in
+  -j) exit 0 ;;
+  eval) echo ok ;;
+  animations) echo '[[{"name":"global"}],[]]' ;;
+  *) echo ok ;;
+esac
+EOF
+for c in notify-send omarchy-shell; do
+  printf '#!/bin/sh\necho "%s $*" >> "%s/calls.txt"\n' "$c" "$dir" > "$dir/bin/$c"
+done
+chmod +x "$dir/bin/"*
+# An `omarchy plugin add --enable` install: the widget on the bar, Tracery
+# not in plugins.
+cat > "$home/.config/omarchy/shell.json" <<'EOF'
+{ "bar": { "layout": { "right": [{ "id": "io.github.cwilliams5.tracery" }] } }, "plugins": [] }
+EOF
+
+cat > "$dir/cfg/shell.qml" <<EOF
+import QtQuick
+import Quickshell
+import qs.Commons
+import "file://$dir/repo" as T
+ShellRoot {
+  QtObject {
+    id: fakeShell
+    property var barConfig: ({ layout: {} })
+    property var bar: ({ barHidden: false })
+    property int summons: 0
+    function summon(id, payload) { summons++; return true }
+  }
+  T.Service { id: svc; shell: fakeShell; manifest: ({ id: "io.github.cwilliams5.tracery" }) }
+  // What Omarchy's bar hands a widget. shell is null: the widget must find
+  // the service through Registry.js, as on a bar that isn't Omarchy's.
+  QtObject {
+    id: fakeBar
+    property color foreground: "white"
+    property color barForeground: "white"
+    property color background: "black"
+    property color urgent: "red"
+    property bool foregroundAnimationEnabled: false
+    property string fontFamily: "sans"
+    property bool vertical: false
+    property string position: "top"
+    property int barSize: 26
+    property var shell: null
+    function hideTooltip(item) {}
+    function showTooltip(item, text) {}
+  }
+  Loader { id: widgetLoader; active: true; sourceComponent: Component { T.BarWidget { bar: fakeBar } } }
+  readonly property var w: widgetLoader.item
+
+  function find(item, name) {
+    if (!item) return null
+    if (item.objectName === name) return item
+    var kids = item.children || []
+    for (var i = 0; i < kids.length; i++) { var hit = find(kids[i], name); if (hit) return hit }
+    return null
+  }
+  ShellIpc {
+    target: "tracery.widgettest"
+    function state(): string {
+      return JSON.stringify({ loaded: !!w, ready: !!w && w.serviceReady, copies: svc.widgetCopies,
+        shown: svc.topBarIconShown, visible: !!w && w.visible, width: w ? w.implicitWidth : -1,
+        warn: svc.onlyThroughWidget, summons: fakeShell.summons, opened: !!w && w.opened })
+    }
+    function widget(on: bool): string { widgetLoader.active = on; return String(svc.widgetCopies) }
+    function openDropdown(): string { w.open(); return String(w.opened) }
+    function click(name: string): string { var c = find(w, name); if (!c) return "none"; c.clicked(); return "ok" }
+    function pick(name: string, value: string): string { var c = find(w, name); if (!c) return "none"; c.value = value; c.changed(value); return "ok" }
+    function description(name: string): string { var c = find(w, name); return c ? c.description : "none" }
+    // "icon show" and "icon hide" as the service's IPC runs them. (qs ipc's
+    // command line won't pass "show" or "hide" as an argument at all;
+    // omarchy-shell goes through Omarchy's socket, where they work. That
+    // dispatch isn't covered here.)
+    function iconCmd(on: bool): string { return svc.setIcon(on) }
+  }
+}
+EOF
+
+export PATH="$dir/bin:$PATH"
+unset HYPRLAND_INSTANCE_SIGNATURE
+HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_STATE_HOME="$home/.local/state" \
+  XDG_CACHE_HOME="$home/.cache" XDG_DATA_HOME="$home/.local/share" XDG_RUNTIME_DIR="$dir/run" \
+  QT_QPA_PLATFORM=offscreen qs -p "$dir/cfg" > "$dir/log.txt" 2>&1 &
+qs_pid=$!
+
+fail=0
+wt() { XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" call tracery.widgettest "$@" 2>/dev/null; }
+ipc() { XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" call tracery "$@" 2>/dev/null; }
+st() { wt state | jq -r "$1"; }
+cfg="$home/.config/omarchy/tracery.json"
+file() { jq -c "$1" "$cfg" 2>/dev/null; }
+check() { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "not ok - $1"; echo "    got:  $2"; echo "    want: $3"; fail=1; fi; }
+for _ in $(seq 1 60); do [ "$(st .ready 2>/dev/null)" = "true" ] && break; sleep 0.25; done
+sleep 0.4
+
+check "the widget finds the service (through Registry.js) and counts itself" "$(st .ready),$(st .copies)" "true,1"
+check "...it shows, with a size" "$(st .visible),$(st '.width > 0')" "true,true"
+check "the --enable warning: Tracery isn't in plugins, so the switch says dragging off turns it off" \
+  "$(st .warn),$(wt openDropdown >/dev/null; wt description icon-switch | grep -c 'turns Tracery off')" "true,1"
+
+wt pick looks glide >/dev/null; sleep 0.4
+check "a look picked in the dropdown is worn" "$(file .look)" '"glide"'
+wt click open >/dev/null; sleep 0.2
+check "Open Tracery's panel summons it and closes the dropdown" "$(st .summons),$(st .opened)" "1,false"
+
+wt openDropdown >/dev/null; wt click icon-switch >/dev/null; sleep 0.4
+check "the switch hides the icon: saved, invisible and zero-sized, still on the bar" "$(file .icon),$(st .visible),$(st .width),$(st .copies)" "false,false,0,1"
+check "...without putting anything on the bar (it's there)" "$(cat "$dir/calls.txt" 2>/dev/null | grep -c putBarWidget)" "0"
+check "icon show brings it back" "$(wt iconCmd true),$(sleep 0.4; st .visible),$(file .icon)" "saved,true,true"
+
+wt widget false >/dev/null; sleep 0.3
+check "the widget gone (dragged off): it uncounts itself" "$(st .copies),$(ipc icon state)" "0,shown, off the bar"
+wt iconCmd false >/dev/null; sleep 0.3
+check "icon show with no widget on a bar puts it back with Omarchy's own command" \
+  "$(wt iconCmd true),$(grep -c 'omarchy-shell shell putBarWidget io.github.cwilliams5.tracery {}' "$dir/calls.txt")" "saved,1"
+wt widget true >/dev/null; sleep 0.6
+check "...and the widget back counts itself again" "$(st .copies),$(st .visible)" "1,true"
+
+jq '.plugins = ["io.github.cwilliams5.tracery"]' "$home/.config/omarchy/shell.json" > "$dir/s.json" && cat "$dir/s.json" > "$home/.config/omarchy/shell.json"; sleep 0.6
+check "with Tracery in plugins, no warning" "$(st .warn),$(wt openDropdown >/dev/null; wt description icon-switch | grep -c 'turns Tracery off')" "false,0"
+printf '{nope' > "$home/.config/omarchy/shell.json"; sleep 0.6
+check "shell.json unreadable: no warning (assume listed)" "$(st .warn)" "false"
+check "the widget never wrote shell.json" "$(cat "$home/.config/omarchy/shell.json")" "{nope"
+
+if grep -E "ReferenceError|TypeError|is not defined|Cannot assign|Unable to assign|unavailable|Failed to load|failed to load|Binding loop" "$dir/log.txt" >/dev/null; then
+  echo "not ok - QML errors in the log:"; grep -E "ReferenceError|TypeError|is not defined|Cannot assign|Unable to assign|unavailable|Failed to load|failed to load|Binding loop" "$dir/log.txt" | head -20 | sed 's/^/    /'; fail=1
+else
+  echo "ok - no QML errors in the log"
+fi
+[ $fail = 0 ] || { echo "--- log"; tail -30 "$dir/log.txt"; }
+exit $fail
