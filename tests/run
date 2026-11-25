@@ -1,0 +1,13 @@
+#!/bin/bash
+# Every test that needs no Hyprland: the pure logic (node, with the generated
+# Lua run in a real Lua against a stand-in hl) and the real service offscreen.
+# Nothing reaches the desktop. `tests/run quick` skips the service test.
+# The tests that need a Hyprland run in a private nested one: tests/nested.test.sh.
+cd "$(dirname "$0")/.." || exit 1
+status=0
+node --test tests/ 2>&1 | grep -E '^(not ok|ℹ (pass|fail))|^# (pass|fail)|✖' ; [ "${PIPESTATUS[0]}" = 0 ] || status=1
+if [ "${1:-}" != quick ]; then
+  bash tests/service.test.sh | grep -v '^ok'; [ "${PIPESTATUS[0]}" = 0 ] || status=1
+fi
+[ $status = 0 ] && echo "every test passed" || echo "FAILED"
+exit $status
