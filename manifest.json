@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.cwilliams5.tracery",
+  "name": "Tracery",
+  "version": "0.1.0",
+  "author": "Cody Williams",
+  "description": "Window animations and decorations for Omarchy: spring motion with your choice of speed and bounce, workspace and open/close styles, and a glow on the focused window. Hyprland's own settings, applied on top of Omarchy's and undone when Tracery is turned off.",
+  "kinds": [
+    "service"
+  ],
+  "entryPoints": {
+    "service": "Service.qml"
+  },
+  "license": "MIT"
+}
