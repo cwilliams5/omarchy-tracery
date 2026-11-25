@@ -9,7 +9,7 @@
   {
     "name": "toggles-ignored",
     "file": "Generator.js",
-    "find": "      if off[name] then skip = name end",
+    "find": "      if off[name] and not skip then skip = name end",
     "replace": "",
     "why": "Animations Off no longer wins (rule 4)"
   },
@@ -44,15 +44,15 @@
   {
     "name": "glow-inactive-lit",
     "file": "Generator.js",
-    "find": "color_inactive = \\\"rgba(00000000)\\\"",
-    "replace": "color_inactive = \\\"rgba(ffffff22)\\\"",
+    "find": ": \"rgba(00000000)\"",
+    "replace": ": \"rgba(ffffff22)\"",
     "why": "unfocused windows glow too"
   },
   {
     "name": "keys-not-recorded",
     "file": "Generator.js",
-    "find": "    else wanted[#wanted + 1] = step; keys[#keys + 1] = step.key end",
-    "replace": "    else wanted[#wanted + 1] = step end",
+    "find": "      wanted[#wanted + 1] = step; keys[#keys + 1] = step.key",
+    "replace": "      wanted[#wanted + 1] = step",
     "why": "nothing remembers what was set, so less never reloads and off never undoes"
   },
   {
@@ -100,8 +100,8 @@
   {
     "name": "no-undo-on-destruction",
     "file": "Service.qml",
-    "find": "    + \"[ \\\"$r\\\" = true ] && timeout 3 hyprctl reload >/dev/null 2>&1; exit 0\"])",
-    "replace": "    + \"exit 0\"])",
+    "find": "    + \"timeout 3 hyprctl reload >/dev/null 2>&1; exit 0\"",
+    "replace": "    + \"exit 0\"",
     "why": "turning Tracery off leaves its look in Hyprland (rule 3)"
   },
   {
@@ -114,8 +114,8 @@
   {
     "name": "no-reread-before-save",
     "file": "Service.qml",
-    "find": "  function setSetting(path, value) {\n    root.refreshFromDisk()",
-    "replace": "  function setSetting(path, value) {",
+    "find": "  function change(edit, what) {\n    root.refreshFromDisk()\n",
+    "replace": "  function change(edit, what) {\n",
     "why": "a change the watcher missed is saved over"
   },
   {
@@ -336,5 +336,41 @@
     "find": "      if (id === root.pluginId) return false\n    }\n    return true",
     "replace": "      if (id === root.pluginId) return true\n    }\n    return false",
     "why": "the --enable warning shows for the wrong installs"
+  },
+  {
+    "name": "d-line-ignores-marker",
+    "file": "Generator.js",
+    "find": "    \"  if not marker then return end\",\n",
+    "replace": "",
+    "why": "the line loads the look with Tracery off or removed (rule 3)"
+  },
+  {
+    "name": "d-line-raises",
+    "file": "Generator.js",
+    "find": "  if (!line) lines.push(\"  if #failed > 0 then error",
+    "replace": "  if (true) lines.push(\"  if #failed > 0 then error",
+    "why": "an error at config load stops the rest of hyprland.lua"
+  },
+  {
+    "name": "d-no-stand-aside",
+    "file": "Service.qml",
+    "find": "    if (root.settings !== null && loaded === \"line \" + Generator.lookSig(",
+    "replace": "    if (false && loaded === \"line \" + Generator.lookSig(",
+    "why": "the service evals after every reload even with the line (config errors emptied)"
+  },
+  {
+    "name": "d-teardown-ignores-line",
+    "file": "Service.qml",
+    "find": " or tracery.loaded_by == \\\"line\\\")",
+    "replace": ")",
+    "why": "a look the line loaded stays after Tracery is turned off",
+    "nested": true
+  },
+  {
+    "name": "d-line-remove-not-exact",
+    "file": "StartupLine.js",
+    "find": "  return { ok: true, changed: true, text: String(text).replace(BLOCK, \"\") }",
+    "replace": "  return { ok: true, changed: true, text: String(text).replace(BLOCK, \"\\n\") }",
+    "why": "removing the line leaves looknfeel.lua changed"
   }
 ]
