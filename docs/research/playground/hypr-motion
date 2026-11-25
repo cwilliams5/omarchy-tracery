@@ -1,0 +1,94 @@
+#!/bin/bash
+# hypr-motion: the Omarchy menu's Appearance > Motion rows run this.
+#
+#   hypr-motion set <key> <value>   change one choice and reload Hyprland
+#   hypr-motion reset               everything back to Omarchy's own motion
+#   hypr-motion show                print the current choices
+#
+# Choices live in ~/.config/hypr/motion_state.lua; ~/.config/hypr/motion.lua
+# turns them into Hyprland animation settings (see the comments there).
+
+set -euo pipefail
+
+STATE="$HOME/.config/hypr/motion_state.lua"
+KEYS=(moves speed bounce workspaces open glow)
+
+allowed() {
+  case $1 in
+    moves) echo "spring omarchy" ;;
+    speed) echo "snappy quick relaxed slow" ;;
+    bounce) echo "none light medium strong" ;;
+    workspaces) echo "instant slide slidevert fade slidefade slidefadevert" ;;
+    open) echo "popin springpop bigpop fade slide grow" ;;
+    glow) echo "off soft bold" ;;
+    *) return 1 ;;
+  esac
+}
+
+declare -A value=(
+  [moves]=spring [speed]=quick [bounce]=light
+  [workspaces]=slidefade [open]=popin [glow]=off
+)
+
+read_state() {
+  [[ -f $STATE ]] || return 0
+  local key val
+  # Unknown keys and values (a hand-edit typo) are dropped, not copied forward.
+  while read -r key val; do
+    [[ -n ${value[$key]+x} && " $(allowed "$key") " == *" $val "* ]] && value[$key]=$val
+  done < <(sed -n 's/^  \([a-z]*\) = "\([a-z]*\)",$/\1 \2/p' "$STATE")
+}
+
+write_state() {
+  local tmp key
+  tmp=$(mktemp "$STATE.XXXXXX")
+  {
+    echo '-- Motion choices, written by ~/.local/bin/hypr-motion when you pick a row in'
+    echo '-- the Omarchy menu (Appearance > Motion) and read by motion.lua. Safe to edit'
+    echo '-- by hand; an unknown value falls back to the default.'
+    echo 'return {'
+    for key in "${KEYS[@]}"; do
+      echo "  $key = \"${value[$key]}\","
+    done
+    echo '}'
+  } >"$tmp"
+  chmod 644 "$tmp"
+  mv "$tmp" "$STATE"
+}
+
+apply() {
+  hyprctl reload >/dev/null
+  local errors
+  errors=$(hyprctl configerrors 2>/dev/null || true)
+  if [[ -n ${errors//[[:space:]]/} ]]; then
+    notify-send -u critical "Motion" "Hyprland reported a config error:\n${errors:0:300}"
+  elif omarchy-hyprland-toggle-enabled no-animations 2>/dev/null; then
+    notify-send "Motion" "Saved. Animations are off right now: Appearance > Animations On to see it."
+  fi
+}
+
+read_state
+
+case ${1:-} in
+  set)
+    key=${2:-}
+    val=${3:-}
+    choices=$(allowed "$key") || { echo "unknown key: $key (${KEYS[*]})" >&2; exit 2; }
+    [[ " $choices " == *" $val "* ]] || { echo "$key takes: $choices" >&2; exit 2; }
+    value[$key]=$val
+    write_state
+    apply
+    ;;
+  reset)
+    value=([moves]=omarchy [speed]=quick [bounce]=light [workspaces]=instant [open]=popin [glow]=off)
+    write_state
+    apply
+    ;;
+  show)
+    for key in "${KEYS[@]}"; do echo "$key=${value[$key]}"; done
+    ;;
+  *)
+    sed -n '2,9s/^# \{0,1\}//p' "$0"
+    exit 2
+    ;;
+esac

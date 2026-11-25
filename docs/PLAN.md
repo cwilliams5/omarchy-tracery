@@ -1,0 +1,161 @@
+# Tracery: development plan
+
+Written 2026-11-24 after naming and setup. It's the source of truth for what's
+left: a session that starts cold (after a context compaction, or a
+different Claude) reads CLAUDE.md, then this, and carries on from the first
+unchecked item. Update it as you go: tick items, add what you learn, and
+keep the log at the end.
+
+## Goal
+
+A marketplace-ready Omarchy plugin that replaces the maintainer's Motion
+playground on his machine and goes beyond it: motion and decoration
+settings for tiled and floating workspaces, presets and profiles, applied
+live and undone on disable, safe by construction, passing the strict-review
+regime, with a README whose "why this exists" is CLAUDE.md's design list.
+
+## Decisions already made (don't re-litigate)
+
+- **Scope:** animation and decoration of windows only (CLAUDE.md, "What
+  Tracery is" and design point 1). No input, gestures, layouts, gaps,
+  keybindings, render or performance options.
+- **Distribution:** marketplace plugin, applied live by its service and
+  re-applied on `configreloaded`; an optional documented startup line.
+  Not clone-and-install, not a required line.
+- **Widget:** optional and supplemental, per the `omarchy-plugin` skill;
+  the way back is `omarchy-shell tracery icon show` and an opt-in Omarchy
+  menu entry.
+- **Settings:** `~/.config/omarchy/tracery.json`, own file.
+- **Native only:** no compiled compositor plugin, ever.
+- **Ids:** `io.github.cwilliams5.tracery`, IPC `tracery`, log `tracery:`,
+  Lua global `tracery`.
+- **The prototype** (`docs/research/playground/`) is a reference, not code
+  to keep: same effects, new architecture.
+
+## Phases
+
+### A. The engine: parity with the playground
+
+- [ ] A1 Skeleton: `manifest.json` (kind `service` first), `Service.qml`
+  that logs it started, version 0.1.0. Test: loads in a scratch Omarchy
+  shell (Transom's `tests/widget.test.sh` approach) with no errors.
+- [ ] A2 `Settings.js` (pure, node-tested): the schema for the playground's
+  options (window moves spring/omarchy, speed, bounce, workspace style,
+  open style, glow off/soft/bold), defaults, read/merge with problems,
+  unknown keys kept, bad values reported. Tests for each problem class.
+- [ ] A3 `Generator.js` (pure): settings → one Lua chunk. Only fixed-table
+  choices, clamped numbers, validated colours. Tests run the output in a
+  real `lua` against a stand-in `hl` API (Transom's `scripts.test.sh` and
+  Kumiko's `test_dispatch.js` do this) and compare with what the
+  playground's `motion.lua` produces for the same choices.
+- [ ] A4 Apply and undo: the service sends the chunk with `hyprctl` (one
+  request at a time, latest wins, reply read: Sash loader's `Loader.js` /
+  `Service.qml`), re-applies on `configreloaded`, and on disable or removal
+  restores Omarchy's look (decide: a `hyprctl reload`, or resetting the
+  leaves it set; measure both in nested Hyprland and record why).
+- [ ] A5 Omarchy's switches win (rule 4): detect Animations Off and the
+  other toggles before applying; stand down where they apply. Test in
+  nested Hyprland with the toggle files present.
+- [ ] A6 Nested test harness: a hidden nested Hyprland with a scratch HOME
+  and Omarchy's own `looknfeel`/toggles (Kumiko's `tests/nested.sh` with
+  NESTED_OMARCHY=1, `docs/research/glowshot.sh`): apply settings, assert
+  with `hyprctl animations -j` and `getoption`, take screenshots.
+- [ ] A7 Settings file live: watch `tracery.json`, re-apply on change,
+  pause saving on a file it couldn't read (the `omarchy-plugin` skill's
+  `settings.md`).
+- [ ] A8 First deploy on the maintainer's machine, replacing the
+  playground: remove the `require("hypr.motion")` block from
+  `looknfeel.lua`, `motion.lua`, `motion_state.lua`, `hypr-motion` and the
+  33 `appearance.motion` menu rows; carry his current choices into
+  `tracery.json`; add Tracery to the dotfiles' `plugins.yaml`; follow the
+  dotfiles CLAUDE.md (chezmoi status first, re-add, commit, push). With
+  Cody, after the strict review of phase A.
+
+### B. Decoration, and tiled vs floating
+
+- [ ] B1 Glow: range, falloff, brightness, colours from theme palette
+  names (resolved at load) or a fixed colour, unfocused glow, sweep
+  off/once (loop labelled as a battery cost, off by default), sweep speed.
+- [ ] B2 Border: width, gradient from palette names, angle, sweep once;
+  how it interacts with the no-gaps toggle (border 0) explained in the UI.
+- [ ] B3 Shadow/halo: colour and size only, scoped by the floating tag;
+  never `shadow.enabled` globally (rule 5). Test that tiled windows stay
+  shadowless in nested Hyprland.
+- [ ] B4 Dim unfocused: strength, fade speed, per-app exceptions (a video
+  player).
+- [ ] B5 Tiled vs floating: each decoration set per workspace type through
+  window rules on `omarchy-floating-workspace`. Check with Omarchy's
+  titlebars on (they're on floating workspaces).
+- [ ] B6 Per-app rules: open/close style, decorations, dim exceptions per
+  app class; classes typed by the user go through the one quoting function
+  (rule 1), tested with hostile input.
+- [ ] B7 Option existence check (rule 7) against `hyprctl descriptions` or
+  `hl.get_config`, with one notification for anything missing.
+
+### C. The UI
+
+- [ ] C1 The panel, in Omarchy's kit (Transom's dropdown uses
+  `KeyboardPanel`, `PanelHero`, `ToggleSwitch`, `Dropdown`): Motion and
+  Decoration sections, Tiled/Floating tabs.
+- [ ] C2 Presets ("looks"): a few shipped ones (Omarchy stock, Spring,
+  Glide, Lively, Calm) and the user's own.
+- [ ] C3 The spring editor: speed and bounce sliders with a drawn curve;
+  a "try it" that moves a real window once (with Cody's go on the desktop).
+- [ ] C4 Profiles: save, apply, export/import (import validated exactly
+  like the settings file; bounded size and time if it comes from the
+  clipboard, as Tricky Tiles' and Rice Bar's reviews found).
+- [ ] C5 IPC: `omarchy-shell tracery status | apply | look <name> |
+  next-look | icon show|hide | open`.
+- [ ] C6 The optional bar widget, by the `omarchy-plugin` skill's
+  `optional-widget.md` (hide switch in the panel, zero-sized when hidden,
+  way back, the `--enable` warning, tests).
+- [ ] C7 Opt-in "Add to Omarchy menu": writes only Tracery's own rows to
+  `~/.config/omarchy/extensions/omarchy-menu.jsonc` (one id prefix,
+  atomic write, backup, refuses rows it didn't write), and a matching
+  "Remove". Explicit user action only.
+
+### D. Startup line (optional)
+
+- [ ] D1 Where the generated file lives (state dir), and the guarded line
+  that loads it from `looknfeel.lua` (before the toggles): does nothing if
+  the file is missing, never a `require(...).setup()` (Sash rule 1, Latch
+  rule 3).
+- [ ] D2 Stand-aside logic: when the line loaded the settings at startup,
+  the service doesn't apply them twice (Sash loader's `loaded_by`).
+- [ ] D3 README section for it, and an optional explicit install action
+  that adds and removes a marked block byte-identically (Sash's
+  `install.sh` rules).
+
+### E. Hardening
+
+- [ ] E1 Strict review (the `strict-review` skill), fixes with regression
+  tests, mutation check.
+- [ ] E2 Re-check on Hyprland 0.57 when Omarchy moves to it (option names,
+  `no_glow`, the glow geometry), and on the next Omarchy release (toggles,
+  floating mode, menu file).
+- [ ] E3 Cost check: no polling; an applied look costs nothing while idle
+  (no `loop` by default); measure Hyprland CPU with a few looks.
+
+### Release prep (go-public)
+
+- [ ] CLAUDE.md current: status, rules, platform facts, Credits
+- [ ] README's "why this exists" built from CLAUDE.md's design list
+- [ ] Then run the `go-public` skill
+
+## Testing
+
+- **Pure logic** (settings, generator, quoting): node tests, plus the
+  generated Lua run in a real `lua` against a stand-in `hl` API.
+- **Effects:** a hidden nested Hyprland with a scratch HOME (phase A6):
+  apply, then assert with `hyprctl animations -j`, `getoption` and
+  screenshots. Never the live desktop; never test windows on a hidden
+  workspace.
+- **The shell side:** the real service and panel offscreen (Transom's
+  `tests/widget.test.sh`), every command a logging stand-in.
+- **On the desktop:** only with Cody, after telling him what will move.
+
+## Log
+
+- 2026-11-24: Named (Tracery, over Stile), branded (Framed, stained glass
+  in cobalt and ruby), repo set up. The playground runs on the
+  maintainer's machine as the reference. Next: A1.
