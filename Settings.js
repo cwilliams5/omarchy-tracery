@@ -131,6 +131,9 @@ var SCHEMA = {
       }
     }
   },
+  // The look last worn (Looks.js), for cycling looks and for the UI. Changing
+  // a setting afterwards keeps it: the look is where the settings started.
+  look: { type: "text", max: 64, value: "" },
   // Apps that look or move their own way, by window class (as `hyprctl
   // clients` shows it), matched exactly.
   apps: {

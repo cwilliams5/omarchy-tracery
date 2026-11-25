@@ -222,6 +222,20 @@ chmod 755 "$home/.config/omarchy"; chmod 644 "$cfg"
 tt setting motion.open '"grow"' >/dev/null; settle 0.4
 check "...until a save works" "$(st .saveError),$(file .motion.open)" ',"grow"'
 
+# Looks: worn through the command, cycled, undone once; the apps stay.
+ipc() { XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" call tracery "$@" 2>/dev/null; }
+printf '{"motion": {"open": "grow"}, "apps": [{"class": "mpv", "dim": false}], "_mine": 1}\n' > "$cfg"; settle 0.9
+check "a look is worn" "$(ipc look lively)" "saved"
+settle 0.4
+check "...its settings replace motion and decoration; the apps and unknown keys stay" \
+  "$(file .look),$(file .motion.open),$(file .tiled.glow.enabled),$(file '.apps[0].class'),$(file ._mine)" '"lively","springpop",true,"mpv",1'
+check "...and it's applied" "$(last_eval | grep -c 'popin 87%'),$(last_eval | grep -c 'leaf = \"glowangle\"')" "1,1"
+check "the next look after lively is calm" "$(ipc nextLook),$(file .look)" 'saved,"calm"'
+check "undo goes back to before the last look (lively)" "$(ipc undo),$(file .look),$(file .motion.open)" 'saved,"lively","springpop"'
+check "...once" "$(ipc undo)" "nothing to undo"
+check "an unknown look is refused" "$(ipc look sparkly | cut -c1-9)" "not saved"
+check "the looks are listed" "$(ipc looks | jq -r '[.[].id] | join(",")')" "omarchy,spring,glide,lively,calm"
+
 # A Hyprland without windowsMove (a rename): left out, and said once.
 printf '[[{"name":"global"},{"name":"windows"},{"name":"workspaces"}],[]]\n' > "$dir/reply-animations"
 printf '{"motion": {"moves": "spring", "workspaces": "slide"}}\n' > "$cfg"

@@ -197,8 +197,13 @@ Design notes (2026-11-25, from Hyprland 0.56.2's source, before building):
 - [ ] C1 The panel, in Omarchy's kit (Transom's dropdown uses
   `KeyboardPanel`, `PanelHero`, `ToggleSwitch`, `Dropdown`): Motion and
   Decoration sections, Tiled/Floating tabs.
-- [ ] C2 Presets ("looks"): a few shipped ones (Omarchy stock, Spring,
+- [~] C2 Presets ("looks"): a few shipped ones (Omarchy stock, Spring,
   Glide, Lively, Calm) and the user's own.
+  (2026-11-25: the five shipped looks in `Looks.js` (values are a first
+  guess: tune with Cody); `omarchy-shell tracery look <id>`, `nextLook`,
+  `undo` (one step, in memory), `looks`. A look replaces motion, tiled and
+  floating, keeps the apps, and records `look` in the file. The user's own
+  looks wait for C4 profiles.)
 - [ ] C3 The spring editor: speed and bounce sliders with a drawn curve;
   a "try it" that moves a real window once (with Cody's go on the desktop).
 - [ ] C4 Profiles: save, apply, export/import (import validated exactly

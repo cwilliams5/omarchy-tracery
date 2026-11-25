@@ -5,6 +5,7 @@ import Quickshell.Hyprland
 import qs.Commons
 import "Settings.js" as Settings
 import "Generator.js" as Generator
+import "Looks.js" as Looks
 
 // Tracery's service: applies the look in ~/.config/omarchy/tracery.json to
 // the running Hyprland, and takes it off again.
@@ -212,11 +213,44 @@ Item {
   // Changes one setting ("motion.moves", "spring") and saves it. Returns
   // what happened, in words: "saved", or "not saved: <why>".
   function setSetting(path, value) {
+    return root.change(function(data) { return Settings.withChange(data, path, value) },
+      "set " + path + " = " + JSON.stringify(value))
+  }
+
+  // Wears a look (Looks.js): motion and decoration replaced, the apps kept.
+  // The settings before it are kept in memory for undo().
+  property var beforeLook: null
+  function wearLook(id) {
+    var before = root.data ? Looks.sections(root.data) : null
+    var result = root.change(function(data) { return Looks.wear(data, id) }, "look " + id)
+    if (result === "saved") root.beforeLook = before
+    return result
+  }
+
+  function nextLook() {
+    root.refreshFromDisk()
+    return root.wearLook(Looks.next(root.data && typeof root.data.look === "string" ? root.data.look : ""))
+  }
+
+  // Back to the settings before the last look (once).
+  function undoLook() {
+    if (root.beforeLook === null) return "nothing to undo"
+    var saved = root.beforeLook
+    var result = root.change(function(data) { return { ok: true, data: Looks.restore(data, saved) } }, "undo look")
+    if (result === "saved" || result === "saved (unchanged)") root.beforeLook = null
+    return result
+  }
+
+  // Every save goes through here: the file read again first, refused while
+  // it has a problem, `edit` (data -> { ok, data } or { ok: false, why })
+  // applied to what's on disk, written atomically. Returns "saved", "saved
+  // (unchanged)" or "not saved: <why>".
+  function change(edit, what) {
     root.refreshFromDisk()
     if (root.settingsError !== "") return "not saved: " + root.settingsPath + ": " + root.settingsError
-    var change = Settings.withChange(root.data || {}, path, value)
-    if (!change.ok) return "not saved: " + change.why
-    var text = Settings.serialize(change.data)
+    var result = edit(root.data || {})
+    if (!result.ok) return "not saved: " + result.why
+    var text = Settings.serialize(result.data)
     if (text === root.memoryText) return "saved (unchanged)"
     var created = !root.fileExists
     // Memory moves to the new text now; diskText stays until onSaved, so a
@@ -229,7 +263,7 @@ Item {
       root.fileExists = true
       Qt.callLater(root.reattachSettingsFile)
     }
-    console.log("tracery: set " + path + " = " + JSON.stringify(value))
+    console.log("tracery: " + what)
     return "saved"
   }
 
@@ -454,6 +488,21 @@ Item {
       settingsFile.reload()
       root.applyLook("asked to")
       return "applying"
+    }
+
+    // Wears a look: `omarchy-shell tracery look spring` (omarchy, spring,
+    // glide, lively, calm).
+    function look(id: string): string { return root.wearLook(id) }
+
+    // The next look in that list, for a key that cycles.
+    function nextLook(): string { return root.nextLook() }
+
+    // Back to the settings before the last look.
+    function undo(): string { return root.undoLook() }
+
+    // The looks there are, as JSON.
+    function looks(): string {
+      return JSON.stringify(Looks.LOOKS.map(function(l) { return { id: l.id, name: l.name, description: l.description } }), null, 2)
     }
 
     // Changes one setting: `omarchy-shell tracery set motion.moves '"spring"'`
