@@ -227,6 +227,34 @@ tt service true >/dev/null
 wait_for 10 is_applied 11
 check "...and back on, it's applied again" "$(applied)" "11"
 
+# The startup line (PLAN D): added through Tracery's command; Hyprland
+# reloads on the save and loads the look itself; Tracery sends nothing
+# after that reload, so a config error stays listed even with a look on.
+ipc() { qs ipc -p "$dir/cfg" call tracery "$@" 2>/dev/null; }
+loaded_by() { h repl 'type(rawget(_G, "tracery")) == "table" and tracery.loaded_by or "none"'; }
+check "line add" "$(ipc line add)" "added"
+by_line() { [ "$(loaded_by)" = line ]; }
+wait_for 5 by_line
+check "...Hyprland reloaded on the save and loaded the look itself" "$(loaded_by),$(applied)" "line,11"
+check "...and Tracery sent nothing after that reload" "$(grep -c 'the startup line loaded the look; nothing to send' "$dir/log.txt")" "1"
+printf 'hl.config({ general = { not_an_option = 1 } })\n' >> "$home/.config/hypr/looknfeel.lua"
+sleep 1
+check "with the line, a config error stays listed even with a look applied (R1-M2 fixed)" "$(h configerrors | grep -c not_an_option),$(loaded_by)" "1,line"
+python3 - "$home/.config/hypr/looknfeel.lua" <<'PY'
+import sys
+p = sys.argv[1]; s = open(p).read().replace('hl.config({ general = { not_an_option = 1 } })\n', ''); open(p, 'w').write(s)
+PY
+sleep 1
+tt service false >/dev/null
+wait_for 5 is_applied none
+check "turned off with the line in place: Omarchy's look (the line loads nothing without Tracery)" "$(applied),$(anim windowsMove)" "none,$OMARCHY_MOVE"
+tt service true >/dev/null
+wait_for 10 is_applied 11
+check "...back on: applied again" "$(applied)" "11"
+check "line remove: looknfeel.lua as it was" "$(ipc line remove),$(sleep 1; grep -c tracery "$home/.config/hypr/looknfeel.lua")" "removed,0"
+wait_for 5 is_applied 11
+check "...and the service applies the look again after that reload" "$(applied),$(loaded_by)" "11,plugin"
+
 # The shell dies (a crash): the look stays until the next config reload,
 # which then gives Omarchy's back with nothing to re-apply it.
 kill -9 "$qs_pid"; qs_pid=""

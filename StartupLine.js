@@ -1,0 +1,54 @@
+// The optional startup line (PLAN D3): three lines at the end of the user's
+// ~/.config/hypr/looknfeel.lua that make Hyprland load Tracery's look itself,
+// while it loads its config, from ~/.local/state/tracery/look.lua (which the
+// service writes; it does nothing while Tracery isn't running). Pure, so node
+// can test it (tests/startupline.test.js).
+//
+// Rule 2: Tracery never writes the user's Hyprland config, except this, and
+// only when the user presses the button (or runs `omarchy-shell tracery line
+// add`): one marked block, appended; "remove" takes out exactly that text,
+// so the file comes back byte for byte. A block someone changed is never
+// touched. looknfeel.lua loads before Omarchy's toggles, so the toggles still
+// win.
+
+var BLOCK = "\n-- >>> tracery: load Tracery's look with Hyprland itself (Tracery's README) >>>\n"
+  + "do local s = os.getenv(\"XDG_STATE_HOME\"); if s == nil or s == \"\" then s = os.getenv(\"HOME\") .. \"/.local/state\" end;"
+  + " local f = s .. \"/tracery/look.lua\"; local h = io.open(f, \"r\"); if h then h:close(); dofile(f) end end\n"
+  + "-- <<< tracery <<<\n"
+
+var START = "-- >>> tracery:"
+var END = "-- <<< tracery <<<"
+
+function count(text, part) {
+  return String(text).split(part).length - 1
+}
+
+// "ours" (the block exactly as Tracery wrote it), "theirs" (Tracery's
+// markers, but the block changed), or "none".
+function state(text) {
+  if (text === null || text === undefined) return "none"
+  text = String(text)
+  if (count(text, BLOCK) === 1) return "ours"
+  if (text.indexOf(START) >= 0 || text.indexOf(END) >= 0) return "theirs"
+  return "none"
+}
+
+// text: looknfeel.lua's contents, or null when there's none. Returns
+// { ok, changed, text } or { ok: false, why }.
+function add(text) {
+  var now = state(text)
+  if (now === "ours") return { ok: true, changed: false, text: String(text) }
+  if (now === "theirs") return { ok: false, why: "it has a Tracery block that was changed since; leaving it alone" }
+  return { ok: true, changed: true, text: (text === null || text === undefined ? "" : String(text)) + BLOCK }
+}
+
+function remove(text) {
+  var now = state(text)
+  if (now === "none") return { ok: true, changed: false, text: text }
+  if (now === "theirs") return { ok: false, why: "its Tracery block was changed since; leaving it alone" }
+  return { ok: true, changed: true, text: String(text).replace(BLOCK, "") }
+}
+
+if (typeof module !== "undefined") {
+  module.exports = { BLOCK: BLOCK, state: state, add: add, remove: remove }
+}

@@ -297,11 +297,11 @@ test("no chunk is sent at a multiple of 1023 bytes (Hyprland would wait for more
   const bases = [S.defaults(), look({ "motion.moves": "spring", "tiled.glow.enabled": true }), look({ "tiled.border.enabled": true, "floating.border.same": false })]
   let hits = 0
   for (const base of bases) {
-    for (let n = 1; n <= 128; n++) {
+    for (let k = 1; k <= 8; k++) for (let n = 1; n <= 128; n++) {
       const s = JSON.parse(JSON.stringify(base))
-      s.apps = [{ class: "x".repeat(n), open: "fade", animate: true, dim: false }]
+      s.apps = Array.from({ length: k }, (_, i) => ({ class: "x".repeat(i === 0 ? n : 1), open: i % 2 ? "same" : "fade", animate: true, dim: false }))
       const text = G.chunk(s, { version: "0.1.0" })
-      assert.notStrictEqual((6 + Buffer.byteLength(text)) % 1023, 0, "class of " + n)
+      assert.notStrictEqual((6 + Buffer.byteLength(text)) % 1023, 0, k + " apps, class of " + n)
       assert.strictEqual(Buffer.byteLength(text), text.length, "ASCII only")
       if ((6 + text.length - 1) % 1023 === 0 && text.endsWith(" ")) hits++
     }

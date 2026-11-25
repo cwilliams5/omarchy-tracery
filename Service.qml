@@ -8,6 +8,7 @@ import "Generator.js" as Generator
 import "Looks.js" as Looks
 import "MenuRow.js" as MenuRow
 import "Registry.js" as Registry
+import "StartupLine.js" as StartupLine
 
 // Tracery's service: applies the look in ~/.config/omarchy/tracery.json to
 // the running Hyprland, and takes it off again.
@@ -282,6 +283,94 @@ Item {
 
   // --- applying -----------------------------------------------------------
 
+  // --- the startup line's file (PLAN D) ----------------------------------
+  //
+  // ~/.local/state/tracery/look.lua: the same look, for the optional line
+  // in looknfeel.lua that loads it while Hyprland loads its config (before
+  // Omarchy's toggles, with no eval and no gap after each reload). Written
+  // whenever it would change, whether or not the line is there; it does
+  // nothing while Tracery isn't running.
+  readonly property string lookPath: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/tracery/look.lua"
+  property string lookWritten: ""
+  property string lookPending: ""
+  FileView {
+    id: lookFileView
+    printErrors: false
+    onSaveFailed: function(error) {
+      root.lookWritten = ""
+      console.warn("tracery: couldn't write " + root.lookPath + " (" + FileViewError.toString(error) + ")")
+    }
+  }
+  Process {
+    id: lookFolder
+    command: ["mkdir", "-p", root.lookPath.replace(/\/[^\/]*$/, "")]
+    onExited: {
+      var text = root.lookPending
+      root.lookPending = ""
+      if (text === "") return
+      lookFileView.path = root.lookPath
+      lookFileView.setText(text)
+    }
+  }
+  function writeLookFile() {
+    if (root.settings === null) return
+    var text = Generator.lookFile(root.settings, { version: root.version, leaves: root.leaves })
+    if (text === root.lookWritten) return
+    root.lookWritten = text
+    root.lookPending = text
+    if (!lookFolder.running) lookFolder.running = true
+  }
+
+  // The line itself, in looknfeel.lua (StartupLine.js): added or removed
+  // only on the user's request, as one marked block, byte for byte.
+  readonly property string looknfeelPath: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/hypr/looknfeel.lua"
+  FileView {
+    id: looknfeelFile
+    blockAllReads: true
+    printErrors: false
+    onSaveFailed: function(error) {
+      root.notify("Tracery couldn't change looknfeel.lua", root.looknfeelPath + " couldn't be saved (" + FileViewError.toString(error) + ").")
+    }
+  }
+  FileView {
+    id: looknfeelBackup
+    printErrors: false
+  }
+  function readLooknfeel() {
+    looknfeelFile.path = ""
+    looknfeelFile.path = root.looknfeelPath
+    var text = looknfeelFile.text()
+    return text !== "" || looknfeelFile.loaded ? text : null
+  }
+  // "ours", "theirs" or "none".
+  function startupLineState() {
+    return StartupLine.state(root.readLooknfeel())
+  }
+  function setStartupLine(on) {
+    var text = root.readLooknfeel()
+    if (text === null) return "not changed: there's no " + root.looknfeelPath
+    var result = on ? StartupLine.add(text) : StartupLine.remove(text)
+    if (!result.ok) return "not changed: " + root.looknfeelPath + ": " + result.why
+    if (!result.changed) return on ? "already there" : "not there"
+    // The look file first, so the line finds it when Hyprland reloads on
+    // the save.
+    root.writeLookFile()
+    looknfeelBackup.path = root.looknfeelPath + ".tracery-backup"
+    looknfeelBackup.setText(text)
+    looknfeelFile.setText(result.text)
+    console.log("tracery: " + (on ? "added" : "removed") + " the startup line in " + root.looknfeelPath)
+    return on ? "added" : "removed"
+  }
+
+  // Which look the startup line loaded at the last reload ("line <sig>"),
+  // from the file the line writes; emptied once read.
+  FileView {
+    id: loadedFile
+    path: root.runDir + "/loaded"
+    blockAllReads: true
+    printErrors: false
+  }
+
   function applyLook(reason) {
     if (reason === "settings read") {
       // The user changed something: a fresh start for the loop guard, and
@@ -314,6 +403,7 @@ Item {
       empty = false
       reason += ", the last look that worked"
     }
+    root.writeLookFile()
     root.send({ kind: "apply", code: code, empty: empty, label: "applying (" + reason + ")" })
   }
 
@@ -539,6 +629,19 @@ Item {
     // A reload Tracery didn't ask for makes the loop guard's premise fresh.
     if (root.reloadPending) root.reloadPending = false
     else root.reloadedForApply = false
+    // The startup line already loaded the current look: nothing to send (no
+    // eval, so Hyprland's list of config errors stays as it was).
+    loadedFile.reload()
+    var loaded = String(loadedFile.text() || "").trim()
+    if (loaded !== "") loadedFile.setText("")
+    if (root.settings !== null && loaded === "line " + Generator.lookSig(root.settings, { version: root.version, leaves: root.leaves })) {
+      console.log("tracery: the startup line loaded the look; nothing to send")
+      root.applyState = "applied"
+      root.reloadedForApply = false
+      root.lastAppliedEmpty = false
+      root.readStatus()
+      return
+    }
     root.applyLook("config reloaded")
   }
 
@@ -696,7 +799,7 @@ Item {
   function undoOnTeardown() {
     Quickshell.execDetached(["sh", "-c",
     "[ \"$(cat \"$1/running\" 2>/dev/null)\" = \"$2\" ] && rm -f \"$1/running\"; sleep 0.2; "
-    + "r=$(timeout 3 hyprctl repl 'type(rawget(_G, \"tracery\")) == \"table\" and tracery.loaded_by == \"plugin\" and #tracery.keys > 0' 2>/dev/null); "
+    + "r=$(timeout 3 hyprctl repl 'type(rawget(_G, \"tracery\")) == \"table\" and (tracery.loaded_by == \"plugin\" or tracery.loaded_by == \"line\") and #tracery.keys > 0' 2>/dev/null); "
     + "[ \"$r\" = true ] || exit 0; "
     + "sh -c \"$3\" && exit 0; "
     + "timeout 3 hyprctl reload >/dev/null 2>&1; exit 0", "sh", root.runDir, root.runToken, root.reloadHeld])
@@ -763,6 +866,15 @@ Item {
       if (what === "remove") return root.setMenuRow(false)
       if (what === "state") return root.menuRowState()
       return "menu add, menu remove or menu state"
+    }
+
+    // The optional startup line in looknfeel.lua: line add, line remove, or
+    // line state ("ours", "theirs", "none").
+    function line(what: string): string {
+      if (what === "add") return root.setStartupLine(true)
+      if (what === "remove") return root.setStartupLine(false)
+      if (what === "state") return root.startupLineState()
+      return "line add, line remove or line state"
     }
 
     // The looks there are, as JSON.

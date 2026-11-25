@@ -524,12 +524,29 @@ var PRELUDE = [
 
 // The chunk for `hyprctl eval`. meta.version: Tracery's version; meta.leaves:
 // the animation leaves this Hyprland has (null: assume all).
+// A short fingerprint of what a look sets (its plan and Tracery's version),
+// the same whether the service or the startup line applies it, so the
+// service can tell the line already loaded the current look.
+function lookSig(settings, meta) {
+  var p = plan(settings, { leaves: meta && meta.leaves })
+  var text = (meta && typeof meta.version === "string" ? meta.version : "0") + "\n" + JSON.stringify(p)
+  var h = 5381
+  for (var i = 0; i < text.length; i++) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0
+  return ("00000000" + h.toString(16)).slice(-8) + "-" + text.length.toString(16)
+}
+
+// The chunk for `hyprctl eval` (meta.loadedBy "plugin", the default), or the
+// body of the startup line's file (meta.loadedBy "line": run while Hyprland
+// loads its config, where a raised error would stop the rest of
+// hyprland.lua, so it never raises: failures go to the status file).
 function chunk(settings, meta) {
   var p = plan(settings, { leaves: meta && meta.leaves })
   var version = meta && typeof meta.version === "string" ? meta.version : "0"
+  var line = !!meta && meta.loadedBy === "line"
   var lines = []
-  lines.push("(function()")
+  lines.push(line ? "local ok_tracery, err_tracery = pcall(function()" : "(function()")
   lines.push("  local version = " + luaString(version))
+  lines.push("  local look = " + luaString(lookSig(settings, meta)))
   lines.push(PRELUDE)
   lines.push("  local curves = {")
   p.curves.forEach(function(curve) {
@@ -580,7 +597,7 @@ function chunk(settings, meta) {
   lines.push("    end")
   lines.push("  end")
   lines.push("  local had = previous and type(previous.sigs) == \"table\" and previous.sigs or {}")
-  lines.push("  tracery = { version = version, loaded_by = \"plugin\", keys = keys, sigs = sigs, skipped = skipped, missing = missing, base = base }")
+  lines.push("  tracery = { version = version, loaded_by = " + luaString(line ? "line" : "plugin") + ", look = look, keys = keys, sigs = sigs, skipped = skipped, missing = missing, base = base }")
   lines.push("  for _, curve in ipairs(curves) do hl.curve(curve[1], curve[2]) end")
   lines.push("  local failed = {}")
   lines.push("  for _, step in ipairs(wanted) do")
@@ -597,10 +614,27 @@ function chunk(settings, meta) {
   lines.push("  local run = os.getenv(\"XDG_RUNTIME_DIR\")")
   lines.push("  if run and run ~= \"\" then")
   lines.push("    local file = io.open(run .. \"/tracery/status\", \"w\")")
-  lines.push("    if file then file:write(tracery.status, \"\\n\") file:close() end")
+  lines.push("    if file then file:write(tracery.status .. (#failed > 0 and (\", failed: \" .. table.concat(failed, \"; \")) or \"\"), \"\\n\") file:close() end")
+  if (line) {
+    // Which look the line loaded, for the service: it stands aside when
+    // that's the current one (no eval after the reload).
+    lines.push("    local loaded = io.open(run .. \"/tracery/loaded\", \"w\")")
+    lines.push("    if loaded then loaded:write(\"line \", look, \"\\n\") loaded:close() end")
+  }
   lines.push("  end")
-  lines.push("  if #failed > 0 then error(\"tracery: \" .. table.concat(failed, \"; \"), 0) end")
+  if (!line) lines.push("  if #failed > 0 then error(\"tracery: \" .. table.concat(failed, \"; \"), 0) end")
   lines.push("  return tracery.status")
+  if (line) {
+    lines.push("end)")
+    // A failure before the steps (a Lua error in the chunk itself) is said
+    // in the status file too, and goes no further.
+    lines.push("if not ok_tracery then")
+    lines.push("  local run = os.getenv(\"XDG_RUNTIME_DIR\")")
+    lines.push("  local file = run and run ~= \"\" and io.open(run .. \"/tracery/status\", \"w\")")
+    lines.push("  if file then file:write(\"error: \", tostring(err_tracery), \"\\n\") file:close() end")
+    lines.push("end")
+    return lines.join("\n")
+  }
   lines.push("end)()")
   var text = lines.join("\n")
   // Hyprland reads a request in 1023-byte reads and reads again after a
@@ -612,8 +646,33 @@ function chunk(settings, meta) {
   return text
 }
 
+// The file the startup line loads (~/.local/state/tracery/look.lua). It
+// does nothing unless Tracery's service is running (its marker in
+// $XDG_RUNTIME_DIR), so a disabled or removed Tracery leaves Omarchy's look.
+// No settings text in its comments: only this fixed header.
+function lookFile(settings, meta) {
+  var m = {}
+  for (var key in meta || {}) if (own(meta, key)) m[key] = meta[key]
+  m.loadedBy = "line"
+  return [
+    "-- Tracery's look, written by Tracery from ~/.config/omarchy/tracery.json for",
+    "-- the startup line in looknfeel.lua (Tracery's README). Tracery writes it",
+    "-- again on every change; edits here are lost.",
+    "do",
+    "  local run = os.getenv(\"XDG_RUNTIME_DIR\")",
+    "  local marker = run and run ~= \"\" and io.open(run .. \"/tracery/running\", \"r\")",
+    "  if not marker then return end",
+    "  marker:close()",
+    "end",
+    chunk(settings, m),
+    ""
+  ].join("\n")
+}
+
 if (typeof module !== "undefined") {
   module.exports = {
+    lookSig: lookSig,
+    lookFile: lookFile,
     CURVES: CURVES,
     TOGGLES: TOGGLES,
     PALETTE: PALETTE,

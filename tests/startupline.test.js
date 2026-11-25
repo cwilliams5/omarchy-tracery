@@ -1,0 +1,125 @@
+// Tests for the startup line's file (Generator.lookFile): what Hyprland runs
+// from looknfeel.lua while it loads its config. Run in Lua 5.5 against the
+// stand-in hl (tests/lua/hl_stub.lua), as a config file is: with dofile, so
+// an error would surface (and in Hyprland stop the rest of hyprland.lua).
+// Run: node --test tests/
+const { test } = require("node:test")
+const assert = require("node:assert")
+const fs = require("node:fs")
+const path = require("node:path")
+const G = require(path.join(__dirname, "..", "Generator.js"))
+const S = require(path.join(__dirname, "..", "Settings.js"))
+const { OMARCHY_LOOK, scratch, writeChunk, home, run, chunk } = require("./lib.js")
+
+const LOOK = S.read('{"motion": {"moves": "spring", "workspaces": "slide"}, "tiled": {"glow": {"enabled": true}}}').settings
+const META = { version: "0.1.0" }
+
+let n = 0
+// A runtime folder, with Tracery's marker or without.
+function runtime(running) {
+  const dir = path.join(scratch, "run" + (n++))
+  fs.mkdirSync(path.join(dir, "tracery"), { recursive: true })
+  if (running) fs.writeFileSync(path.join(dir, "tracery/running"), "token\n")
+  return dir
+}
+function lookFile(settings) {
+  const file = path.join(scratch, "look" + (n++) + ".lua")
+  fs.writeFileSync(file, G.lookFile(settings, META))
+  return file
+}
+
+test("without Tracery running (no marker), the line's file does nothing", () => {
+  const r = run(["dofile:" + OMARCHY_LOOK, "dofile:" + lookFile(LOOK)], { HOME: home(), XDG_RUNTIME_DIR: runtime(false) })
+  assert.strictEqual(r.tracery, undefined)
+  assert.strictEqual(r.tree.windowsMove.from, "windows", "Omarchy's own")
+  assert.strictEqual(r.config["decoration.glow.enabled"], undefined)
+})
+
+test("with Tracery running, it applies the look, as the line, and says which look", () => {
+  const rt = runtime(true)
+  const r = run(["dofile:" + OMARCHY_LOOK, "dofile:" + lookFile(LOOK)], { HOME: home(), XDG_RUNTIME_DIR: rt })
+  assert.deepStrictEqual(r.errors, [])
+  assert.strictEqual(r.tracery.loaded_by, "line")
+  assert.deepStrictEqual(r.tracery.keys, ["anim:windowsMove", "anim:workspaces", "opt:decoration.glow", "anim:glowangle"])
+  assert.strictEqual(fs.readFileSync(path.join(rt, "tracery/loaded"), "utf8"), "line " + G.lookSig(LOOK, META) + "\n")
+  assert.strictEqual(fs.readFileSync(path.join(rt, "tracery/status"), "utf8"), "applied 4\n")
+})
+
+test("the service's eval after the line's load changes nothing and needs no reload (same keys)", () => {
+  const rt = runtime(true)
+  const r = run(["dofile:" + OMARCHY_LOOK, "dofile:" + lookFile(LOOK), "eval:" + writeChunk(chunk(LOOK))], { HOME: home(), XDG_RUNTIME_DIR: rt })
+  assert.deepStrictEqual(r.replies, ["ok"])
+})
+
+test("a failing step at load never raises (it would stop the rest of hyprland.lua): said in the status", () => {
+  const rt = runtime(true)
+  const broken = writeChunk("hl.config = nil")
+  const r = run(["dofile:" + OMARCHY_LOOK, "dofile:" + broken, "dofile:" + lookFile(LOOK)], { HOME: home(), XDG_RUNTIME_DIR: rt })
+  assert.strictEqual(r.tracery.loaded_by, "line")
+  assert.match(fs.readFileSync(path.join(rt, "tracery/status"), "utf8"), /^applied 4, failed: opt:decoration\.glow: /)
+})
+
+test("a Lua error in the chunk itself at load never raises either", () => {
+  const rt = runtime(true)
+  const broken = writeChunk("hl.curve = nil")
+  const r = run(["dofile:" + OMARCHY_LOOK, "dofile:" + broken, "dofile:" + lookFile(LOOK)], { HOME: home(), XDG_RUNTIME_DIR: rt })
+  assert.match(fs.readFileSync(path.join(rt, "tracery/status"), "utf8"), /^error: /)
+  assert.ok(Array.isArray(r.replies), "the run went on")
+})
+
+test("Omarchy's toggles still win at load (the toggles load after looknfeel, and the chunk checks them too)", () => {
+  const rt = runtime(true)
+  const r = run(["dofile:" + OMARCHY_LOOK, "dofile:" + lookFile(LOOK)], { HOME: home(["no-animations"]), XDG_RUNTIME_DIR: rt })
+  assert.deepStrictEqual(r.tracery.keys, [])
+})
+
+test("the fingerprint is the same for the line and the service, and changes with the look", () => {
+  const a = G.lookSig(LOOK, META)
+  assert.strictEqual(a, G.lookSig(JSON.parse(JSON.stringify(LOOK)), META))
+  assert.ok(G.chunk(LOOK, META).includes('local look = "' + a + '"'))
+  assert.ok(G.lookFile(LOOK, META).includes('local look = "' + a + '"'))
+  const other = JSON.parse(JSON.stringify(LOOK)); other.motion.duration = 0.4
+  assert.notStrictEqual(G.lookSig(other, META), a)
+  assert.notStrictEqual(G.lookSig(LOOK, { version: "0.2.0" }), a)
+})
+
+test("the file's only comments are its fixed header (no settings text in a comment, rule 1)", () => {
+  const settings = JSON.parse(JSON.stringify(LOOK))
+  settings.apps = [{ class: "x\n-- os.exit(1)", open: "fade", animate: true, dim: false }]
+  const text = G.lookFile(settings, META)
+  const comments = text.split("\n").filter((l) => /^\s*--/.test(l))
+  assert.strictEqual(comments.length, 3)
+  assert.ok(!text.includes("os.exit(1)\n"))
+})
+
+// --- the line in looknfeel.lua (StartupLine.js) --------------------------------------------------
+const L = require(path.join(__dirname, "..", "StartupLine.js"))
+
+test("the line: added at the end, taken out byte for byte, never touched once changed", () => {
+  const omarchy = fs.readFileSync("/usr/share/omarchy/config/hypr/looknfeel.lua", "utf8")
+  for (const text of [omarchy, "", "-- mine", "hl.config({})\n"]) {
+    const added = L.add(text)
+    assert.deepStrictEqual([added.ok, added.changed], [true, true])
+    assert.ok(added.text.startsWith(text) && added.text.endsWith(L.BLOCK))
+    assert.strictEqual(L.state(added.text), "ours")
+    assert.deepStrictEqual(L.add(added.text).changed, false, "idempotent")
+    assert.strictEqual(L.remove(added.text).text, text, "byte for byte")
+  }
+  const changed = L.add("x\n").text.replace("dofile(f)", "dofile(f) print(1)")
+  assert.strictEqual(L.state(changed), "theirs")
+  assert.strictEqual(L.add(changed).ok, false)
+  assert.strictEqual(L.remove(changed).ok, false)
+  assert.deepStrictEqual(L.remove("no line here\n"), { ok: true, changed: false, text: "no line here\n" })
+})
+
+test("the line loads the look file where the service writes it, and only that", () => {
+  const dir = home()
+  const rt = runtime(true)
+  fs.mkdirSync(path.join(dir, ".local/state/tracery"), { recursive: true })
+  fs.writeFileSync(path.join(dir, ".local/state/tracery/look.lua"), G.lookFile(LOOK, META))
+  const config = writeChunk(L.BLOCK)
+  const r = run(["dofile:" + OMARCHY_LOOK, "dofile:" + config], { HOME: dir, XDG_RUNTIME_DIR: rt, XDG_STATE_HOME: "" })
+  assert.strictEqual(r.tracery.loaded_by, "line")
+  const none = run(["dofile:" + OMARCHY_LOOK, "dofile:" + config], { HOME: home(), XDG_RUNTIME_DIR: rt, XDG_STATE_HOME: "" })
+  assert.strictEqual(none.tracery, undefined, "no look file: nothing, and no error")
+})

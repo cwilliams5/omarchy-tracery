@@ -14,8 +14,9 @@ Cody's work setup.
 Built and tested, not installed anywhere (the repo is private): phase A
 except A8 (the first deploy, with Cody), phase B's engine (border, glow
 colours, dim, floating overrides, shadow style, per-app rules, missing
-options), C1 (the panel), C2 (shipped looks), C7 (the opt-in menu row and
-its marker). Strict review round 1 ran on phase A and its findings are
+options), C1 (the panel), C2 (shipped looks), C6 (the optional top-bar
+widget), C7 (the opt-in menu row and its marker), D (the optional startup
+line). Strict review round 1 ran on phase A and its findings are
 fixed (PLAN, "Strict review, round 1"); round 2 is next, over everything.
 The maintainer's machine still runs Tracery's prototype, the no-plugin
 "Motion playground" (`docs/research/playground/`), which Tracery replaces
@@ -138,6 +139,7 @@ Service.qml          the service: reads tracery.json, applies the look,
 Panel.qml            the panel (opened by `omarchy-shell tracery open`)
 BarWidget.qml        the optional top-bar icon: looks, the panel, hide
 Registry.js          the service, for a widget on a bar that can't look it up
+StartupLine.js       the optional line in looknfeel.lua: add/remove (pure)
 PanelModel.js        the panel's choices, labels and drawn spring (pure)
 Settings.js          tracery.json: schema, reading (problems, notes, last
                      good values), saving one change (pure; node-tested)
@@ -315,6 +317,14 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   only add or change values apply in place, so playing with a slider never
   reloads. (Tracery's three curves stay defined after an undo: Lua config
   reloads never remove curves. Inert.)
+- **The startup line** (optional, PLAN D): three lines at the end of
+  `looknfeel.lua` load `~/.local/state/tracery/look.lua`, which the service
+  keeps current: the same chunk, run in `pcall` (an error at config load
+  would stop the rest of hyprland.lua), only while Tracery's running marker
+  exists. It notes the look's fingerprint in `$XDG_RUNTIME_DIR/tracery/
+  loaded`; when that's the current look, the service sends nothing after
+  the reload: no eval (config errors stay listed), no flash of Omarchy's
+  look, and Omarchy's toggles load after it.
 - **The panel and the widget** edit `tracery.json` only through the
   service (`setSetting`, `wearLook`, `setIcon`, `setMenuRow`), so every
   change gets the same checks as a hand edit or the command line.

@@ -280,15 +280,32 @@ Design notes (2026-11-25, from Hyprland 0.56.2's source, before building):
 
 ### D. Startup line (optional)
 
-- [ ] D1 Where the generated file lives (state dir), and the guarded line
+- [x] D1 Where the generated file lives (state dir), and the guarded line
   that loads it from `looknfeel.lua` (before the toggles): does nothing if
   the file is missing, never a `require(...).setup()` (Sash rule 1, Latch
   rule 3).
-- [ ] D2 Stand-aside logic: when the line loaded the settings at startup,
+  (2026-11-25: `~/.local/state/tracery/look.lua` (XDG_STATE_HOME honoured),
+  written by the service whenever it would change; it does nothing unless
+  Tracery's running marker exists, so a disabled or removed Tracery loads
+  nothing. Its chunk runs in `pcall` and never raises: an error at config
+  load would stop the rest of hyprland.lua. The line opens the file only if
+  it exists, then `dofile`s it.)
+- [x] D2 Stand-aside logic: when the line loaded the settings at startup,
   the service doesn't apply them twice (Sash loader's `loaded_by`).
-- [ ] D3 README section for it, and an optional explicit install action
+  (2026-11-25: the line's chunk records `loaded_by = "line"` and writes
+  `$XDG_RUNTIME_DIR/tracery/loaded` with the look's fingerprint
+  (`Generator.lookSig`); after a reload whose note matches the current look,
+  the service sends nothing at all, so with the line Hyprland's config
+  errors stay listed (R1-M2's real fix) and there's no flash of Omarchy's
+  look. Teardown undoes a line-loaded look too.)
+- [x] D3 README section for it, and an optional explicit install action
   that adds and removes a marked block byte-identically (Sash's
   `install.sh` rules).
+  (2026-11-25: `StartupLine.js`, `omarchy-shell tracery line
+  add|remove|state`, and the panel's "Load with Hyprland" section; the
+  block goes at the end of `looknfeel.lua` (before Omarchy's toggles), with
+  a `.tracery-backup`. The README section comes with go-public. Tested in
+  node, offscreen, and end to end in nested Hyprland.)
 
 ### E. Hardening
 
@@ -398,7 +415,9 @@ features before they ship, a way to put one key back to Omarchy's through
 ## Findings to decide with Cody
 
 - **`hyprctl configerrors` can read clean while Tracery runs** (found
-  2026-11-25; partly fixed in round 1, R1-M2). Any `hyprctl eval` empties Hyprland's error list, and
+  2026-11-25; partly fixed in round 1, R1-M2; fully fixed with the
+  startup line, D). Decide: offer the line as the recommended setup (the
+  README and the panel say so), or only as an option. Any `hyprctl eval` empties Hyprland's error list, and
   Tracery evals ~25 ms after every reload. Hyprland's red error bar still
   shows at load, but a script or agent checking `hyprctl reload` then
   `hyprctl configerrors` (Omarchy's agent skill says to; Omarchy's

@@ -34,6 +34,8 @@ Item {
   property string message: ""
   // Appearance > Tracery in the Omarchy menu: "ours", "theirs" or "none".
   property string menuState: "none"
+  // The startup line in looknfeel.lua: "ours", "theirs" or "none".
+  property string lineState: "none"
 
   readonly property var s: root.service && root.service.settings ? root.service.settings : null
   readonly property bool hasSettings: root.s !== null
@@ -46,6 +48,7 @@ Item {
     root.opened = true
     root.message = ""
     root.menuState = root.service ? root.service.menuRowState() : "none"
+    root.lineState = root.service ? root.service.startupLineState() : "none"
     Qt.callLater(function() { if (root.opened) keyCatcher.forceActiveFocus() })
   }
 
@@ -139,6 +142,13 @@ Item {
     root.message = result.indexOf("not changed") === 0 ? result : ""
     root.menuState = on && (result === "added" || result === "already there") ? "ours"
       : (!on && (result === "removed" || result === "not there") ? "none" : root.service.menuRowState())
+  }
+
+  function setLine(on) {
+    if (!root.service) return
+    var result = root.service.setStartupLine(on)
+    root.message = result.indexOf("not changed") === 0 ? result : ""
+    root.lineState = root.service.startupLineState()
   }
 
   // What the header says under the title.
@@ -625,6 +635,25 @@ Item {
                 bordered: true
                 foreground: root.fg
                 onClicked: root.setMenu(root.menuState !== "ours")
+              }
+            }
+            // --- the startup line ---
+            PanelSectionHeader { text: "Load with Hyprland"; foreground: root.fg; Layout.fillWidth: true }
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: root.gap
+              Note {
+                text: root.lineState === "ours" ? "Hyprland loads your look itself, before Omarchy's switches: no flash of Omarchy's look after a reload, and Hyprland's config errors stay listed. Remove takes the three lines out of looknfeel.lua again."
+                  : root.lineState === "theirs" ? "looknfeel.lua has a Tracery block that was changed since; it's left alone."
+                  : "Optional: three lines at the end of ~/.config/hypr/looknfeel.lua make Hyprland load your look itself. No flash of Omarchy's look after a reload, and Hyprland's config errors stay listed for whoever checks."
+              }
+              Button {
+                objectName: "line"
+                visible: root.lineState !== "theirs"
+                text: root.lineState === "ours" ? "Remove" : "Add"
+                bordered: true
+                foreground: root.fg
+                onClicked: root.setLine(root.lineState !== "ours")
               }
             }
             Note { text: "Settings: " + (root.service ? root.service.settingsPath : "~/.config/omarchy/tracery.json") + ". Esc closes." }

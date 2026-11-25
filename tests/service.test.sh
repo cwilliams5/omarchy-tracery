@@ -383,6 +383,26 @@ ipc menu add >/dev/null; settle 0.4
 check "a symlinked menu file stays a symlink; its target gets the row" "$([ -L "$menufile" ] && echo link),$(grep -c 'appearance.tracery' "$dir/menu-target")" "link,1"
 rm "$menufile"; cp "$dir/menu-before" "$menufile"
 
+# The startup line (PLAN D): the look file is kept current; after a reload
+# the line loaded, the service sends nothing; the line itself is added and
+# removed byte for byte.
+printf '{"motion": {"moves": "spring", "workspaces": "slide"}}\n' > "$cfg"; settle 0.9
+lookfile="$home/.local/state/tracery/look.lua"
+sig=$(sed -n 's/^  local look = "\(.*\)"$/\1/p' "$lookfile" 2>/dev/null)
+check "the look file is written for the startup line, with the look's fingerprint" "$([ -s "$lookfile" ] && echo yes),$(grep -c 'loaded_by = "line"' "$lookfile"),$([ -n "$sig" ] && echo sig)" "yes,1,sig"
+n=$(evals); echo "line $sig" > "$dir/run/tracery/loaded"
+tt reloaded >/dev/null; settle 0.4
+check "after a reload the line loaded the current look: nothing sent (no eval)" "$(( $(evals) - n )),$(st .state),$(cat "$dir/run/tracery/loaded")" "0,applied,"
+echo "line 00000000-0" > "$dir/run/tracery/loaded"; n=$(evals)
+tt reloaded >/dev/null; settle 0.4
+check "...an older look from the line: Tracery applies the current one" "$(( $(evals) - n ))" "1"
+n=$(evals); tt reloaded >/dev/null; settle 0.4
+check "...no note from the line (it isn't there): applied as before" "$(( $(evals) - n ))" "1"
+mkdir -p "$home/.config/hypr"; cp /usr/share/omarchy/config/hypr/looknfeel.lua "$home/.config/hypr/looknfeel.lua"; cp "$home/.config/hypr/looknfeel.lua" "$dir/lnf-before"
+check "line add: the block goes at the end of looknfeel.lua, with a backup" "$(ipc line add),$(sleep 0.4; tail -1 "$home/.config/hypr/looknfeel.lua"),$(cmp -s "$dir/lnf-before" "$home/.config/hypr/looknfeel.lua.tracery-backup" && echo backup)" "added,-- <<< tracery <<<,backup"
+check "...line state says ours; adding again changes nothing" "$(ipc line state),$(ipc line add)" "ours,already there"
+check "line remove: looknfeel.lua is byte for byte what it was" "$(ipc line remove),$(sleep 0.4; cmp -s "$dir/lnf-before" "$home/.config/hypr/looknfeel.lua" && echo same)" "removed,same"
+
 # Turned off: reload only if Hyprland has Tracery's look.
 rm -f "$dir/hypr-keys"; r=$(calls 'hyprctl reload')
 tt service false >/dev/null; settle 0.8
