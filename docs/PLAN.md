@@ -399,6 +399,13 @@ past Omarchy's guard and on reporting.
   Fix: a test for each, and each mutant into `tests/mutations.json`.
  Done: 23 new mutants in `tests/mutations.json` (both reviewers' survivors and one per fix); the stand-in hyprctl now acts on simulated state (undo condition, hang, slow, guard, failing reload).
 
+Mutants dropped as equivalent (the skill's rule: say why): `r1-loop-flag-
+kept` (no clear of the loop flag after a successful apply). Since R1-L2 the
+flag also clears on any settings change and any reload Tracery didn't
+cause, and every way to a second "reload needed" passes one of those (the
+first apply waits behind the leaves request, so the leaves can't shrink a
+look later). The clear stays, as a guard.
+
 Also from the fit review (`tracery-review1-fit.md`), fixed in the same
 round: the teardown check could miss an apply still in flight (now waits
 200 ms); a re-read on `configreloaded` nothing could observe (removed; the

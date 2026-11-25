@@ -148,13 +148,6 @@
     "why": "an editor's in-place save flashes Omarchy's look and reloads twice"
   },
   {
-    "name": "r1-loop-flag-kept",
-    "file": "Service.qml",
-    "find": "      root.lastAppliedEmpty = request.empty === true\n      root.reloadedForApply = false\n",
-    "replace": "      root.lastAppliedEmpty = request.empty === true\n",
-    "why": "the loop flag survives a success (R1-L2)"
-  },
-  {
     "name": "r1-loop-flag-stale",
     "file": "Service.qml",
     "find": "    if (root.reloadPending) root.reloadPending = false\n    else root.reloadedForApply = false\n",
