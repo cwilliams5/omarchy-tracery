@@ -8,6 +8,7 @@
 //   node tests/mutate.js --all      also the nested Hyprland test (~10 s each;
 //                                   runs its own nested Hyprland per mutant)
 //   node tests/mutate.js <name>...  only these mutants
+//   --full                          every suite for every mutant (slower)
 //
 // It copies only files git knows about (`git add` new tests first), runs the
 // unmutated suite first and stops if that fails (a red baseline would count
@@ -22,6 +23,8 @@ const { execFileSync, spawnSync } = require("child_process")
 const repo = path.resolve(__dirname, "..")
 const args = process.argv.slice(2)
 const all = args.includes("--all")
+// --full: run every suite for every mutant (to count every check that kills it).
+const full = args.includes("--full")
 const only = args.filter((arg) => !arg.startsWith("--"))
 const mutants = JSON.parse(fs.readFileSync(path.join(__dirname, "mutations.json"), "utf8"))
   .filter((mutant) => only.length === 0 || only.includes(mutant.name))
@@ -60,6 +63,9 @@ function runSuite(dir) {
       if (match) failures.push(match[1].trim())
     }
     if (run.status !== 0 && failures.length === 0) failures.push(commandArgs.join(" ") + " exited " + run.status + (run.error ? " (" + run.error.message + ")" : ""))
+    // One failing suite kills the mutant: the slower suites after it aren't
+    // needed (the baseline still runs them all).
+    if (failures.length > 0 && !full) break
   }
   return { passed: failures.length === 0, failures }
 }
