@@ -77,8 +77,8 @@ ShellRoot {
     property var bar: ({ barHidden: false })
     property int summons: 0
     property int hides: 0
-    function summon(id, payload) { summons++; panel.open(payload); return true }
-    function hide(id) { hides++; panel.close(); return true }
+    function summon(id, payload) { summons++; panelLoader.active = true; panelLoader.item.open(payload); return true }
+    function hide(id) { hides++; if (panelLoader.item) panelLoader.item.close(); panelLoader.active = false; return true }
   }
   T.Service { id: svc; shell: fakeShell; manifest: ({ id: "io.github.cwilliams5.tracery" }) }
   // A real (offscreen) window, so wheel and key events go through Qt's
@@ -88,8 +88,18 @@ ShellRoot {
     visible: true
     width: 1200
     height: 800
-    T.Panel { id: panel; anchors.fill: parent; service: svc; shell: fakeShell; manifest: ({ id: "io.github.cwilliams5.tracery" }) }
+    // As Omarchy's panel host: made when summoned, destroyed when hidden
+    // (R4-F6: a stand-in that kept it alive hid what a reopened panel loses).
+    Loader {
+      id: panelLoader
+      anchors.fill: parent
+      active: false
+      sourceComponent: Component {
+        T.Panel { anchors.fill: parent; service: svc; shell: fakeShell; manifest: ({ id: "io.github.cwilliams5.tracery" }) }
+      }
+    }
   }
+  property var panel: panelLoader.item
   TestCase { id: tc; name: "tracery-panel"; when: false }
   function centre(item) { return item.mapToItem(win.contentItem, item.width / 2, item.height / 2) }
 
@@ -113,9 +123,10 @@ ShellRoot {
   ShellIpc {
     target: "tracery.paneltest"
     function state(): string {
-      return JSON.stringify({ opened: panel.opened, tab: panel.tab, message: panel.message, menu: panel.menuState,
-        status: panel.statusLine(), summons: fakeShell.summons, hides: fakeShell.hides, svcState: svc.applyState,
-        card: !!find(panel, "card") })
+      // (No panel while hidden: Omarchy destroys it.)
+      return JSON.stringify({ opened: !!panel && panel.opened, tab: panel ? panel.tab : "", message: panel ? panel.message : "",
+        menu: panel ? panel.menuState : "", status: panel ? panel.statusLine() : "", summons: fakeShell.summons, hides: fakeShell.hides,
+        svcState: svc.applyState, card: !!find(panel, "card"), scrollY: panel ? Math.round(panel.flickItem.contentY) : -1 })
     }
     function visible(prefix: string): string { return names(panel, prefix, []).join(" ") }
     function click(name: string): string { var c = find(panel, name); if (!c) return "none"; c.clicked(); return "ok" }
@@ -127,7 +138,7 @@ ShellRoot {
     function text(name: string): string { var c = find(panel, name); return c ? String(c.text) : "none" }
     function value(name: string): string { var c = find(panel, name); return c ? String(c.value !== undefined ? c.value : c.checked) : "none" }
     function open(): string { return String(svc.openPanel()) }
-    function esc(): string { panel.dismiss(); return "ok" }
+    function esc(): string { if (panel) panel.dismiss(); return "ok" }
     // The top-bar widget's copies, as BarWidget.qml counts them.
     function widgets(n: int): string { while (svc.widgetCopies < n) svc.widgetAdded(); while (svc.widgetCopies > n) svc.widgetRemoved(); return String(svc.widgetCopies) }
     // Real events (R2-G1, R2-G4).
@@ -147,6 +158,8 @@ ShellRoot {
       var at = centre(c); tc.mouseMove(win.contentItem, at.x, at.y); tc.wait(150); tc.mouseClick(win.contentItem, at.x, at.y); return "ok"
     }
     function message(text: string): string { panel.message = text; return "ok" }
+    function pasteLength(): string { return String(svc.lastPasteLength) }
+    function serviceState(state: string, text: string): string { svc.applyState = state; svc.statusText = text; return "ok" }
     // Whether a control lies inside the card, side to side.
     function insideCard(name: string): string {
       var c = find(panel, name), card = find(panel, "card"); if (!c || !card) return "none"
@@ -159,7 +172,10 @@ ShellRoot {
     function scrolls(): string { return String(panel.scrolls) }
     function tall(h: int): string { win.height = h; return String(panel.scrolls) }
     function tab(): string { tc.keyClick(Qt.Key_Tab); var f = win.activeFocusItem; return f ? String(f.objectName) : "" }
-    function key(k: string): string { tc.keyClick(k === "right" ? Qt.Key_Right : k === "left" ? Qt.Key_Left : k === "esc" ? Qt.Key_Escape : k); return "ok" }
+    function key(k: string): string {
+      if (k === "clear") { tc.keyClick(Qt.Key_Backspace, Qt.ControlModifier); return "ok" }
+      tc.keyClick(k === "right" ? Qt.Key_Right : k === "left" ? Qt.Key_Left : k === "esc" ? Qt.Key_Escape : k); return "ok"
+    }
     function focused(): string { var f = win.activeFocusItem; return f ? String(f.objectName) : "" }
     // Whether the focused control is inside the card's visible part.
     function focusInView(): string {
@@ -188,8 +204,8 @@ check() { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "not ok - $1"; echo
 for _ in $(seq 1 60); do [ "$(st .card 2>/dev/null)" = "true" ] && break; sleep 0.25; done
 sleep 0.6
 
-check "the panel loads with the service" "$(st .card)" "true"
-check "omarchy-shell tracery open summons it through Omarchy's shell" "$(pt open),$(st .opened),$(st .summons)" "true,true,1"
+check "no panel until it's summoned (Omarchy makes it then)" "$(st .card)" "false"
+check "omarchy-shell tracery open summons it through Omarchy's shell" "$(pt open),$(st .opened),$(st .summons),$(st .card)" "true,true,1,true"
 sleep 0.3
 check "opened, the keyboard is the panel's (Esc works at once)" "$(pt focused)" "keys"
 pt key esc >/dev/null; sleep 0.2
@@ -288,19 +304,19 @@ check "...and undo still goes back to before the look" "$(file .tiled.glow.color
 pt open >/dev/null; sleep 0.3
 pt tap profile-name >/dev/null; pt type "Evening" >/dev/null; pt tap profile-save >/dev/null; sleep 0.5
 ev() { file "[.profiles[] | select(.name == \"$1\")][0]$2"; }
-# (The look worn earlier kept the settings of one's own as "My own settings".)
-check "a profile is saved from the panel, its name typed, Save clicked" "$(file '[.profiles[].name] | join(",")'),$(file .profile),$(ev Evening .tiled.glow.colors)" '"My own settings,Evening","Evening",["accent"]'
+# (The look worn earlier kept the settings of one's own as "Before the last look".)
+check "a profile is saved from the panel, its name typed, Save clicked" "$(file '[.profiles[].name] | join(",")'),$(file .profile),$(ev Evening .tiled.glow.colors)" '"Before the last look,Evening","Evening",["accent"]'
 check "...and the name field is cleared" "$(pt text profile-name)" ""
 pt pick looks calm >/dev/null; sleep 0.4
 check "a look over a worn profile keeps no copy (nothing of one's own to keep)" "$(file '.profiles | length'),$(file .look),$(file .profile)" '2,"calm",null'
-pt pick choice:profiles Evening >/dev/null; sleep 0.4
-check "its chip wears the profile again" "$(file .profile),$(file .look),$(file .tiled.glow.colors)" '"Evening",null,["accent"]'
+pt pick choice:profiles Evening >/dev/null; pt tap profile-wear >/dev/null; sleep 0.4
+check "picked and worn with Wear, the profile is back" "$(file .profile),$(file .look),$(file .tiled.glow.colors)" '"Evening",null,["accent"]'
 pt pick choice:tiled.glow.colors red >/dev/null; sleep 0.4
 check "a change afterwards drops the profile's name" "$(file .profile)" "null"
 pt pick looks calm >/dev/null; sleep 0.4
 check "a look over settings of one's own keeps them as a profile first (replacing the last kept), and says so" \
-  "$(file '.profiles | length'),$(ev 'My own settings' .tiled.glow.colors),$(st .message)" '2,["red"],Your own settings are kept as the profile “My own settings”.'
-pt pick choice:profiles Evening >/dev/null; sleep 0.4
+  "$(file '.profiles | length'),$(ev 'Before the last look' .tiled.glow.colors),$(st .message)" '2,["red"],Your own settings are kept as the profile “Before the last look”.'
+pt pick choice:profiles Evening >/dev/null; pt tap profile-wear >/dev/null; sleep 0.4
 pt tap profile-copy >/dev/null; sleep 0.4
 check "Copy puts the worn profile on the clipboard, marked as Tracery's" "$(jq -r '."tracery-profile"' "$dir/clipboard"),$(jq -r .name "$dir/clipboard")" "1,Evening"
 check "...and says so once it's there" "$(st .message)" "“Evening” is on the clipboard."
@@ -311,17 +327,43 @@ check "Paste adds it back under a free name" "$(ev 'Evening 2' .name),$(st .mess
 echo 'not a profile' > "$dir/clipboard"; pt tap profile-paste >/dev/null; sleep 0.8
 check "...and refuses text that isn't a profile, changing nothing" "$(file '.profiles | length'),$(st .message | cut -c1-12)" "3,Not imported"
 pt tap profile-delete >/dev/null; sleep 0.4
-check "Delete takes the worn profile off the list" "$(file '[.profiles[].name] | join(",")'),$(file .profile)" '"My own settings,Evening 2",null'
+check "Delete takes the worn profile off the list" "$(file '[.profiles[].name] | join(",")'),$(file .profile)" '"Before the last look,Evening 2",null'
+# Picking a profile wears nothing; Delete and Copy act on the one picked,
+# worn or not (R4-F2).
+pt slide slider:motion.duration 0.6 >/dev/null; pt esc >/dev/null; sleep 0.4; pt open >/dev/null; sleep 0.3
+cp "$cfg" "$dir/before-pick.json"
+pt tap profile-name >/dev/null; pt type "Spare" >/dev/null; pt tap profile-save >/dev/null; sleep 0.4
+pt slide slider:motion.duration 0.7 >/dev/null; pt esc >/dev/null; sleep 0.4; pt open >/dev/null; sleep 0.3
+mine=$(jq -c '[.motion, .tiled, .floating]' "$cfg"); kept=$(ev 'Before the last look' '')
+pt pick choice:profiles Spare >/dev/null; sleep 0.4
+check "picking a profile wears nothing" "$(jq -c '[.motion, .tiled, .floating]' "$cfg"),$(file .profile)" "$mine,null"
+pt tap profile-delete >/dev/null; sleep 0.4
+check "...Delete on it, not worn: gone, and the settings in use and the kept slot untouched" \
+  "$(ev Spare .name),$(jq -c '[.motion, .tiled, .floating]' "$cfg"),$([ "$(ev 'Before the last look' '')" = "$kept" ] && echo kept)" "null,$mine,kept"
+# The kept slot's name can't be typed; a taken name needs Save pressed twice.
+pt tap profile-name >/dev/null; pt type "Before the last look" >/dev/null; pt tap profile-save >/dev/null; sleep 0.3
+check "the kept slot's name can't be typed for a profile" "$(st .message | cut -c1-9)" "not saved"
+pt tap profile-name >/dev/null; pt key clear >/dev/null; pt type "Evening 2" >/dev/null; pt tap profile-save >/dev/null; sleep 0.3
+check "a taken name: asked first, nothing replaced" "$(st .message | cut -c1-30)" "There's already a profile call"
+pt tap profile-save >/dev/null; sleep 0.4
+check "...Save again replaces it" "$(st .message)" "Saved as “Evening 2”."
+pt open >/dev/null; sleep 0.3
+
 # Try a look, fiddle, go back to one's own (R3-G2): nothing lost.
 pt slide slider:motion.duration 0.8 >/dev/null; pt esc >/dev/null; sleep 0.4; pt open >/dev/null; sleep 0.3
 pt pick looks spring >/dev/null; sleep 0.4
 pt slide slider:motion.duration 0.33 >/dev/null; pt esc >/dev/null; sleep 0.4; pt open >/dev/null; sleep 0.3
-pt pick "choice:profiles" "My own settings" >/dev/null; sleep 0.4
-check "tune, pick a look, nudge, back to one's own: the tuning is back, the nudge kept" "$(file .motion.duration),$(ev 'My own settings' .motion.duration)" "0.8,0.33"
+pt pick "choice:profiles" "Before the last look" >/dev/null; pt tap profile-wear >/dev/null; sleep 0.4
+check "tune, pick a look, nudge, back to one's own: the tuning is back, the nudge kept" "$(file .motion.duration),$(ev 'Before the last look' .motion.duration)" "0.8,0.33"
 # A long message wraps inside the card (R3-G3).
 pt message "not saved: $home/.config/omarchy/tracery.json: tiled.glow.range: 99 should be a number from 1 to 40; keeping 8" >/dev/null; sleep 0.2
 check "a long message wraps inside the card" "$(pt insideCard message),$([ "$(pt lines message)" -gt 1 ] && echo wraps)" "true,wraps"
 pt message "" >/dev/null
+# The state's own text (waiting, an error) wraps there too; the header says
+# it in a few words (R4-F3).
+pt serviceState waiting "Hyprland's reloads are paused (an Omarchy update?); the change finishes at Hyprland's next reload" >/dev/null; sleep 0.2
+check "waiting: the header says so in a few words, the reason wraps inside the card" "$(st .status),$(pt insideCard message),$([ "$(pt lines message)" -gt 1 ] && echo wraps)" "Waiting for a reload,true,wraps"
+pt serviceState applied "applied 4" >/dev/null
 # A name typed with spaces round it is saved without them.
 pt tap profile-name >/dev/null; pt type "  Spaced  " >/dev/null; pt tap profile-save >/dev/null; sleep 0.4
 check "a typed name is saved without the spaces round it" "$(ev Spaced .name)" '"Spaced"'
@@ -332,7 +374,7 @@ check "twenty long profile names: the dropdown lies inside the card" "$(pt insid
 cat "$dir/before-many.json" > "$cfg"; sleep 0.8
 # The clipboard: 64 KB at most, 2 s at most (R3-G11).
 : > "$dir/paste-big"; pt tap profile-paste >/dev/null; sleep 0.8; rm -f "$dir/paste-big"
-check "a paste bigger than 64 KB is refused" "$(st .message)" "Not imported: that's too long to be a Tracery profile"
+check "a paste bigger than 64 KB is refused, cut at 64 KB and a byte before it reaches Tracery" "$(st .message),$(pt pasteLength)" "Not imported: that's too long to be a Tracery profile,65537"
 : > "$dir/paste-slow"; t0=$(date +%s%N); pt tap profile-paste >/dev/null
 for _ in $(seq 1 40); do [ "$(st .message | cut -c1-12)" = "Not imported" ] && break; sleep 0.1; done
 t1=$(date +%s%N); rm -f "$dir/paste-slow"
@@ -341,10 +383,14 @@ check "a clipboard that doesn't answer: given up within its deadline" "$(st .mes
 # Try it (C3): the panel steps aside and comes back; with no focused window
 # (this stand-in Hyprland has none) it says so.
 hides0=$(st .hides); summons0=$(st .summons)
+pt pick tabs floating >/dev/null; sleep 0.2; pt scrollTo 300 >/dev/null; sleep 0.1; y0=$(st .scrollY)
 pt tap try >/dev/null; sleep 0.3
-check "Try it steps the panel aside" "$(( $(st .hides) - hides0 )),$(st .opened)" "1,false"
+check "Try it steps the panel aside (Omarchy destroys it)" "$(( $(st .hides) - hides0 )),$(st .opened),$(st .card)" "1,false,false"
 sleep 1.5
 check "...with no focused window, says so and comes back" "$(grep -c 'Focus a window first' "$dir/calls.txt"),$(( $(st .summons) - summons0 )),$(st .opened)" "1,1,true"
+sleep 0.2
+check "...a new panel, on the same tab and scrolled where it was (R4-F6)" "$(st .tab),$([ "$(st .scrollY)" -gt 0 ] && [ $(( $(st .scrollY) - y0 )) -le 2 ] && [ $(( y0 - $(st .scrollY) )) -le 2 ] && echo same)" "floating,same"
+pt pick tabs tiled >/dev/null; sleep 0.2
 
 printf '%s\n' "$(jq '.apps = [{"class": "mpv", "dim": true}]' "$cfg")" > "$cfg"; sleep 0.8
 pt click app-dim:0 >/dev/null; sleep 0.4

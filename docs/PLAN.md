@@ -227,7 +227,7 @@ Design notes (2026-11-25, from Hyprland 0.56.2's source, before building):
 
 ### C. The UI
 
-- [ ] C1 The panel, in Omarchy's kit (Transom's dropdown uses
+- [x] C1 The panel, in Omarchy's kit (Transom's dropdown uses
   `KeyboardPanel`, `PanelHero`, `ToggleSwitch`, `Dropdown`): Motion and
   Decoration sections, Tiled/Floating tabs.
 - [~] C2 Presets ("looks"): a few shipped ones (Omarchy stock, Spring,
@@ -260,7 +260,7 @@ Design notes (2026-11-25, from Hyprland 0.56.2's source, before building):
   goes through Omarchy's socket and does, but that path isn't tested.
   Adding the bar-widget kind changes A8: `omarchy plugin enable` now puts
   the widget on the bar instead of adding Tracery to `plugins[]`.)
-- [ ] C7 Opt-in "Add to Omarchy menu" (decided with Cody: keep it, one
+- [x] C7 Opt-in "Add to Omarchy menu" (decided with Cody: keep it, one
   row). Writes one row, `appearance.tracery` ("Tracery", opens the panel),
   to `~/.config/omarchy/extensions/omarchy-menu.jsonc` only when the user
   presses the button; "Remove from Omarchy menu" deletes exactly that row.
@@ -708,6 +708,65 @@ Safety (passes every rice-review class; no critical or high):
   after a load; multi-line returns; mutants that survived: the stood-down
   shadow guard, Try it's watchdog put-back, the note's freshness widened.
   Done: the colour-only shadow (service and nested), the line removed right after a load (service), multi-line returns (node), the reviewer's three survivors (the record replaces the stood-down guard: no record, no check, tested; the watchdog's put-back; the note's freshness, tested at 8 s).
+
+Fit (beats the rice-review bar; nothing critical):
+
+- [x] R4-F1 = R4-L2 (found by both reviewers; fixed above).
+- [x] R4-F2 (medium, verified): profiles: a first entry that did nothing
+  ("Your own settings") next to the kept "My own settings"; Copy and
+  Delete only for a worn profile (deleting meant wearing it first); a
+  taken name replaced silently; the kept slot's name could be typed. Fix:
+  pick, then Wear, Copy or Delete the picked one; the kept slot renamed
+  "Before the last look" and refused as a typed name; Save asks before
+  replacing.
+  Fixed. Tests: panel (picking wears nothing; Delete on a profile not worn leaves the settings and the kept slot; the kept name refused; a taken name asked first, replaced on the second press); mutants.
+- [x] R4-F3 (medium, verified): errors and "waiting" still went into the
+  header's one-line, capitalised, cut-off line. Fix: a few words there,
+  the whole text in the wrapping note.
+  Fixed (`statusLine`/`statusDetail`). Test: panel (waiting: a few words in the header, the reason wraps inside the card); mutant.
+- [x] R4-F4 (medium on Cody's machine, verified with Sash in nested): Try it
+  on a floating workspace: Sash takes the maximize over, no motion, the
+  window left maximized, "tried" reported. Fix: a floating window is moved
+  80 px and back instead.
+  Fixed. Tests: service (a floating window: moved -80 and back, never a fullscreen dispatch), nested (a floating window moves and returns to its place); mutant.
+- [x] R4-F5 (low): auto-reload off by the user: held with the wrong reason
+  and advice. Fix: reworded (an Omarchy update, or switched off).
+  Fixed (the status text and the two-minute notice).
+- [x] R4-F6 (low): Try it brings back a fresh panel (Omarchy destroys it on
+  hide): scroll and tab lost; the panel test's stand-in kept the panel
+  alive. Fix: the panel's place is handed to the service before it steps
+  aside and restored when it comes back; the test harness destroys the
+  panel on hide as Omarchy does.
+  Fixed (`panelReturn`, applied as the new panel lays out). Tests: the panel test's host now destroys the panel on hide; Try it comes back on the same tab, scrolled where it was; mutant.
+- [x] R4-F7 (low): the panel's layer fades (Omarchy's own overlays opt out
+  by namespace in Omarchy's config; a plugin can't add a layer rule
+  without editing the user's config or evaluating Lua): documented. With
+  Window Glassy, the card was see-through with no blur behind it: now
+  opaque.
+  Documented; the card is opaque.
+- [x] R4-F8 (low, verified): the worn look's (and profile's) name was
+  trusted from the file. Fix: shown and cycled from only when the settings
+  match it.
+  Fixed (`Looks.wornLook`/`wornProfile`, the service's `wornLook`/`wornProfile`, used by the panel, the widget and nextLook). Test: node (order-independent; a stale name shows none); mutant.
+- [x] R4-F9 (low): window-rule edits reload: documented (with R4's claims).
+- [x] R4-F10 (low, cost): seven processes per window opened while the
+  shadow is styled. Fix: one `hyprctl --batch` (two processes).
+  Fixed. Tests: the service test's stand-in answers the batch as Hyprland does (checked on the desktop, read-only); the nested shadow checks run the real one.
+- [x] R4-F11 (low, test hygiene): starting the nested Hyprland (a dispatch
+  on the desktop's Hyprland) empties the desktop's config-error list. Fix:
+  `nested.sh start` refuses while the desktop has config errors, unless
+  asked.
+  Fixed in `tests/nested.sh` (`NESTED_ALLOW_CLEARING_ERRORS=1` to override).
+- [ ] R4-F12 (release, go-public): commit author address (all 37 commits carry Cody's
+  personal address), no LICENSE, the README a stub. For go-public with
+  Cody (Legato's precedent: he accepted his personal address as author,
+  2026-11-25); not code.
+  Left for go-public with Cody.
+- [x] R4-F claims: "no click loses hand tuning" (one slot: tune, look,
+  nudge, another look loses the first tuning); CLAUDE.md's Status; PLAN's
+  C1 and C7 unchecked; the widget's Tab and Esc, the 64 KB cap at the
+  helper, the shipped takeover and held-notice timings untested.
+  Fixed in CLAUDE.md (hand tuning, Status, the panel, Try it); C1 and C7 ticked. Tests: the widget's Tab and Esc; the paste cut at 65 537 characters before it reaches Tracery; the nested test runs the shipped 3 s takeover. The held notice's two minutes stays shortened in tests (a two-minute wait).
 
 ## Findings to decide with Cody
 

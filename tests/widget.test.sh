@@ -101,6 +101,9 @@ ShellRoot {
     property var shell: null
     function hideTooltip(item) {}
     function showTooltip(item, text) {}
+    // Omarchy's bar moves to the next bar panel on Tab.
+    property int panelSwitches: 0
+    function switchPanelFrom(owner, direction) { panelSwitches++; return true }
   }
   Loader { id: widgetLoader; active: true; sourceComponent: Component { T.BarWidget { bar: fakeBar } } }
   readonly property var w: widgetLoader.item
@@ -125,6 +128,8 @@ ShellRoot {
     // into these signals; what Tracery does with them is tested here).
     function keyMove(dx: int, dy: int): string { var c = find(w, "keys"); if (!c) return "none"; c.moveRequested(dx, dy); return String(w.cursor) }
     function keyActivate(): string { var c = find(w, "keys"); if (!c) return "none"; c.activateRequested(); return "ok" }
+    function keyTab(): string { var c = find(w, "keys"); if (!c) return "none"; c.tabRequested(1); return String(fakeBar.panelSwitches) }
+    function keyClose(): string { var c = find(w, "keys"); if (!c) return "none"; c.closeRequested(); return String(w.opened) }
     function click(name: string): string { var c = find(w, name); if (!c) return "none"; c.clicked(); return "ok" }
     function pick(name: string, value: string): string { var c = find(w, name); if (!c) return "none"; c.value = value; c.changed(value); return "ok" }
     function description(name: string): string { var c = find(w, name); return c ? c.description : "none" }
@@ -191,6 +196,9 @@ wt keyActivate >/dev/null; sleep 0.4
 check "...Enter wears the look under it" "$(file .look)" '"glide"'
 s0=$(st .summons); wt keyMove 0 1 >/dev/null; wt keyMove 0 1 >/dev/null; wt keyMove 0 1 >/dev/null; wt keyActivate >/dev/null; sleep 0.2
 check "...and past the looks, Enter on 'Open Tracery's panel' opens it" "$(( $(st .summons) - s0 ))" "1"
+check "Tab goes to the next bar panel, as Omarchy's do" "$(wt keyTab)" "1"
+wt openDropdown >/dev/null
+check "Esc closes the dropdown" "$(wt keyClose)" "false"
 printf '{nope' > "$home/.config/omarchy/shell.json"; sleep 0.6
 check "shell.json unreadable: no warning (assume listed)" "$(st .warn)" "false"
 check "the widget never wrote shell.json" "$(cat "$home/.config/omarchy/shell.json")" "{nope"

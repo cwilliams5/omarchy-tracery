@@ -205,9 +205,26 @@ test("no QML file has a native text input (Qt's reads the clipboard by itself; R
   }
 })
 
-test("an imported profile can't take the \"My own settings\" slot", () => {
+test("an imported profile can't take the \"Before the last look\" slot", () => {
   const text = JSON.stringify({ "tracery-profile": 1, name: L.KEPT, motion: { moves: "spring" } })
   const r = L.importText({}, text, S.readProfile)
   assert.strictEqual(r.ok, true)
   assert.strictEqual(r.name, L.KEPT + " 2")
+})
+
+test("a look's or profile's name counts only while the settings are it (R4-F8)", () => {
+  const worn = L.wear({}, "lively").data
+  assert.strictEqual(L.wornLook(worn), "lively")
+  // Key order in the file doesn't matter.
+  const reordered = JSON.parse(JSON.stringify(worn))
+  reordered.motion = Object.fromEntries(Object.entries(reordered.motion).reverse())
+  assert.strictEqual(L.wornLook(reordered), "lively")
+  // A hand edit that names a look its settings aren't: no name.
+  assert.strictEqual(L.wornLook({ look: "lively", motion: { duration: 0.5 } }), "")
+  assert.strictEqual(L.wornLook({ look: "nonsense" }), "")
+  const saved = L.saveProfile({ motion: { moves: "spring" } }, "Evening").data
+  assert.strictEqual(L.wornProfile(saved), "Evening")
+  assert.strictEqual(L.wornProfile(Object.assign({}, saved, { motion: { moves: "omarchy" } })), "")
+  // Omarchy's look sets nothing: worn when nothing is set.
+  assert.strictEqual(L.wornLook(L.wear({ motion: { moves: "spring" } }, "omarchy").data), "omarchy")
 })

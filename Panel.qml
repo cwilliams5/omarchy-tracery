@@ -53,6 +53,17 @@ Item {
     // The window list's classes come from Hyprland's IPC: fetched again, so
     // windows opened since show in "Add an open app".
     if (typeof Hyprland.refreshToplevels === "function") Hyprland.refreshToplevels()
+    // Back from Try it: where it was (R4-F6).
+    var back = root.service ? root.service.panelReturn : null
+    if (back) {
+      root.service.panelReturn = null
+      root.tab = back.tab === "floating" ? "floating" : "tiled"
+      // Applied as the new panel's content is laid out (its height grows
+      // over the first frames), for a moment.
+      root.restoreY = back.y
+      restoreWindow.restart()
+      root.applyRestore()
+    }
     Qt.callLater(function() { if (root.opened) keyCatcher.forceActiveFocus() })
   }
 
@@ -128,6 +139,14 @@ Item {
 
   // --- profiles ---
   readonly property var profileList: root.s ? root.s.profiles.map(function(p) { return p.name }) : []
+  // The profile the dropdown shows: the one picked, else the one worn, else
+  // the first.
+  property string picked: ""
+  readonly property string pickedName: root.profileList.indexOf(root.picked) >= 0 ? root.picked
+    : root.service && root.service.wornProfile !== "" ? root.service.wornProfile
+    : (root.profileList.length > 0 ? root.profileList[0] : "")
+  // A name already taken: Save asks to be pressed again (R4-F2).
+  property string overwriteAsked: ""
   function keptNote() {
     return root.service && root.service.lastKept ? "Your own settings are kept as the profile \u201c" + Looks.KEPT + "\u201d." : ""
   }
@@ -141,6 +160,12 @@ Item {
     if (!root.service) return
     root.flush()
     var trimmed = String(name).replace(/^\s+|\s+$/g, "")
+    if (trimmed !== Looks.KEPT && root.profileList.indexOf(trimmed) >= 0 && root.overwriteAsked !== trimmed) {
+      root.overwriteAsked = trimmed
+      root.message = "There's already a profile called \u201c" + trimmed + "\u201d: press Save again to replace it."
+      return
+    }
+    root.overwriteAsked = ""
     var result = root.service.saveProfile(trimmed)
     root.message = result.indexOf("not saved") === 0 ? result : "Saved as \u201c" + trimmed + "\u201d."
     if (result.indexOf("not saved") !== 0) profileName.text = ""
@@ -175,12 +200,26 @@ Item {
 
   // Try it: saves what's waiting, steps aside, and the service brings the
   // panel back once the window is back in place.
+  property real restoreY: -1
+  function applyRestore() {
+    if (root.restoreY < 0) return
+    flick.contentY = Math.max(0, Math.min(root.restoreY, flick.contentHeight - flick.height))
+  }
+  Timer {
+    id: restoreWindow
+    interval: 800
+    onTriggered: root.restoreY = -1
+  }
+
   function tryIt() {
     if (!root.service) return
     root.flush()
     var r = root.service.tryMotion(true)
-    if (r === "trying") root.dismiss()
-    else root.message = r
+    if (r !== "trying") { root.message = r; return }
+    // Omarchy destroys a hidden panel: its place goes to the service, and the
+    // panel that opens after the try takes it back (R4-F6).
+    root.service.panelReturn = { tab: root.tab, y: flick.contentY }
+    root.dismiss()
   }
 
   function setApps(list) { root.set("apps", list) }
@@ -242,15 +281,27 @@ Item {
   }
 
   // What the header says under the title.
+  // The header's line: a few words (Omarchy's PanelHero draws it on one
+  // line, in capitals, cut off); the whole story goes in statusDetail(),
+  // which wraps under it (R4-F3).
   function statusLine() {
-    if (!root.service) return "Tracery's service isn't running"
+    if (!root.service) return "Not running"
     var status = root.service.statusText || ""
-    if (status.indexOf("no-animations") >= 0) return "Appearance > Animations Off is on: motion and the glow stand down"
-    if (status.indexOf("window-no-gaps") >= 0) return "No Gaps is on: the border stands down"
-    if (root.service.applyState === "error" || root.service.applyState === "waiting") return status
-    var id = root.s ? root.s.look : ""
+    if (root.service.applyState === "error") return "Not applied"
+    if (root.service.applyState === "waiting") return "Waiting for a reload"
+    if (status.indexOf("no-animations") >= 0) return "Animations off"
+    if (status.indexOf("window-no-gaps") >= 0) return "No Gaps on"
+    var id = root.service ? root.service.wornLook : ""
     var worn = id ? Looks.byId(id) : null
     return worn ? worn.name + " look" + (root.service.applyState === "applied" ? ", applied" : "") : (root.service.applyState === "applied" ? "Applied" : "")
+  }
+  function statusDetail() {
+    if (!root.service) return "Tracery's service isn't running."
+    var status = root.service.statusText || ""
+    if (root.service.applyState === "error" || root.service.applyState === "waiting") return status
+    if (status.indexOf("no-animations") >= 0) return "Appearance > Animations Off is on: motion and the glow stand down."
+    if (status.indexOf("window-no-gaps") >= 0) return "No Gaps is on: the border stands down."
+    return ""
   }
 
   // The pieces below are inline components: they can't see this file's ids,
@@ -417,7 +468,9 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         width: Math.min(parent.width - Style.space(32), Style.space(540))
         height: Math.min(parent.height - Style.space(32), content.implicitHeight + pad * 2)
-        color: Commons.Color.popups.background
+        // Opaque: under Window Glassy the theme's background is see-through,
+        // and Omarchy blurs behind its own overlays only (R4-F7).
+        color: Qt.rgba(Commons.Color.popups.background.r, Commons.Color.popups.background.g, Commons.Color.popups.background.b, 1)
         border.color: Commons.Color.popups.border
         border.width: Style.normalBorderWidth
         radius: Style.cornerRadius
@@ -428,6 +481,8 @@ Item {
         Flickable {
           id: flick
           objectName: "flick"
+          onContentHeightChanged: root.applyRestore()
+          onHeightChanged: root.applyRestore()
           anchors.fill: parent
           anchors.margins: card.pad
           contentHeight: content.implicitHeight
@@ -460,8 +515,9 @@ Item {
             Note {
               objectName: "message"
               visible: text !== ""
-              text: root.problem !== "" ? root.problem : root.message
-              color: root.problem !== "" || root.message.indexOf("not ") === 0 || root.message.indexOf("Not ") === 0 ? Commons.Color.urgent : root.fg
+              text: root.problem !== "" ? root.problem : root.message !== "" ? root.message : root.statusDetail()
+              color: root.problem !== "" || root.message.indexOf("not ") === 0 || root.message.indexOf("Not ") === 0
+                || (root.message === "" && !!root.service && root.service.applyState === "error") ? Commons.Color.urgent : root.fg
               font.pixelSize: Style.font.bodySmall
             }
             Note {
@@ -478,11 +534,11 @@ Item {
                 id: looks
                 objectName: "looks"
                 options: Looks.LOOKS.map(function(l) { return { value: l.id, label: l.name, tooltip: l.description } })
-                value: root.s ? root.s.look : ""
+                value: root.service ? root.service.wornLook : ""
                 foreground: root.fg
                 onChanged: function(v) {
                   root.look(v)
-                  looks.value = Qt.binding(function() { return root.s ? root.s.look : "" })
+                  looks.value = Qt.binding(function() { return root.service ? root.service.wornLook : "" })
                 }
               }
               Item { Layout.fillWidth: true }
@@ -507,14 +563,50 @@ Item {
               visible: root.profileList.length === 0
               text: "Save the settings you have as a profile to come back to them, or paste one someone shared."
             }
-            // A dropdown, not a row of chips: up to 21 names (R3-G4).
+            // Pick one (a dropdown: up to 21 names, R3-G4), then wear, copy
+            // or delete it: picking wears nothing, and nothing has to be
+            // worn to be copied or deleted (R4-F2).
             ChoiceRow { panel: root;
               visible: root.profileList.length > 0
-              label: "Wear a profile"
+              label: "Profile"
               path: "profiles"
-              current: root.s && root.profileList.indexOf(root.s.profile) >= 0 ? root.s.profile : ""
-              options: [{ value: "", label: "Your own settings" }].concat(root.profileList.map(function(n) { return { value: n, label: n } }))
-              save: function(v) { if (v !== "") root.wearProfile(v) }
+              current: root.pickedName
+              options: root.profileList.map(function(n) { return { value: n, label: n } })
+              save: function(v) { root.picked = v }
+            }
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: root.gap
+              visible: root.profileList.length > 0
+              Label {
+                text: root.service && root.service.wornProfile === root.pickedName ? "Wearing it" : ""
+                Layout.fillWidth: true
+              }
+              Button {
+                objectName: "profile-wear"
+                text: "Wear"
+                bordered: true
+                focusable: true
+                foreground: root.fg
+                onClicked: root.wearProfile(root.pickedName)
+              }
+              Button {
+                objectName: "profile-copy"
+                text: "Copy"
+                tooltipText: "Put this profile on the clipboard to share it"
+                bordered: true
+                focusable: true
+                foreground: root.fg
+                onClicked: root.copyProfile(root.pickedName)
+              }
+              Button {
+                objectName: "profile-delete"
+                text: "Delete"
+                bordered: true
+                focusable: true
+                foreground: root.fg
+                onClicked: root.deleteProfile(root.pickedName)
+              }
             }
             RowLayout {
               Layout.fillWidth: true
@@ -547,29 +639,6 @@ Item {
                 focusable: true
                 foreground: root.fg
                 onClicked: root.pasteProfile()
-              }
-            }
-            RowLayout {
-              Layout.fillWidth: true
-              spacing: root.gap
-              visible: !!root.s && root.s.profile !== "" && root.profileList.indexOf(root.s.profile) >= 0
-              Label { text: root.s ? "Wearing " + root.s.profile : ""; Layout.fillWidth: true }
-              Button {
-                objectName: "profile-copy"
-                text: "Copy"
-                tooltipText: "Put this profile on the clipboard to share it"
-                bordered: true
-                focusable: true
-                foreground: root.fg
-                onClicked: root.copyProfile(root.s.profile)
-              }
-              Button {
-                objectName: "profile-delete"
-                text: "Delete"
-                bordered: true
-                focusable: true
-                foreground: root.fg
-                onClicked: root.deleteProfile(root.s.profile)
               }
             }
 

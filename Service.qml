@@ -242,8 +242,19 @@ Item {
 
   // Wears a look (Looks.js): motion and decoration replaced, the apps kept.
   // The settings before it are kept in memory for undo().
+  // The look and profile the settings really are (a name in the file that
+  // doesn't match them shows as none: R4-F8).
+  readonly property string wornLook: Looks.wornLook(root.settingsData)
+  readonly property string wornProfile: Looks.wornProfile(root.settingsData)
+  // The panel's place when it steps aside for Try it (Omarchy destroys a
+  // hidden panel): handed back when it opens again (R4-F6).
+  property var panelReturn: null
+  // How long the last paste was when it reached Tracery (the helper cuts it
+  // at 64 KB and a byte).
+  property int lastPasteLength: -1
+
   // The user's own settings (set by hand, not a look or profile as worn)
-  // are kept first as the profile "My own settings" (Looks.keepOwn), so a
+  // are kept first as the profile "Before the last look" (Looks.keepOwn), so a
   // click never loses them (R2-G3); lastKept says it happened.
   property var beforeLook: null
   property bool lastKept: false
@@ -329,6 +340,7 @@ Item {
     stdout: StdioCollector { id: pasteOut }
     onExited: {
       var text = String(pasteOut.text || "")
+      root.lastPasteLength = text.length
       root.importMessage = root.importProfileText(text)
       console.log("tracery: import from the clipboard: " + root.importMessage)
       if (root.importMessage.indexOf("imported") === 0) root.notify("Profile imported", "Tracery " + root.importMessage + ".")
@@ -343,19 +355,27 @@ Item {
   }
 
   // --- try it (C3) -----------------------------------------------------------
-  // Maximizes the focused window and puts it back, so the motion can be seen
-  // on a real window: never a fullscreen one, and only the window that was
-  // focused when asked. Its address (checked to be hex) is the only thing
-  // from Hyprland that reaches the Lua. `set`, then `unset` (not a toggle
-  // twice, which goes wrong if the window changes meanwhile); the service
-  // keeps the address until it's put back, so a teardown in between puts it
-  // back too (R3-L1). The panel steps aside first and comes back after.
+  // Moves the focused window and puts it back, so the motion can be seen on
+  // a real window: a tiled one is maximized and back (`set`, then `unset`,
+  // not a toggle twice, which goes wrong if the window changes meanwhile);
+  // a floating one is moved 80 px and back (relative), since on Omarchy's
+  // floating workspaces Sash takes a maximize over and does it its own way,
+  // without motion (R4-F4). Never a fullscreen window, and only the window
+  // that was focused when asked; its address (checked to be hex) and the
+  // offset (a number Tracery picks) are all that reach the Lua. The service
+  // keeps the command that puts it back until it's sent, so a teardown in
+  // between puts it back too (R3-L1). The panel steps aside first and comes
+  // back after.
   property string tryResult: ""
   property bool reopenAfterTry: false
-  property string tryAddress: ""
+  // The command that puts the window back ("" when nothing's to undo).
+  property string tryUndo: ""
   property real tryHold: 0.7
   function tryCode(action, address) {
     return "hl.dispatch(hl.dsp.window.fullscreen({ mode = \"maximized\", action = \"" + action + "\", window = \"address:" + address + "\" }))"
+  }
+  function moveCode(dx, address) {
+    return "hl.dispatch(hl.dsp.window.move({ x = " + Math.round(dx) + ", y = 0, relative = true, window = \"address:" + address + "\" }))"
   }
   function tryMotion(reopen) {
     if (root.trying) return "already trying"
@@ -405,9 +425,18 @@ Item {
       var address = w !== null && typeof w === "object" && typeof w.address === "string" ? w.address : ""
       if (!/^0x[0-9a-f]{1,16}$/.test(address)) return root.tryDone("no window")
       if (w.fullscreen !== 0) return root.tryDone("fullscreen")
-      root.tryAddress = address
+      var code
+      if (w.floating === true) {
+        // Away from the nearer screen edge, as far as Hyprland reports it.
+        var dx = Array.isArray(w.at) && w.at[0] > 200 ? -80 : 80
+        code = root.moveCode(dx, address)
+        root.tryUndo = root.moveCode(-dx, address)
+      } else {
+        code = root.tryCode("set", address)
+        root.tryUndo = root.tryCode("unset", address)
+      }
       tryDispatch.step = "set"
-      tryDispatch.command = ["timeout", "3", "hyprctl", "eval", root.tryCode("set", address)]
+      tryDispatch.command = ["timeout", "3", "hyprctl", "eval", code]
       tryDispatch.running = true
     }
   }
@@ -430,7 +459,7 @@ Item {
         // Refused: nothing changed. No answer: it may have landed, so the
         // window is put back at once (R4-L4).
         if (out.indexOf("error:") === 0) {
-          root.tryAddress = ""
+          root.tryUndo = ""
           return root.tryDone("refused: " + out)
         }
         tryDispatch.setProblem = exitCode === 124 ? "no answer" : (out || "no answer")
@@ -438,10 +467,10 @@ Item {
       }
       if (out !== "ok") {
         // The window may still be maximized: said, not passed off as tried.
-        root.tryAddress = ""
+        root.tryUndo = ""
         return root.tryDone("not put back: " + (exitCode === 124 ? "no answer" : (out || "no answer")))
       }
-      root.tryAddress = ""
+      root.tryUndo = ""
       if (tryDispatch.setProblem !== "") return root.tryDone(tryDispatch.setProblem)
       tryBack.interval = Math.round(root.tryHold * 1000)
       tryBack.restart()
@@ -452,10 +481,10 @@ Item {
     onTriggered: root.tryPutBack()
   }
   function tryPutBack() {
-    if (root.tryAddress === "") return
+    if (root.tryUndo === "") return
     tryHoldTimer.stop()
     tryDispatch.step = "unset"
-    tryDispatch.command = ["timeout", "3", "hyprctl", "eval", root.tryCode("unset", root.tryAddress)]
+    tryDispatch.command = ["timeout", "3", "hyprctl", "eval", root.tryUndo]
     tryDispatch.running = true
   }
   // Once the window has settled back, the panel returns.
@@ -470,14 +499,14 @@ Item {
     onTriggered: root.tryTimeout()
   }
   function tryTimeout() {
-    if (root.tryAddress !== "") Quickshell.execDetached(["timeout", "3", "hyprctl", "eval", root.tryCode("unset", root.tryAddress)])
-    root.tryAddress = ""
+    if (root.tryUndo !== "") Quickshell.execDetached(["timeout", "3", "hyprctl", "eval", root.tryUndo])
+    root.tryUndo = ""
     root.tryDone("no answer")
   }
 
   function nextLook() {
     root.refreshFromDisk()
-    return root.wearLook(Looks.next(root.settingsData && typeof root.settingsData.look === "string" ? root.settingsData.look : ""))
+    return root.wearLook(Looks.next(Looks.wornLook(root.settingsData)))
   }
 
   // Back to the settings before the last look (once).
@@ -831,7 +860,7 @@ Item {
       if (reply === "held") {
         root.reloadPending = false
         root.applyState = "waiting"
-        root.statusText = "Hyprland's reloads are paused (an Omarchy update?); the change finishes at Hyprland's next reload"
+        root.statusText = "Hyprland's reloads are held (an Omarchy update, or auto-reload switched off): the change finishes at Hyprland's next reload"
         console.log("tracery: " + root.statusText)
         heldNotice.restart()
         return
@@ -933,7 +962,7 @@ Item {
       return isFinite(n) && n > 0 ? n : 120000
     }
     onTriggered: if (root.applyState === "waiting") root.notifyOnce("held", "Tracery is waiting for Hyprland to reload",
-      "Part of your look waits for Hyprland's next reload: its auto-reload is off (after an Omarchy update, log out and in).")
+      "Part of your look waits for Hyprland's next reload: its auto-reload is off (Omarchy switches it off during an update, or you did). Saving any file in ~/.config/hypr, or logging out and in, finishes it.")
   }
 
   // A notification, once per `key` until forgetNotices clears it.
@@ -1009,6 +1038,19 @@ Item {
     blockAllReads: true
     printErrors: false
   }
+  // "range|power|gradient" from the batch's answer ("" parts when missing).
+  function shadowLive(text) {
+    var got = {}
+    var parts = String(text).split(/\n\s*\n/)
+    for (var i = 0; i < parts.length; i++) {
+      var o = null
+      try { o = JSON.parse(parts[i]) } catch (error) { o = null }
+      if (o !== null && typeof o === "object" && typeof o.option === "string") got[o.option] = o
+    }
+    var range = got["decoration:shadow:range"], power = got["decoration:shadow:render_power"], color = got["decoration:shadow:color"]
+    return (range && typeof range.int === "number" ? range.int : "") + "|" + (power && typeof power.int === "number" ? power.int : "")
+      + "|" + (color && typeof color.gradient === "string" ? color.gradient : "")
+  }
   function shadowReplaced(live) {
     shadowRecord.reload()
     var rec = String(shadowRecord.text() || "").trim().split(" ")
@@ -1024,13 +1066,14 @@ Item {
   }
   Process {
     id: shadowCheck
-    command: ["sh", "-c", "r=$(timeout 2 hyprctl -j getoption decoration:shadow:range | jq -r '.int // empty'); "
-      + "p=$(timeout 2 hyprctl -j getoption decoration:shadow:render_power | jq -r '.int // empty'); "
-      + "c=$(timeout 2 hyprctl -j getoption decoration:shadow:color | jq -r '.gradient // empty'); printf '%s|%s|%s\\n' \"$r\" \"$p\" \"$c\""]
+    // One hyprctl for all three (two processes per check: R4-F10). Its
+    // answer: three JSON objects, apart by blank lines.
+    command: ["timeout", "2", "hyprctl", "--batch",
+      "j/getoption decoration:shadow:range;j/getoption decoration:shadow:render_power;j/getoption decoration:shadow:color"]
     stdout: StdioCollector { id: shadowOut }
     onExited: {
       if (!root.stylesShadow()) return
-      if (root.shadowReplaced(String(shadowOut.text || ""))) root.applyLook("Omarchy's floating set-up replaced the shadow")
+      if (root.shadowReplaced(root.shadowLive(String(shadowOut.text || "")))) root.applyLook("Omarchy's floating set-up replaced the shadow")
     }
   }
 
@@ -1228,7 +1271,7 @@ Item {
   Component.onDestruction: {
     if (Registry.service === root) Registry.service = null
     // A try cut short (a plugin reload mid-way): its window goes back.
-    if (root.tryAddress !== "") Quickshell.execDetached(["timeout", "3", "hyprctl", "eval", root.tryCode("unset", root.tryAddress)])
+    if (root.tryUndo !== "") Quickshell.execDetached(["timeout", "3", "hyprctl", "eval", root.tryUndo])
     root.undoOnTeardown()
   }
   function undoOnTeardown() {

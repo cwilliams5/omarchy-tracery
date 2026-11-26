@@ -678,7 +678,7 @@
   {
     "name": "r3-try-teardown-left",
     "file": "Service.qml",
-    "find": "    if (root.tryAddress !== \"\") Quickshell.execDetached([\"timeout\", \"3\", \"hyprctl\", \"eval\", root.tryCode(\"unset\", root.tryAddress)])\n    root.undoOnTeardown()",
+    "find": "    if (root.tryUndo !== \"\") Quickshell.execDetached([\"timeout\", \"3\", \"hyprctl\", \"eval\", root.tryUndo])\n    root.undoOnTeardown()",
     "replace": "    root.undoOnTeardown()",
     "why": "a try cut short by a plugin reload leaves the window maximized (R3-L1)"
   },
@@ -734,8 +734,8 @@
   {
     "name": "r3-message-in-pill",
     "file": "Panel.qml",
-    "find": "              visible: text !== \"\"\n              text: root.problem !== \"\" ? root.problem : root.message\n",
-    "replace": "              visible: false\n              text: root.problem !== \"\" ? root.problem : root.message\n",
+    "find": "              visible: text !== \"\"\n              text: root.problem !== \"\" ? root.problem : root.message !== \"\" ? root.message : root.statusDetail()\n",
+    "replace": "              visible: false\n              text: root.problem !== \"\" ? root.problem : root.message !== \"\" ? root.message : root.statusDetail()\n",
     "why": "messages clip in the hero's one-line pill (R3-G3)"
   },
   {
@@ -769,7 +769,7 @@
   {
     "name": "r3-shadow-check-skipped",
     "file": "Service.qml",
-    "find": "      if (root.shadowReplaced(String(shadowOut.text || \"\"))) root.applyLook(\"Omarchy's floating set-up replaced the shadow\")\n",
+    "find": "      if (root.shadowReplaced(root.shadowLive(String(shadowOut.text || \"\")))) root.applyLook(\"Omarchy's floating set-up replaced the shadow\")\n",
     "replace": "",
     "why": "an empty workspace floated at runtime keeps Omarchy's shadow (R3-G8)"
   },
@@ -818,7 +818,7 @@
   {
     "name": "r4-try-watchdog-no-putback",
     "file": "Service.qml",
-    "find": "  function tryTimeout() {\n    if (root.tryAddress !== \"\") Quickshell.execDetached",
+    "find": "  function tryTimeout() {\n    if (root.tryUndo !== \"\") Quickshell.execDetached",
     "replace": "  function tryTimeout() {\n    if (false) Quickshell.execDetached",
     "why": "a try that hangs leaves the window maximized"
   },
@@ -842,5 +842,54 @@
     "find": "    if (/^return\\b/.test(lines[j])) return true\n",
     "replace": "",
     "why": "a multi-line top-level return lets line add break looknfeel.lua (R4-M1)"
+  },
+  {
+    "name": "r4-try-floating-maximized",
+    "file": "Service.qml",
+    "find": "      if (w.floating === true) {\n",
+    "replace": "      if (false) {\n",
+    "why": "Try it maximizes a floating window, which Sash takes over without motion (R4-F4)"
+  },
+  {
+    "name": "r4-panel-place-lost",
+    "file": "Panel.qml",
+    "find": "    root.service.panelReturn = { tab: root.tab, y: flick.contentY }\n",
+    "replace": "",
+    "why": "Try it brings back a panel scrolled to the top, on the first tab (R4-F6)"
+  },
+  {
+    "name": "r4-look-name-trusted",
+    "file": "Looks.js",
+    "find": "  return look && sameSections(data, look.settings) ? look.id : \"\"\n",
+    "replace": "  return look ? look.id : \"\"\n",
+    "why": "a hand-edited file shows a look it isn't (R4-F8)"
+  },
+  {
+    "name": "r4-status-in-header",
+    "file": "Panel.qml",
+    "find": "    if (root.service.applyState === \"waiting\") return \"Waiting for a reload\"\n",
+    "replace": "    if (root.service.applyState === \"waiting\") return root.service.statusText\n",
+    "why": "the waiting reason clips in the header's one-line status (R4-F3)"
+  },
+  {
+    "name": "r4-pick-wears",
+    "file": "Panel.qml",
+    "find": "              save: function(v) { root.picked = v }\n",
+    "replace": "              save: function(v) { root.picked = v; root.wearProfile(v) }\n",
+    "why": "picking a profile wears it (R4-F2)"
+  },
+  {
+    "name": "r4-overwrite-silent",
+    "file": "Panel.qml",
+    "find": "    if (trimmed !== Looks.KEPT && root.profileList.indexOf(trimmed) >= 0 && root.overwriteAsked !== trimmed) {\n",
+    "replace": "    if (false) {\n",
+    "why": "a taken name is replaced without asking (R4-F2)"
+  },
+  {
+    "name": "r4-kept-name-typed",
+    "file": "Looks.js",
+    "find": "  if (name === KEPT) return { ok: false",
+    "replace": "  if (false) return { ok: false",
+    "why": "the kept slot's name can be typed for a profile (R4-F2)"
   }
 ]

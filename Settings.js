@@ -147,7 +147,7 @@ var SCHEMA = {
   // settings as they were saved (only what was set). Read against the same
   // schema as the settings themselves; a bad one is a problem (saving
   // pauses), never applied.
-  // (20 of the user's own, and "My own settings", kept by Tracery.)
+  // (20 of the user's own, and "Before the last look", kept by Tracery.)
   profiles: { type: "profiles", max: 21, name: 40 },
   // Apps that look or move their own way, by window class (as `hyprctl
   // clients` shows it), matched exactly.

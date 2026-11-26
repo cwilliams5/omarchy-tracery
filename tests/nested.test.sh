@@ -67,7 +67,8 @@ cat > "$cfgfile" <<'EOF'
 EOF
 
 start_qs() {
-  PATH="$dir/bin:$PATH" TRACERY_TAKEOVER_CHECKS=2 QT_QPA_PLATFORM=offscreen qs -p "$dir/cfg" >> "$dir/log.txt" 2>&1 &
+  # The shipped takeover wait (3 s), not a shortened one.
+  PATH="$dir/bin:$PATH" QT_QPA_PLATFORM=offscreen qs -p "$dir/cfg" >> "$dir/log.txt" 2>&1 &
   qs_pid=$!
 }
 start_qs
@@ -204,14 +205,17 @@ check "...and Tracery's floating border: 1 px" "$(h getprop "address:$floaty" bo
 
 # Try it (C3) on a real window: the focused one is maximized, then put back.
 h dispatch "hl.dsp.focus({ window = \"address:$floaty\" })" >/dev/null
-fs() { h clients -j | jq -r --arg a "$floaty" '.[] | select(.address == $a) | .fullscreen'; }
-maxed() { [ "$(fs)" = 1 ]; }
-unmaxed() { [ "$(fs)" = 0 ]; }
+# A floating window is moved and moved back, never maximized (Sash would
+# take a maximize over on a floating workspace: R4-F4).
+at() { h clients -j | jq -c --arg a "$floaty" '.[] | select(.address == $a) | [.at, .fullscreen]'; }
+before=$(at)
+moved() { [ "$(at)" != "$before" ]; }
+back() { [ "$(at)" = "$before" ]; }
 check "try it" "$(qs ipc -p "$dir/cfg" call tracery tryMotion 2>/dev/null)" "trying"
-wait_for 3 maxed
-check "...the focused window is maximized" "$(fs)" "1"
-wait_for 4 unmaxed
-check "...and put back" "$(fs)" "0"
+wait_for 3 moved
+check "...the focused floating window moves (not maximized)" "$(at | jq -c '.[1]'),$(moved && echo moved)" "0,moved"
+wait_for 4 back
+check "...and comes back to where it was" "$(at)" "$before"
 
 # An empty workspace floated at runtime (R3-G8): Omarchy's floating set-up
 # runs then (first in this Lua state) and no window tells Tracery; the
@@ -280,10 +284,13 @@ check "No Gaps off: they're back" "$(applied),$(opt general:border_size .int)" "
 # runtime values set as omarchy-hyprland-reload-guard pause sets them,
 # turning Tracery off doesn't reload, and the look stays until a reload.
 h eval 'hl.config({ misc = { disable_autoreload = true }, debug = { suppress_errors = true } })' >/dev/null
-tt service false >/dev/null; sleep 1
+tt service false >/dev/null
+# (The shipped takeover wait first: 3 s for a new copy before it's "off".)
+noticed() { [ "$(cat "$dir/calls.txt" 2>/dev/null | grep -c "Hyprland's reloads are held")" -ge 1 ]; }
+wait_for 6 noticed
 check "turned off while Omarchy's guard holds reloads: no reload, the guard's values kept" \
   "$(applied),$(opt misc:disable_autoreload .bool),$(opt debug:suppress_errors .bool)" "11,true,true"
-check "...and that's said (R3-L4)" "$(grep -c "Hyprland's reloads are held" "$dir/calls.txt")" "1"
+check "...and that's said (R3-L4)" "$(cat "$dir/calls.txt" 2>/dev/null | grep -c "Hyprland's reloads are held")" "1"
 h reload >/dev/null; wait_for 5 is_applied none
 check "...the next reload takes the look off" "$(applied)" "none"
 tt service true >/dev/null
@@ -380,7 +387,7 @@ wait_for 10 is_applied 11
 check "the shell back: so is the look" "$(applied)" "11"
 
 grep -v "Hyprland's reloads are held" "$dir/calls.txt" | sed 's/^/# CALL /'
-check "no notifications along the way but the one turning off during an update gives (R3-L4)" "$(grep -vc "Hyprland's reloads are held" "$dir/calls.txt" 2>/dev/null)" "0"
+check "no notifications along the way but the one turning off during an update gives (R3-L4)" "$(cat "$dir/calls.txt" 2>/dev/null | grep -vc "Hyprland's reloads are held")" "0"
 if grep -E "ReferenceError|TypeError|is not defined|Cannot assign|Unable to assign|Failed to load" "$dir/log.txt" >/dev/null; then
   echo "not ok - QML errors in the log"; grep -E "ReferenceError|TypeError|is not defined|Cannot assign|Unable to assign|Failed to load" "$dir/log.txt" | head -10; fail=1
 fi

@@ -94,6 +94,39 @@ function next(id) {
   return LOOKS[0].id
 }
 
+// The same data, written with its keys in order: two sets of settings that
+// say the same thing compare equal however the file orders them.
+function canonical(value) {
+  if (Array.isArray(value)) return "[" + value.map(canonical).join(",") + "]"
+  if (value !== null && typeof value === "object") {
+    return "{" + Object.keys(value).sort().map(function(k) { return JSON.stringify(k) + ":" + canonical(value[k]) }).join(",") + "}"
+  }
+  return JSON.stringify(value)
+}
+function sameSections(a, b) {
+  for (var i = 0; i < SECTIONS.length; i++) {
+    var x = a && own(a, SECTIONS[i]) ? a[SECTIONS[i]] : undefined
+    var y = b && own(b, SECTIONS[i]) ? b[SECTIONS[i]] : undefined
+    if (canonical(x === undefined ? null : x) !== canonical(y === undefined ? null : y)) return false
+  }
+  return true
+}
+
+// The look data says it wears, if its settings are that look's; "" when
+// the name is stale or made up (a hand edit, R4-F8).
+function wornLook(data) {
+  if (data === null || typeof data !== "object" || typeof data.look !== "string") return ""
+  var look = byId(data.look)
+  return look && sameSections(data, look.settings) ? look.id : ""
+}
+
+// The profile data says it wears, if its settings are that profile's.
+function wornProfile(data) {
+  if (data === null || typeof data !== "object" || typeof data.profile !== "string") return ""
+  var at = profileIndex(data, data.profile)
+  return at >= 0 && sameSections(data, profilesOf(data)[at]) ? data.profile : ""
+}
+
 // What data holds for the look sections, to put back with undo.
 function sections(data) {
   var out = {}
@@ -122,8 +155,10 @@ function restore(data, saved) {
 // Most profiles a file keeps, and the longest name (Settings.js's schema).
 var MAX_PROFILES = 20
 var MAX_NAME = 40
-// Where the user's own settings are kept when a look replaces them.
-var KEPT = "My own settings"
+// Where the user's own settings are kept when a look replaces them: a name
+// that says what it holds (R4-F2: "My own settings" sat next to a
+// "Your own settings" entry that did nothing).
+var KEPT = "Before the last look"
 
 function profilesOf(data) {
   return data !== null && typeof data === "object" && Array.isArray(data.profiles) ? data.profiles : []
@@ -169,6 +204,7 @@ function putProfile(data, profile) {
 // and marks it worn.
 function saveProfile(data, name) {
   if (!goodName(name)) return { ok: false, why: "a profile's name is 1 to " + MAX_NAME + " characters on one line, with no spaces at either end" }
+  if (name === KEPT) return { ok: false, why: "\u201c" + KEPT + "\u201d is where Tracery keeps your settings when a look replaces them; choose another name" }
   var r = putProfile(data, asProfile(data, name))
   if (!r.ok) return r
   delete r.data.look
@@ -301,7 +337,7 @@ if (typeof module !== "undefined") {
     LOOKS: LOOKS, SECTIONS: SECTIONS, KEPT: KEPT, MAX_PROFILES: MAX_PROFILES, MAX_IMPORT: MAX_IMPORT,
     byId: byId, wear: wear, next: next, sections: sections, restore: restore,
     saveProfile: saveProfile, deleteProfile: deleteProfile, wearProfile: wearProfile, keepOwn: keepOwn,
-    wearProfileKeeping: wearProfileKeeping, wearKeeping: wearKeeping,
+    wearProfileKeeping: wearProfileKeeping, wearKeeping: wearKeeping, wornLook: wornLook, wornProfile: wornProfile,
     ownSettings: ownSettings, exportText: exportText, importText: importText
   }
 }

@@ -104,6 +104,14 @@ EOF
   mkdir -p "$rt" && chmod 700 "$rt"
   # Started by the desktop's Hyprland, in its own runtime folder, reaching
   # the desktop's Wayland socket by its full path.
+  # Starting it is a dispatch on the desktop's Hyprland, and any dispatch
+  # empties the desktop's list of config errors (R4-F11): refuse while that
+  # list has something in it, so nobody's errors are hidden by a test run.
+  if [ -z "${NESTED_ALLOW_CLEARING_ERRORS:-}" ] && [ -n "$(hyprctl -j configerrors 2>/dev/null | jq -r '.[]' 2>/dev/null | tr -d '[:space:]')" ]; then
+    echo "nested.sh: the desktop's Hyprland has config errors (hyprctl configerrors); starting would empty that list." >&2
+    echo "  Fix them first, or set NESTED_ALLOW_CLEARING_ERRORS=1." >&2
+    exit 1
+  fi
   hyprctl dispatch "hl.dsp.exec_cmd(\"env XDG_RUNTIME_DIR=$rt WAYLAND_DISPLAY=$host_rt/$WAYLAND_DISPLAY GVFS_DISABLE_FUSE=1 HOME=$home XDG_CONFIG_HOME=$home/.config XDG_STATE_HOME=$home/.local/state XDG_CACHE_HOME=$home/.cache XDG_DATA_HOME=$home/.local/share dbus-run-session -- Hyprland --config $state/hyprland.lua > $state/hyprland.log 2>&1\", { workspace = \"special:$name silent\", no_initial_focus = true })" >/dev/null
   # The only instance in its own runtime folder is ours. (Up to 30 s: two
   # starting at once, each with its own D-Bus session, can take a while.)

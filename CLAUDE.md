@@ -9,7 +9,7 @@ The reasons below matter as much as the rules.
 This file becomes public with the repo: no personal details, nothing about
 Cody's work setup.
 
-## Status (2026-11-25, end of the first build day)
+## Status (2026-11-26)
 
 Built and tested, not installed anywhere (the repo is private): phase A
 except A8 (the first deploy, with Cody), phase B's engine (border, glow
@@ -17,8 +17,10 @@ colours, dim, floating overrides, shadow style, per-app rules, missing
 options), C1 (the panel), C2 (shipped looks), C3 (the spring editor and
 "Try it"), C4 (profiles, with clipboard export and import), C5 (the
 commands), C6 (the optional top-bar widget), C7 (the opt-in menu row and
-its marker), D (the optional startup line). Strict review rounds 1 and 2
-ran and their findings are fixed (PLAN); round 3 is next, over everything.
+its marker), D (the optional startup line). Strict review rounds 1 to 4
+ran and their findings are fixed (PLAN, "Strict review, round N"); the
+loop runs until a round finds no critical or high issue. Go-public is
+later, with Cody (LICENSE, README, the commits' author address).
 The maintainer's machine still runs Tracery's prototype, the no-plugin
 "Motion playground" (`docs/research/playground/`), which Tracery replaces
 at A8.
@@ -377,30 +379,47 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   keeps the apps and everything else. A profile in the file is checked
   against the same schema as the settings (a bad one is a problem, never
   worn). Before a look or profile replaces settings of the user's own (no
-  `look` or `profile` worn as it is), they're kept as the profile "My own
-  settings" (one slot, replaced each time, not counted in the 20); wearing
-  that profile over settings of one's own swaps the two (R3-G2), so no
-  click loses hand tuning. Any change to motion, tiled or floating drops the worn `look` or
-  `profile` name. Export and import go through the clipboard (`wl-copy`;
+  look or profile worn as it is), they're kept as the profile "Before the
+  last look" (one slot, replaced each time, not counted in the 20, refused
+  as a typed name); wearing that profile over settings of one's own swaps
+  the two (R3-G2). So the last hand tuning a click replaced is always
+  there; an older one isn't (tune, wear a look, tune again, wear another:
+  the first tuning is gone). Any change to motion, tiled or floating drops
+  the worn look's or profile's name, and a name is shown (and cycled from)
+  only while the settings match it (R4-F8). In the panel a profile is
+  picked, then worn, copied or deleted (none has to be worn first), and
+  Save asks before replacing a name that's taken (R4-F2). Export and import go through the clipboard (`wl-copy`;
   `wl-paste` under a 2 s deadline and a 64 KB limit) as JSON marked
   `"tracery-profile": 1`, checked like the file, keeping only what Tracery
   knows; a copy is reported once wl-copy answers. The name is typed into
   `NameField.qml` (no paste: rule 9).
-- **Try it** (C3): the panel steps aside, the service maximizes the
-  focused window and puts it back (`hl.dispatch(hl.dsp.window.fullscreen(
-  { mode = "maximized", action = "set"|"unset", window = "address:..." }))`,
-  the address checked to be hex and kept until it's put back, so a
-  teardown in between puts it back too), then reopens the panel. Never a
-  fullscreen window; nothing without a focused one; a watchdog ends a try
-  that hangs.
+- **Try it** (C3): the panel steps aside, the service moves the focused
+  window and puts it back, then reopens the panel where it was (tab and
+  scroll, handed to the service: Omarchy destroys a hidden panel). A tiled
+  window is maximized and back (`hl.dsp.window.fullscreen({ mode =
+  "maximized", action = "set"|"unset", window = "address:..." })`); a
+  floating one is moved 80 px and back (`hl.dsp.window.move({ x, y = 0,
+  relative = true, ... })`), since Sash takes a maximize on a floating
+  workspace over, without motion (R4-F4). The address is checked to be
+  hex; the command that puts the window back is kept until it's sent, so
+  a teardown in between, a `set` with no answer or the watchdog send it.
+  Never a fullscreen window; nothing without a focused one; a failed
+  put-back is said.
 - **`look.lua` has one writer** (a blocking file write, so the emptied file
   is in place before the reload that follows it, R4-L5); the running
   marker is written and removed under `flock` on the runtime folder's
   lock, since a plugin reload runs the old copy's teardown and the new
   copy's start at once.
+- **The shadow check** after a window opens or floats is one `hyprctl
+  --batch` of three `getoption`s (two processes), not one each.
 - **The panel** sits at the right, with nothing dimming the screen, so the
-  windows being styled stay in sight (R3-G6); messages wrap under the
-  header; profiles are a dropdown; every button is reachable by Tab, and
+  windows being styled stay in sight (R3-G6), its card opaque (under
+  Window Glassy the theme's background is see-through, and Omarchy blurs
+  behind its own overlays only); its layer fades with the user's layer
+  animation (Omarchy's own overlays opt out through layer rules in
+  Omarchy's config; a plugin can't add one without editing the user's
+  config or evaluating Lua); messages and the state's reasons wrap under
+  the header, which says only a few words (R4-F3); profiles are a dropdown; every button is reachable by Tab, and
   what Tab reaches scrolls into view. The widget's dropdown takes the
   arrows, Enter and Tab as Omarchy's bar panels do. Backups of
   `looknfeel.lua` and the menu file (the file before Tracery's last change
@@ -534,6 +553,11 @@ Qt 6.12, 2026-11-24.
   before a commit that touches the service, the panel or the generator.
   `node tests/mutate.js` (and `--all` for the nested-only mutants) after a
   review round: every entry in `tests/mutations.json` must be killed.
+- **Starting a nested Hyprland empties the desktop's config-error list**
+  (its start is a dispatch on the desktop's Hyprland, and any dispatch
+  does): `nested.sh start` refuses while that list has errors, unless
+  `NESTED_ALLOW_CLEARING_ERRORS=1`. The panel test builds the panel when
+  summoned and destroys it when hidden, as Omarchy's host does.
 - **Two runs at once** (a reviewer and a build): give each its own nested
   Hyprland with `TRACERY_NESTED=tracery-nested-<name>`. Each nested
   Hyprland has its own short runtime folder (`$XDG_RUNTIME_DIR/tq-<hash>`),

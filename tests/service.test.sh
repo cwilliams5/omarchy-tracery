@@ -45,6 +45,14 @@ ln -s /usr/share/omarchy/shell/Ui "$dir/cfg/Ui"
 cat > "$dir/bin/hyprctl" <<EOF
 #!/bin/sh
 case "\$1" in
+  --batch)
+    # The shadow check: three getoption answers, apart by blank lines, as
+    # Hyprland's batch prints them (from shadow-live).
+    echo "hyprctl --batch \$2" >> "$dir/calls.txt"
+    [ -e "$dir/shadow-live" ] || exit 0
+    IFS='|' read -r sr sp sc < "$dir/shadow-live"
+    printf '{"option": "decoration:shadow:range", "int": %s, "set": true }\n\n\n{"option": "decoration:shadow:render_power", "int": %s, "set": true }\n\n\n{"option": "decoration:shadow:color", "gradient": "%s", "set": true }\n' "\$sr" "\$sp" "\$sc"
+    exit 0 ;;
   -j)
     if [ "\$2" = activewindow ]; then cat "$dir/active-window" 2>/dev/null; exit 0; fi
     # The live shadow: shadow-live holds "range|power|gradient".
@@ -135,7 +143,7 @@ ShellRoot {
     function reloaded(): string { svc.configReloaded(); return "ok" }
     function event(name: string): string { svc.hyprEvent(name); return "ok" }
     // A try that hung with its window maximized: the watchdog's work.
-    function tryHung(address: string): string { svc.trying = true; svc.tryAddress = address; svc.tryTimeout(); return "ok" }
+    function tryHung(address: string): string { svc.trying = true; svc.tryUndo = svc.tryCode("unset", address); svc.tryTimeout(); return "ok" }
     function setting(path: string, json: string): string { return svc.setSetting(path, JSON.parse(json)) }
     // Three applies in a row with different speeds, as fast as they come.
     function latest(): string {
@@ -370,9 +378,9 @@ printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 0.9
 # Looks: worn through the command, cycled, undone once; the apps stay.
 ipc() { XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" call tracery "$@" 2>/dev/null; }
 printf '{"motion": {"open": "grow"}, "apps": [{"class": "mpv", "dim": false}], "_mine": 1}\n' > "$cfg"; settle 0.9
-check "a look is worn (over settings of one's own: those are kept as a profile, and that's said)" "$(ipc look lively)" 'saved (your own settings are kept as the profile "My own settings")'
+check "a look is worn (over settings of one's own: those are kept as a profile, and that's said)" "$(ipc look lively)" 'saved (your own settings are kept as the profile "Before the last look")'
 settle 0.4
-check "...the kept profile holds them" "$(file '.profiles[0].name'),$(file '.profiles[0].motion.open')" '"My own settings","grow"'
+check "...the kept profile holds them" "$(file '.profiles[0].name'),$(file '.profiles[0].motion.open')" '"Before the last look","grow"'
 check "...its settings replace motion and decoration; the apps and unknown keys stay" \
   "$(file .look),$(file .motion.open),$(file .tiled.glow.enabled),$(file '.apps[0].class'),$(file ._mine)" '"lively","springpop",true,"mpv",1'
 check "...and it's applied" "$(last_eval | grep -c 'popin 87%'),$(last_eval | grep -c 'leaf = "glowangle"')" "1,1"
@@ -386,20 +394,20 @@ check "the looks are listed" "$(ipc looks | jq -r '[.[].id] | join(",")')" "omar
 pr() { file "[.profiles[] | select(.name == \"$1\")][0]$2"; }
 ipc look omarchy >/dev/null; settle 0.4
 check "saveProfile saves the settings in use" "$(ipc saveProfile Evening),$(pr Evening .name),$(file .profile)" 'saved,"Evening","Evening"'
-check "profiles lists them (the one kept when the first look was worn, then this)" "$(ipc profiles)" '["My own settings","Evening"]'
+check "profiles lists them (the one kept when the first look was worn, then this)" "$(ipc profiles)" '["Before the last look","Evening"]'
 check "a bad name is refused" "$(ipc saveProfile ' x' | cut -c1-9)" "not saved"
 text=$(ipc profileText Evening)
 check "profileText gives it as text marked as Tracery's" "$(printf '%s' "$text" | jq -r '."tracery-profile",.name' | tr '\n' ,)" "1,Evening,"
 check "importText adds it back under a free name" "$(ipc importText "$text")" "imported as Evening 2"
 check "...and refuses text that isn't a profile" "$(ipc importText '{"name": "x"}' | cut -c1-9),$(file '.profiles | length')" "not saved,3"
 check "profile wears one" "$(ipc profile 'Evening 2'),$(file .profile)" 'saved,"Evening 2"'
-check "deleteProfile deletes one" "$(ipc deleteProfile Evening),$(ipc profiles)" 'saved,["My own settings","Evening 2"]'
-ipc deleteProfile 'Evening 2' >/dev/null; ipc deleteProfile 'My own settings' >/dev/null
+check "deleteProfile deletes one" "$(ipc deleteProfile Evening),$(ipc profiles)" 'saved,["Before the last look","Evening 2"]'
+ipc deleteProfile 'Evening 2' >/dev/null; ipc deleteProfile 'Before the last look' >/dev/null
 # Wearing a look over one's own settings keeps them first, and says so.
 ipc set motion.open '"fade"' >/dev/null
 check "a look over one's own settings: kept as a profile, and the command says so" \
-  "$(ipc look calm),$(file '.profiles[0].name'),$(file '.profiles[0].motion.open')" 'saved (your own settings are kept as the profile "My own settings"),"My own settings","fade"'
-ipc deleteProfile 'My own settings' >/dev/null; settle 0.4
+  "$(ipc look calm),$(file '.profiles[0].name'),$(file '.profiles[0].motion.open')" 'saved (your own settings are kept as the profile "Before the last look"),"Before the last look","fade"'
+ipc deleteProfile 'Before the last look' >/dev/null; settle 0.4
 
 # Try it (C3): the focused window, maximized and back, by address; never a
 # fullscreen window; an address that isn't hex never reaches the Lua.
@@ -445,6 +453,12 @@ check "a set that got no answer (it may have landed) is undone" "$(sed -n 's/.*a
 rm -f "$dir/dispatches.txt"; : > "$dir/dispatch-unset-fails"
 ipc tryMotion >/dev/null; settle 2.6; rm -f "$dir/dispatch-unset-fails"
 check "a put-back Hyprland refused is said, not passed off as tried" "$(grep -c 'may still be maximized' "$dir/calls.txt")" "1"
+# A floating window (Sash would take a maximize over): moved 80 px and back,
+# relative, away from the nearer edge (R4-F4).
+echo '{"address": "0xf10a7", "fullscreen": 0, "floating": true, "at": [900, 100]}' > "$dir/active-window"; rm -f "$dir/dispatches.txt"
+ipc tryMotion >/dev/null; settle 2.6
+check "a floating window: moved and moved back, never maximized" \
+  "$(sed -n 's/.*move({ x = \(-*[0-9]*\), y = 0, relative = true, window = "address:0xf10a7".*/\1/p' "$dir/dispatches.txt" | tr '\n' ,),$(grep -c fullscreen "$dir/dispatches.txt")" "-80,80,,0"
 rm -f "$dir/dispatches.txt"; tt tryHung 0xcafe >/dev/null; settle 0.5
 check "a try that hangs: the watchdog puts its window back" "$(grep -c 'action = "unset", window = "address:0xcafe"' "$dir/dispatches.txt")" "1"
 rm -f "$dir/active-window"

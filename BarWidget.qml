@@ -155,7 +155,7 @@ Panel {
         PanelHero {
           width: parent.width
           title: "Tracery"
-          meta: root.s && root.s.look ? ((Looks.byId(root.s.look) || {}).name || "") + " look" : "Window motion and decoration"
+          meta: root.serviceReady && root.service.wornLook !== "" ? Looks.byId(root.service.wornLook).name + " look" : "Window motion and decoration"
           foreground: root.bar ? root.bar.foreground : Commons.Color.foreground
           iconComponent: Component {
             Text {
@@ -172,11 +172,11 @@ Panel {
           id: looks
           objectName: "looks"
           options: Looks.LOOKS.map(function(l) { return { value: l.id, label: l.name, tooltip: l.description } })
-          value: root.s ? root.s.look : ""
+          value: root.serviceReady ? root.service.wornLook : ""
           cursorIndex: root.cursor >= 0 && root.cursor < Looks.LOOKS.length ? root.cursor : -1
           onChanged: function(v) {
             root.wear(v)
-            looks.value = Qt.binding(function() { return root.s ? root.s.look : "" })
+            looks.value = Qt.binding(function() { return root.serviceReady ? root.service.wornLook : "" })
           }
         }
 
