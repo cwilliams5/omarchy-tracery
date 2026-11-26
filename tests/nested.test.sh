@@ -261,6 +261,8 @@ check "...but the line loads nothing at the next reload: Omarchy's look" "$(appl
 start_qs
 wait_for 10 is_applied 11
 check "the shell back: the look is back" "$(applied)" "11"
+h reload >/dev/null; wait_for 5 by_line
+check "...and from the next reload, the line loads it again" "$(loaded_by),$(applied)" "line,11"
 tt service false >/dev/null
 wait_for 5 is_applied none
 check "turned off with the line in place: Omarchy's look (the line loads nothing without Tracery)" "$(applied),$(anim windowsMove)" "none,$OMARCHY_MOVE"

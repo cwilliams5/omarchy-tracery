@@ -403,6 +403,17 @@ Mutation check after round 1, C6 and D (2026-11-25): **52 of 52 killed**
 (49 by the fast suites, the 3 nested-only ones with `--all`), after five
 entries that had gone stale with phase B and R1 were rewritten.
 
+Mutation check after round 2 (2026-11-25): **81 of 81 killed** (78 by the
+fast suites, the 3 nested-only ones with `--all`). The first run had four
+survivors, each a real test gap, now closed: the Tab check stopped at a
+control already in view (now every control Tab reaches, down to the
+bottom); nothing checked the teardown's repl when the status file says
+nothing is applied; the after-insert check in MenuRow.js looked
+unreachable until fuzzing found a file it guards (`{,}`); and the round 2
+crash check had left the line-teardown case unexercised in the nested
+test. (Running the check while editing gives mixed results: it copies the
+working tree for each mutant. Commit, then run it, then edit.)
+
 Mutants dropped as equivalent (the skill's rule: say why): `r1-loop-flag-
 kept` (no clear of the loop flag after a successful apply). Since R1-L2 the
 flag also clears on any settings change and any reload Tracery didn't

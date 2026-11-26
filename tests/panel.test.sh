@@ -204,9 +204,16 @@ pt wheel slider:tiled.glow.range -120 0 >/dev/null; sleep 0.5
 check "a sideways swipe over a slider changes nothing" "$(file .tiled.glow.range),$(pt value slider:tiled.glow.range | cut -c1-4)" "$range0,$(pt value slider:tiled.glow.range | cut -c1-4)"
 check "...still nothing saved" "$(( $(grep -c 'tracery: set ' "$dir/log.txt") - sets0 ))" "0"
 # Keyboard: Tab reaches the sliders, Left/Right move them, the card follows.
-pt scrollTo 0 >/dev/null; got=""
-for _ in $(seq 1 40); do f=$(pt tab); [ "$f" = "row:tiled.glow.opacity" ] && { got=yes; break; }; done
-check "Tab reaches a slider, and the card scrolls to keep it in view" "$got,$(pt focusInView)" "yes,true"
+# Every control Tab reaches is in view, down to the bottom of the card
+# (the card has to scroll to show them).
+pt scrollTo 0 >/dev/null; got=""; away=""; deepest=0
+for _ in $(seq 1 80); do
+  f=$(pt tab); [ "$(pt focusInView)" = true ] || away="$away $f"
+  y=$(pt scrollY); [ "$y" -gt "$deepest" ] && deepest=$y
+  [ "$f" = "row:tiled.glow.opacity" ] && got=yes
+done
+check "Tab reaches the sliders, and every control it reaches is scrolled into view" "$got,${away:-none},$([ "$deepest" -gt 300 ] && echo scrolled)" "yes,none,scrolled"
+for _ in $(seq 1 80); do [ "$(pt tab)" = "row:tiled.glow.opacity" ] && break; done
 before=$(pt value slider:tiled.glow.opacity)
 pt key right >/dev/null; pt key right >/dev/null; sleep 0.8
 check "Right moves it up two steps, saved once the keys stop" \

@@ -86,3 +86,12 @@ test("the row is the only thing written: one comment line and one row line", () 
   assert.ok(M.INSERT.endsWith(","))
   assert.strictEqual(M.state(M.add(null).text), "ours")
 })
+
+test("a file the row would break is refused, untouched (found by fuzzing: a stray comma)", () => {
+  for (const text of ["{,}", "// mine\n{,}", "{\n,}"]) {
+    assert.strictEqual(M.read(text).ok, true, "it reads as a menu: " + JSON.stringify(text))
+    const r = M.add(text)
+    assert.strictEqual(r.ok, false, JSON.stringify(text))
+    assert.match(r.why, /would break/)
+  }
+})

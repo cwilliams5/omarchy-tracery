@@ -442,6 +442,14 @@ echo 0 > "$dir/hypr-keys"; r=$(calls 'hyprctl reload')
 tt service false >/dev/null; settle 0.8
 check "turned off with an empty look in Hyprland (nothing set): no reload (R1-L3)" "$(( $(calls 'hyprctl reload') - r ))" "0"
 tt service true >/dev/null; settle 1
+echo "applied 0, stood down: anim:windowsMove" > "$dir/run/tracery/status"; q=$(calls 'hyprctl repl')
+tt service false >/dev/null; settle 0.8
+check "turned off when the status file says nothing is applied: no repl at all (R2 fit F6)" "$(( $(calls 'hyprctl repl') - q ))" "0"
+tt service true >/dev/null; settle 1
+echo "applied 4" > "$dir/run/tracery/status"; q=$(calls 'hyprctl repl')
+tt service false >/dev/null; settle 0.8
+check "...and when it says a look is applied, the repl asks Hyprland" "$(( $(calls 'hyprctl repl') - q ))" "1"
+tt service true >/dev/null; settle 1
 echo 4 > "$dir/hypr-keys"; mkdir -p "$dir/guard"; : > "$dir/guard/none"; r=$(calls 'hyprctl reload')
 tt service false >/dev/null; settle 0.8
 check "turned off during an Omarchy update (the reload guard's state file): no reload (R1-H1)" "$(( $(calls 'hyprctl reload') - r ))" "0"
