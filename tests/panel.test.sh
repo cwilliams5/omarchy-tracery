@@ -52,7 +52,8 @@ printf '#!/bin/sh\necho "notify-send $*" >> "%s/calls.txt"\n' "$dir" > "$dir/bin
 # Never the real shell's command (putBarWidget would edit the bar).
 printf '#!/bin/sh\necho "omarchy-shell $*" >> "%s/calls.txt"\n' "$dir" > "$dir/bin/omarchy-shell"
 # The clipboard: wl-copy keeps its last argument, wl-paste gives it back.
-printf '#!/bin/sh\nfor a; do last=$a; done\nprintf "%%s" "$last" > "%s/clipboard"\n' "$dir" > "$dir/bin/wl-copy"
+# (copy-fails: it fails, as with no Wayland display.)
+printf '#!/bin/sh\n[ -e "%s/copy-fails" ] && exit 1\nfor a; do last=$a; done\nprintf "%%s" "$last" > "%s/clipboard"\n' "$dir" "$dir" > "$dir/bin/wl-copy"
 # paste-big: 70 000 characters; paste-slow: hangs (the 2 s deadline's case).
 cat > "$dir/bin/wl-paste" <<EOF
 #!/bin/sh
@@ -302,6 +303,9 @@ check "a look over settings of one's own keeps them as a profile first (replacin
 pt pick choice:profiles Evening >/dev/null; sleep 0.4
 pt tap profile-copy >/dev/null; sleep 0.4
 check "Copy puts the worn profile on the clipboard, marked as Tracery's" "$(jq -r '."tracery-profile"' "$dir/clipboard"),$(jq -r .name "$dir/clipboard")" "1,Evening"
+check "...and says so once it's there" "$(st .message)" "“Evening” is on the clipboard."
+: > "$dir/copy-fails"; pt tap profile-copy >/dev/null; sleep 0.4; rm -f "$dir/copy-fails"
+check "a copy that failed says so (not \"on the clipboard\")" "$(st .message)" "Not copied: couldn't put it on the clipboard (wl-copy exit 1)"
 pt tap profile-paste >/dev/null; sleep 0.8
 check "Paste adds it back under a free name" "$(ev 'Evening 2' .name),$(st .message)" '"Evening 2",Profile imported as Evening 2.'
 echo 'not a profile' > "$dir/clipboard"; pt tap profile-paste >/dev/null; sleep 0.8

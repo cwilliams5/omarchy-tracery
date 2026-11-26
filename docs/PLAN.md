@@ -424,6 +424,11 @@ Mutation check after C3-C5 (2026-11-26, da6a946): **91 of 91 killed**,
 nested-only mutants included (a low-memory stop on the machine split the
 run in two: 64, then the other 27). Round 3 runs on this tree.
 
+Mutation check after round 3 (2026-11-26, 4559535): **112 of 113**, then
+113 of 113 once a failed Copy was tested (the one survivor: "copied" was
+said whatever wl-copy answered, and nothing failed a copy). Round 4 runs
+on the tree after that.
+
 Mutants dropped as equivalent (the skill's rule: say why): `r1-loop-flag-
 kept` (no clear of the loop flag after a successful apply). Since R1-L2 the
 flag also clears on any settings change and any reload Tracery didn't
