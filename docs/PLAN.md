@@ -420,6 +420,10 @@ crash check had left the line-teardown case unexercised in the nested
 test. (Running the check while editing gives mixed results: it copies the
 working tree for each mutant. Commit, then run it, then edit.)
 
+Mutation check after C3-C5 (2026-11-26, da6a946): **91 of 91 killed**,
+nested-only mutants included (a low-memory stop on the machine split the
+run in two: 64, then the other 27). Round 3 runs on this tree.
+
 Mutants dropped as equivalent (the skill's rule: say why): `r1-loop-flag-
 kept` (no clear of the loop flag after a successful apply). Since R1-L2 the
 flag also clears on any settings change and any reload Tracery didn't
