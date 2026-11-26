@@ -285,9 +285,10 @@ check "No Gaps off: they're back" "$(applied),$(opt general:border_size .int)" "
 # turning Tracery off doesn't reload, and the look stays until a reload.
 h eval 'hl.config({ misc = { disable_autoreload = true }, debug = { suppress_errors = true } })' >/dev/null
 tt service false >/dev/null
-# (The shipped takeover wait first: 3 s for a new copy before it's "off".)
+# (The shipped waits first: 3 s for a new copy, then 15 s more while
+# reloads are held, before it says "off".)
 noticed() { [ "$(cat "$dir/calls.txt" 2>/dev/null | grep -c "Hyprland's reloads are held")" -ge 1 ]; }
-wait_for 6 noticed
+wait_for 20 noticed
 check "turned off while Omarchy's guard holds reloads: no reload, the guard's values kept" \
   "$(applied),$(opt misc:disable_autoreload .bool),$(opt debug:suppress_errors .bool)" "11,true,true"
 check "...and that's said (R3-L4)" "$(cat "$dir/calls.txt" 2>/dev/null | grep -c "Hyprland's reloads are held")" "1"

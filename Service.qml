@@ -100,6 +100,10 @@ Item {
     path: root.settingsPath
     watchChanges: true
     printErrors: false
+    // Writes block (a small file): a second save straight after a first
+    // re-reads the disk and must find the first there, not the text before
+    // it (R5-M1: two saves in one tick lost the first).
+    blockWrites: true
     onFileChanged: reload()
     onLoaded: {
       root.fileExists = true
@@ -121,10 +125,12 @@ Item {
       root.readText("")
     }
     onSaved: {
+      root.writing = false
       root.diskText = root.memoryText
       root.saveError = ""
     }
     onSaveFailed: function(error) {
+      root.writing = false
       // Back to what's on disk (memory had already moved on), then say so.
       var disk = root.diskText
       root.readText(disk)
@@ -183,7 +189,7 @@ Item {
       root.notifiedProblem = problem
       console.warn("tracery: " + root.settingsPath + ": " + problem)
       var effect = root.settingsError !== ""
-        ? (root.settings === null ? "Omarchy's look is shown until it's fixed."
+        ? (root.settings === null ? "The look in Hyprland stays as it is until it's fixed."
           : "Those settings keep their last good values (Omarchy's, if there were none), and Tracery won't save changes over the file until it's fixed.")
         : "Changes can't be saved."
       root.notify("Tracery's settings file has a problem", root.settingsPath + ": " + problem + ". " + effect)
@@ -195,7 +201,11 @@ Item {
   // Reads the file again right before a change is saved, so a change the
   // watcher missed (a symlinked file replaced: the watch stays on the old
   // target) is never saved over.
+  // A save in flight: the disk may still have the text before it, which is
+  // no outside edit (R5-M1).
+  property bool writing: false
   function refreshFromDisk() {
+    if (root.writing) return
     diskCheck.path = root.settingsPath
     diskCheck.reload()
     var text = diskCheck.text()
@@ -343,7 +353,8 @@ Item {
       root.lastPasteLength = text.length
       root.importMessage = root.importProfileText(text)
       console.log("tracery: import from the clipboard: " + root.importMessage)
-      if (root.importMessage.indexOf("imported") === 0) root.notify("Profile imported", "Tracery " + root.importMessage + ".")
+      // (The name is someone else's text: no markup reaches the notification.)
+      if (root.importMessage.indexOf("imported") === 0) root.notify("Profile imported", "Tracery " + root.importMessage.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") + ".")
       else root.notify("Profile not imported", "The clipboard's text wasn't imported: " + root.importMessage.replace(/^not saved: /, ""))
     }
   }
@@ -403,6 +414,7 @@ Item {
     console.log("tracery: try it: " + out)
     if (out === "no window") root.notify("Nothing to try the motion on", "Focus a window first: trying the motion maximizes it and puts it back.")
     else if (out === "fullscreen") root.notify("Nothing to try the motion on", "The focused window is full screen; try it on another one.")
+    else if (out === "maximized") root.notify("Nothing to try the motion on", "The focused window is maximized; try it on another one.")
     else if (out.indexOf("not put back") === 0) root.notify("The window may still be maximized", "Hyprland didn't put it back (" + out.slice(14) + "): Super + Alt + F puts it back.")
     else if (out !== "tried") root.notify("Hyprland didn't move the window", out || "no answer")
     if (root.reopenAfterTry) root.openPanel()
@@ -425,6 +437,9 @@ Item {
       var address = w !== null && typeof w === "object" && typeof w.address === "string" ? w.address : ""
       if (!/^0x[0-9a-f]{1,16}$/.test(address)) return root.tryDone("no window")
       if (w.fullscreen !== 0) return root.tryDone("fullscreen")
+      // Maximized by Sash (its tag): moving it is Sash's drag-to-restore,
+      // which un-maximizes it (R5-M2). Not tried.
+      if (Array.isArray(w.tags) && w.tags.some(function(t) { return /maximized/.test(String(t)) })) return root.tryDone("maximized")
       var code
       if (w.floating === true) {
         // Away from the nearer screen edge, as far as Hyprland reports it.
@@ -535,6 +550,7 @@ Item {
     var disk = root.diskText
     root.readText(text)
     root.diskText = disk
+    root.writing = true
     settingsFile.setText(text)
     if (created) {
       root.fileExists = true
@@ -575,11 +591,16 @@ Item {
       root.lookFolderReady = exitCode === 0
       var text = root.lookPending
       root.lookPending = ""
-      if (text === "") return
-      lookFileView.path = root.lookPath
-      lookFileView.setText(text)
+      if (text !== "") {
+        lookFileView.path = root.lookPath
+        lookFileView.setText(text)
+      }
+      var waiting = root.reloadAfterFolder
+      root.reloadAfterFolder = null
+      if (waiting) root.send(waiting)
     }
   }
+  property var reloadAfterFolder: null
   // Settings unreadable before anything was applied in this run: Hyprland
   // has Omarchy's look, so the line's file says the same (an earlier
   // session's look.lua would load at the next reload: R4-L3).
@@ -623,27 +644,33 @@ Item {
   FileView {
     id: backupView
     printErrors: false
+    blockWrites: true
+    onSaveFailed: function(error) {
+      console.warn("tracery: couldn't keep a backup in " + root.backupDir + " (" + FileViewError.toString(error) + ")")
+      root.notifyOnce("backup", "Tracery couldn't keep a backup", "The file before Tracery's change couldn't be kept in " + root.backupDir + " (" + FileViewError.toString(error) + ").")
+    }
   }
   // The file as it was before Tracery's last change to it, kept in
   // ~/.local/state/tracery/backups/ (never next to the user's config, where
   // it would be clutter a dotfile manager picks up). Written once its
   // folder exists.
   readonly property string backupDir: root.lookPath.replace(/\/[^\/]*$/, "") + "/backups"
-  property var backupPending: null
+  property var backupPending: []
   Process {
     id: backupFolder
     command: ["mkdir", "-p", root.backupDir]
     onExited: {
-      var b = root.backupPending
-      root.backupPending = null
-      if (!b) return
-      backupView.path = root.backupDir + "/" + b.name
-      backupView.setText(b.text)
+      var list = root.backupPending
+      root.backupPending = []
+      for (var i = 0; i < list.length; i++) {
+        backupView.path = root.backupDir + "/" + list[i].name
+        backupView.setText(list[i].text)
+      }
     }
   }
   function backup(name, text) {
-    root.backupPending = { name: name, text: text }
-    backupFolder.running = true
+    root.backupPending = root.backupPending.concat([{ name: name, text: text }])
+    if (!backupFolder.running) backupFolder.running = true
   }
   // looknfeel.lua's text; null when there's none; undefined when it can't
   // be read (then nothing is written to it).
@@ -757,6 +784,14 @@ Item {
   property var running: null
   property var queued: null
   function send(request) {
+    // A reload that empties the line's file waits for this copy to have
+    // made that file's folder, so the line can't load the old look (R5-L4).
+    if (request.kind === "reload" && typeof request.lookText === "string" && !root.lookFolderReady) {
+      root.reloadAfterFolder = request
+      root.writeLookFile(request.lookText)
+      if (!lookFolder.running) lookFolder.running = true
+      return
+    }
     if (hyprctl.running) {
       root.queued = request
       return
@@ -768,12 +803,15 @@ Item {
     else if (request.kind === "reload") {
       argv = ["sh", "-c", root.guardedReload, "sh"]
       // A reload to take things off: the startup line's file is emptied
-      // first, in the same command, so the line can't load the old look
-      // back (R3-H1); the new look then goes in by eval on a clean state,
-      // and into the file on its "ok".
+      // first (a blocking write, done before the reload goes), so the line
+      // can't load the old look back (R3-H1); the new look then goes in by
+      // eval on a clean state, and into the file on its "ok".
       if (typeof request.lookText === "string") {
         root.writeLookFile(request.lookText)
         root.lastGoodLook = request.lookText
+        // Hyprland has nothing of Tracery's after this reload: no earlier
+        // look stands in if the new one is refused (R5 nit).
+        root.lastGoodCode = ""
       }
       root.reloadPending = true
     }
@@ -1004,6 +1042,8 @@ Item {
       if (event) root.hyprEvent(String(event.name))
     }
   }
+  property string lastNoteNonce: ""
+  property real lastNoteAt: 0
   // Hyprland's events (by name; the test calls this too).
   function hyprEvent(name) {
     if (name === "configreloaded") root.configReloaded()
@@ -1087,8 +1127,19 @@ Item {
     // fresh one counts (a few seconds: this event follows the load), and it
     // isn't cleared, so two events close together both see it.
     loadedFile.reload()
-    var loaded = /^line (\S+) (\d+)$/.exec(String(loadedFile.text() || "").trim())
+    var loaded = /^line (\S+) (\d+)(?: (\S+))?$/.exec(String(loadedFile.text() || "").trim())
     var fresh = !!loaded && Math.abs(Date.now() / 1000 - parseInt(loaded[2], 10)) <= 5
+    // Each load's note has its own nonce: one already taken counts again
+    // only within 1.5 s (the same load's second event), so a reload where
+    // the line didn't run (looknfeel.lua failing before it) isn't read as
+    // the last one's (R5-L2).
+    var nonce = loaded && loaded[3] ? loaded[3] : ""
+    var now = Date.now()
+    if (fresh && nonce !== "" && nonce === root.lastNoteNonce && now - root.lastNoteAt > 1500) fresh = false
+    if (fresh && nonce !== root.lastNoteNonce) {
+      root.lastNoteNonce = nonce
+      root.lastNoteAt = now
+    }
     if (root.settings !== null && fresh && loaded[1] === Generator.lookSig(root.settings, { version: root.version, leaves: root.leaves })) {
       console.log("tracery: the startup line loaded the look; nothing to send")
       root.applyState = "applied"
@@ -1121,11 +1172,14 @@ Item {
   // writes Omarchy's own file and only if the widget isn't there. Only ever
   // on a user's request.
   function setIcon(on) {
-    if (on && root.widgetCopies === 0) {
+    var result = root.setSetting("icon", on === true)
+    // Back on the bar only once the setting is saved (a refused save would
+    // put back a widget that stays hidden: R5 nit).
+    if (on && root.widgetCopies === 0 && result.indexOf("not saved") !== 0) {
       console.log("tracery: putting the widget back on the top bar")
       Quickshell.execDetached(["omarchy-shell", "shell", "putBarWidget", root.pluginId, "{}"])
     }
-    return root.setSetting("icon", on === true)
+    return result
   }
 
   // shell.json's plugins list (read, never written): on an `omarchy plugin
@@ -1291,14 +1345,21 @@ Item {
     // Hyprland's next reload, and that's said (R3-L4).
     + "case \"$r\" in true) ;; false) exit 0 ;; *) notify-send -a Tracery \"Tracery couldn't take its look off\" "
     + "\"Hyprland didn't answer. The look goes at its next reload (save any file in ~/.config/hypr, or log out and in).\"; exit 0 ;; esac; "
-    + "sh -c \"$3\" && { notify-send -a Tracery \"Tracery is off; its look stays for now\" "
+    // Reloads held: no reload could happen anyway, so a new copy (a shell
+    // restarted by an update) gets longer to take over before anything is
+    // said (R5-L5).
+    + "sh -c \"$3\" && { n=0; while [ \"$n\" -lt $(($4 * 5)) ]; do t=; read -r t p < \"$1/running\" 2>/dev/null; "
+    + "[ -n \"$t\" ] && [ \"$t\" != \"$2\" ] && exit 0; sleep 0.25; n=$((n + 1)); done; "
+    + "notify-send -a Tracery \"Tracery is off; its look stays for now\" "
     + "\"Hyprland's reloads are held (an Omarchy update, or auto-reload switched off), so the look goes at Hyprland's next reload.\"; exit 0; }; "
     + "timeout 3 hyprctl reload >/dev/null 2>&1; sleep 0.3; "
     // A reload Hyprland refused (a syntax error in its config) still
-    // answers "ok" and keeps the old Lua state: check, and say so (R2-F6).
-    + "r=$(timeout 3 hyprctl repl \"$q\" 2>/dev/null); "
-    + "[ \"$r\" = true ] && notify-send -a Tracery \"Tracery couldn't take its look off\" "
-    + "\"Hyprland didn't reload (does its config have an error?). The look goes at its next reload.\"; exit 0",
+    // answers "ok" and keeps the old Lua state: said when the config has
+    // errors after it (R2-F6), read with `configerrors`, which leaves the
+    // list as it is (a repl would empty it: R5-L1).
+    + "e=$(timeout 3 hyprctl -j configerrors 2>/dev/null | jq -r '.[]' 2>/dev/null | tr -d '[:space:]'); "
+    + "[ -n \"$e\" ] && notify-send -a Tracery \"Tracery's look may still be on\" "
+    + "\"Hyprland's config has errors (hyprctl configerrors): if it didn't reload, the look goes at its next reload that works.\"; exit 0",
     "sh", root.runDir, root.runToken, root.reloadHeld, String(root.takeoverChecks)])
   }
 
@@ -1306,6 +1367,8 @@ Item {
     console.log("tracery: started " + root.version)
     Registry.service = root
     root.markRunning()
+    // look.lua's folder now, so its first write never waits on it (R5-L4).
+    if (!lookFolder.running) lookFolder.running = true
     root.send({ kind: "leaves" })
   }
 

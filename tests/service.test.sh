@@ -40,6 +40,7 @@ ln -s /usr/share/omarchy/shell/Ui "$dir/cfg/Ui"
 #   getoption-fails `getoption misc:disable_autoreload` answers nothing
 #   repl-silent     the undo condition's repl answers nothing (Hyprland busy)
 #   shadow-live     "range|power|gradient": what getoption answers for the shadow
+#   config-errors   what configerrors answers (a JSON list; none: [""])
 #   dispatch-set-hang / dispatch-unset-fails   Try it's dispatches misbehave
 # Omarchy's Style reads `hyprctl -j getoption` too, which is allowed.
 cat > "$dir/bin/hyprctl" <<EOF
@@ -55,6 +56,7 @@ case "\$1" in
     exit 0 ;;
   -j)
     if [ "\$2" = activewindow ]; then cat "$dir/active-window" 2>/dev/null; exit 0; fi
+    if [ "\$2" = configerrors ]; then echo "hyprctl configerrors" >> "$dir/calls.txt"; cat "$dir/config-errors" 2>/dev/null || echo '[""]'; exit 0; fi
     # The live shadow: shadow-live holds "range|power|gradient".
     if [ "\$2" = getoption ] && [ -e "$dir/shadow-live" ]; then
       IFS='|' read -r sr sp sc < "$dir/shadow-live"
@@ -142,6 +144,10 @@ ShellRoot {
     function service(on: bool): string { svcLoader.active = on; return String(!!svc) }
     function reloaded(): string { svc.configReloaded(); return "ok" }
     function event(name: string): string { svc.hyprEvent(name); return "ok" }
+    // (qs ipc reads "show" as its own word: the icon command by its function.)
+    function iconShow(): string { return svc.setIcon(true) }
+    // Two saves in one tick, as the panel makes them (R5-M1).
+    function twoSaves(): string { return svc.setSetting("motion.duration", 0.5) + "," + svc.setSetting("motion.bounce", 0.4) }
     // A try that hung with its window maximized: the watchdog's work.
     function tryHung(address: string): string { svc.trying = true; svc.tryUndo = svc.tryCode("unset", address); svc.tryTimeout(); return "ok" }
     function setting(path: string, json: string): string { return svc.setSetting(path, JSON.parse(json)) }
@@ -253,6 +259,15 @@ check "...and nothing is sent on the next reload (no loop)" "$(( $(evals) - n ))
 check "...said again only because a look worked in between (R1-L5)" "$(grep -c "couldn't apply your look.*no such animation leaf" "$dir/calls.txt")" "2"
 printf '{"motion": {"moves": "spring", "open": "grow"}}\n' > "$cfg"; settle 0.9
 check "a new look is tried again" "$(st .state),$(last_eval | grep -c gnomed)" "applied,2"
+
+# Failures that an answer interrupts aren't "in a row" (R5-T).
+mv "$dir/bin/hyprctl" "$dir/hyprctl.real"
+fail_hyprctl() { printf '#!/bin/sh\ncase "$1" in eval) echo "hyprctl eval" >> "%s/calls.txt"; exit 3 ;; *) exec "%s/hyprctl.real" "$@" ;; esac\n' "$dir" "$dir" > "$dir/bin/hyprctl"; chmod +x "$dir/bin/hyprctl"; }
+fail_hyprctl; tt reloaded >/dev/null; settle 0.4; tt reloaded >/dev/null; settle 0.4
+cp "$dir/hyprctl.real" "$dir/bin/hyprctl"; tt reloaded >/dev/null; settle 0.4
+fail_hyprctl; tt reloaded >/dev/null; settle 0.4; tt reloaded >/dev/null; settle 0.4
+check "two failures, an answer, two failures: not three in a row, nothing said" "$(grep -c "can't reach Hyprland" "$dir/calls.txt")" "0"
+mv "$dir/hyprctl.real" "$dir/bin/hyprctl"; tt reloaded >/dev/null; settle 0.4
 
 # No answer from Hyprland: not the look's fault, nothing reloaded.
 printf '#!/bin/sh\nexit 1\n' > "$dir/reply-eval.sh"
@@ -432,6 +447,15 @@ rm -f "$dir/active-window"; n=$(grep -c 'Focus a window first' "$dir/calls.txt")
 ipc tryMotion >/dev/null; settle 1.2
 check "...no focused window: nothing sent, and said" "$(cat "$dir/dispatches.txt" 2>/dev/null | wc -l),$(( $(grep -c 'Focus a window first' "$dir/calls.txt") - n ))" "0,1"
 
+# Two saves in one tick keep both (R5-M1).
+printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 0.9
+check "two saves in one tick: both said and both kept" "$(tt twoSaves),$(file .motion.duration),$(file .motion.bounce)" "saved,saved,0.5,0.4"
+# A window Sash maximized isn't tried: moving it would un-maximize it (R5-M2).
+echo '{"address": "0x5a5", "fullscreen": 0, "floating": true, "at": [0, 0], "tags": ["omarchy-floating-workspace", "sash-maximized*"]}' > "$dir/active-window"; rm -f "$dir/dispatches.txt"
+ipc tryMotion >/dev/null; settle 1.2
+check "a window Sash maximized: not moved, and said" "$(cat "$dir/dispatches.txt" 2>/dev/null | wc -l),$(grep -c 'The focused window is maximized' "$dir/calls.txt")" "0,1"
+rm -f "$dir/active-window"
+
 # The shadow after a window opens or floats (R3-G8, R4-L2): compared with
 # what the chunk recorded setting, all of it, the colour too.
 printf '{"floating": {"shadow": {"enabled": true, "range": 16, "power": 3, "colors": ["red"], "opacity": 0.5}}}\n' > "$cfg"; settle 0.9
@@ -525,6 +549,15 @@ check "...a second config-reloaded event straight after: still nothing sent" "$(
 echo "line $sig $(( $(date +%s) - 8 ))" > "$dir/run/tracery/loaded"; n=$(evals)
 tt reloaded >/dev/null; settle 0.4
 check "...a note from an earlier load (8 s old): Tracery applies" "$(( $(evals) - n ))" "1"
+# Each load's note is taken once: the same nonce later (a reload where the
+# line didn't run) isn't (R5-L2).
+echo "line $sig $(date +%s) n1" > "$dir/run/tracery/loaded"; n=$(evals)
+tt reloaded >/dev/null; settle 0.4; tt reloaded >/dev/null; settle 0.3
+check "...a load's note: stood aside, for its second event too" "$(( $(evals) - n ))" "0"
+sleep 1.3; echo "line $sig $(date +%s) n1" > "$dir/run/tracery/loaded"; tt reloaded >/dev/null; settle 0.4
+check "...the same note at a later reload (the line didn't run then): Tracery applies" "$(( $(evals) - n ))" "1"
+echo "line $sig $(date +%s) n2" > "$dir/run/tracery/loaded"; n=$(evals); tt reloaded >/dev/null; settle 0.4
+check "...a new load's note: stood aside again" "$(( $(evals) - n ))" "0"
 echo "line 00000000-0 $(date +%s)" > "$dir/run/tracery/loaded"; n=$(evals)
 tt reloaded >/dev/null; settle 0.4
 check "...an older look from the line: Tracery applies the current one" "$(( $(evals) - n ))" "1"
@@ -578,7 +611,9 @@ tt service true >/dev/null; settle 1
 echo 4 > "$dir/hypr-keys"; mkdir -p "$dir/guard"; : > "$dir/guard/none"; r=$(calls 'hyprctl reload')
 tt service false >/dev/null; settle 0.8
 check "turned off during an Omarchy update (the reload guard's state file): no reload (R1-H1)" "$(( $(calls 'hyprctl reload') - r ))" "0"
-check "...and that's said: the look stays until the next reload (R3-L4)" "$(grep -c "Hyprland's reloads are held" "$dir/calls.txt")" "1"
+check "...nothing said yet: a new copy gets longer to take over while reloads are held (R5-L5)" "$(grep -c "Hyprland's reloads are held" "$dir/calls.txt")" "0"
+settle 1.2
+check "...and when none comes, that's said: the look stays until the next reload (R3-L4)" "$(grep -c "Hyprland's reloads are held" "$dir/calls.txt")" "1"
 rm -f "$dir/guard/none"; tt service true >/dev/null; settle 1
 : > "$dir/autoreload-off"; r=$(calls 'hyprctl reload')
 tt service false >/dev/null; settle 0.8
@@ -609,9 +644,11 @@ rm -f "$dir/reply-repl"
 # Turned off while Hyprland refuses reloads (its config has a syntax
 # error): the look stays, and that's said (R2-F6).
 tt service true >/dev/null; settle 1; echo 4 > "$dir/hypr-keys"; : > "$dir/reload-refused"
+echo '["hyprland.lua:3: syntax error"]' > "$dir/config-errors"; q=$(calls 'hyprctl repl')
 tt service false >/dev/null; settle 1.2
-check "turned off but Hyprland refused the reload: said" "$(grep -c "Hyprland didn't reload (does its config have an error" "$dir/calls.txt")" "1"
-rm -f "$dir/reload-refused" "$dir/hypr-keys"
+check "turned off but Hyprland refused the reload: said (read from configerrors)" "$(grep -c "Hyprland's config has errors" "$dir/calls.txt")" "1"
+check "...and no repl after the reload, which would empty that list (R5-L1)" "$(( $(calls 'hyprctl repl') - q ))" "1"
+rm -f "$dir/reload-refused" "$dir/hypr-keys" "$dir/config-errors"
 
 # Started on a broken file: nothing new applied at all.
 printf '{nope\n' > "$cfg"; n=$(evals)
@@ -620,6 +657,8 @@ check "started on a broken file: nothing is applied" "$(st .hasSettings),$(( $(e
 check "...and the line's file holds no look (not an earlier session's: R4-L3)" "$(grep -c 'local steps = {' "$home/.local/state/tracery/look.lua"),$(grep -c '{ key = "' "$home/.local/state/tracery/look.lua")" "1,0"
 tt reloaded >/dev/null; settle 0.4
 check "...not even after a config reload" "$(( $(evals) - n ))" "0"
+p0=$(calls 'putBarWidget')
+check "icon show while the file is broken: refused, and the widget isn't put back" "$(tt iconShow | cut -c1-9),$(( $(calls 'putBarWidget') - p0 ))" "not saved,0"
 
 check "the command's status is JSON" "$(XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" call tracery status 2>/dev/null | jq -r .version)" "0.1.0"
 

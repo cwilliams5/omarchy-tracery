@@ -228,3 +228,19 @@ test("a look's or profile's name counts only while the settings are it (R4-F8)",
   // Omarchy's look sets nothing: worn when nothing is set.
   assert.strictEqual(L.wornLook(L.wear({ motion: { moves: "spring" } }, "omarchy").data), "omarchy")
 })
+
+test("a hand edit under a stale look name counts as one's own: kept before the next look (R5-L3)", () => {
+  const edited = Object.assign({}, L.wear({}, "lively").data)
+  edited.motion = Object.assign({}, edited.motion, { duration: 0.9 })
+  assert.strictEqual(edited.look, "lively", "the file still names the look")
+  const r = L.wearKeeping(edited, "calm")
+  assert.strictEqual(r.kept, true)
+  assert.strictEqual(r.data.profiles.find((p) => p.name === L.KEPT).motion.duration, 0.9)
+})
+
+test("a class with a lone surrogate is refused (no character; invalid UTF-8 in a pattern)", () => {
+  for (const c of ["a\ud800b", "\udc00x", "x\ud800"]) {
+    assert.strictEqual(S.read(JSON.stringify({ apps: [{ class: c }] })).settings.apps.length, 0, JSON.stringify(c))
+  }
+  assert.strictEqual(S.read(JSON.stringify({ apps: [{ class: "a\ud83d\ude00b" }] })).settings.apps.length, 1, "a real pair is fine")
+})

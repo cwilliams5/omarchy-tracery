@@ -59,7 +59,7 @@ test("with Tracery running, it applies the look, as the line, and says which loo
   assert.strictEqual(r.tracery.loaded_by, "line")
   assert.deepStrictEqual(r.tracery.keys, ["anim:windowsMove", "anim:workspaces", "opt:decoration.glow", "anim:glowangle"])
   const note = fs.readFileSync(path.join(rt, "tracery/loaded"), "utf8")
-  assert.match(note, /^line \S+ \d+\n$/)
+  assert.match(note, /^line \S+ \d+ \S+\n$/, "fingerprint, time, and the load's nonce")
   assert.strictEqual(note.split(" ")[1], G.lookSig(LOOK, META))
   assert.ok(Math.abs(Number(note.trim().split(" ")[2]) - Date.now() / 1000) < 5, "the time of the load")
   assert.strictEqual(fs.readFileSync(path.join(rt, "tracery/status"), "utf8"), "applied 4\n")
@@ -203,4 +203,14 @@ test("a looknfeel.lua with a multi-line top-level return is refused too (R4-M1)"
   }
   // A return inside a function (indented) is no top-level return.
   assert.strictEqual(L.add("local function f()\n  return 1\nend\nhl.config({})\n").ok, true)
+})
+
+test("each load's note has a nonce of its own (R5-L2)", () => {
+  const notes = []
+  for (let i = 0; i < 3; i++) {
+    const rt = runtime(true)
+    run(["dofile:" + OMARCHY_LOOK, "dofile:" + lookFile(LOOK)], { HOME: home(), XDG_RUNTIME_DIR: rt })
+    notes.push(fs.readFileSync(path.join(rt, "tracery/loaded"), "utf8").trim().split(" ")[3])
+  }
+  assert.strictEqual(new Set(notes).size, 3, notes.join(" "))
 })

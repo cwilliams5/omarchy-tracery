@@ -298,15 +298,15 @@
   {
     "name": "c6-no-way-back",
     "file": "Service.qml",
-    "find": "    if (on && root.widgetCopies === 0) {",
+    "find": "    if (on && root.widgetCopies === 0 && result.indexOf(\"not saved\") !== 0) {",
     "replace": "    if (false) {",
     "why": "a widget dragged off can't be brought back"
   },
   {
     "name": "c6-putback-always",
     "file": "Service.qml",
-    "find": "    if (on && root.widgetCopies === 0) {",
-    "replace": "    if (on) {",
+    "find": "    if (on && root.widgetCopies === 0 && result.indexOf(\"not saved\") !== 0) {",
+    "replace": "    if (on && result.indexOf(\"not saved\") !== 0) {",
     "why": "the way back writes Omarchy's layout even when the widget is on the bar"
   },
   {
@@ -411,8 +411,8 @@
   {
     "name": "r2-no-takeover-wait",
     "file": "Service.qml",
-    "find": "    + \"[ -n \\\"$t\\\" ] && [ \\\"$t\\\" != \\\"$2\\\" ] && exit 0; sleep 0.25; n=$((n + 1)); done; \"",
-    "replace": "    + \"sleep 0.25; n=$((n + 1)); done; \"",
+    "find": "    + \"n=0; while [ \\\"$n\\\" -lt \\\"$4\\\" ]; do t=; read -r t p < \\\"$1/running\\\" 2>/dev/null; \"\n    + \"[ -n \\\"$t\\\" ] && [ \\\"$t\\\" != \\\"$2\\\" ] && exit 0; sleep 0.25; n=$((n + 1)); done; \"",
+    "replace": "    + \"n=0; while [ \\\"$n\\\" -lt \\\"$4\\\" ]; do t=; read -r t p < \\\"$1/running\\\" 2>/dev/null; \"\n    + \"sleep 0.25; n=$((n + 1)); done; \"",
     "why": "a shell restart reloads Hyprland and flashes Omarchy's look (R2-G2)"
   },
   {
@@ -713,8 +713,8 @@
   {
     "name": "r3-teardown-held-silent",
     "file": "Service.qml",
-    "find": "    + \"sh -c \\\"$3\\\" && { notify-send -a Tracery",
-    "replace": "    + \"sh -c \\\"$3\\\" && exit 0; false && { notify-send -a Tracery",
+    "find": "    + \"notify-send -a Tracery \\\"Tracery is off; its look stays for now\\\" \"",
+    "replace": "    + \"true || notify-send -a Tracery \\\"Tracery is off; its look stays for now\\\" \"",
     "why": "turned off during an update, the look stays and nothing says so (R3-L4)"
   },
   {
@@ -891,5 +891,61 @@
     "find": "  if (name === KEPT) return { ok: false",
     "replace": "  if (false) return { ok: false",
     "why": "the kept slot's name can be typed for a profile (R4-F2)"
+  },
+  {
+    "name": "r5-save-race",
+    "file": "Service.qml",
+    "find": "    if (root.writing) return\n",
+    "replace": "",
+    "why": "two saves in one tick lose the first (R5-M1)"
+  },
+  {
+    "name": "r5-try-sash-maximized",
+    "file": "Service.qml",
+    "find": "      if (Array.isArray(w.tags) && w.tags.some(function(t) { return /maximized/.test(String(t)) })) return root.tryDone(\"maximized\")\n",
+    "replace": "",
+    "why": "Try it un-maximizes a window Sash maximized (R5-M2)"
+  },
+  {
+    "name": "r5-teardown-repl-after",
+    "file": "Service.qml",
+    "find": "    + \"e=$(timeout 3 hyprctl -j configerrors 2>/dev/null | jq -r '.[]' 2>/dev/null | tr -d '[:space:]'); \"",
+    "replace": "    + \"r=$(timeout 3 hyprctl repl \\\"$q\\\" 2>/dev/null); e=; [ \\\"$r\\\" = true ] && e=x; \"",
+    "why": "turning Tracery off empties the config-error list (R5-L1)"
+  },
+  {
+    "name": "r5-nonce-ignored",
+    "file": "Service.qml",
+    "find": "    if (fresh && nonce !== \"\" && nonce === root.lastNoteNonce && now - root.lastNoteAt > 1500) fresh = false\n",
+    "replace": "",
+    "why": "a reload where the line didn't run reads the last load's note (R5-L2)"
+  },
+  {
+    "name": "r5-own-by-raw-name",
+    "file": "Looks.js",
+    "find": "  if (wornLook(data) !== \"\" || wornProfile(data) !== \"\") return false\n",
+    "replace": "  if ((typeof data.look === \"string\" && data.look !== \"\") || (typeof data.profile === \"string\" && data.profile !== \"\")) return false\n",
+    "why": "a hand edit under a stale look name is lost to the next look (R5-L3)"
+  },
+  {
+    "name": "r5-icon-before-save",
+    "file": "Service.qml",
+    "find": "    if (on && root.widgetCopies === 0 && result.indexOf(\"not saved\") !== 0) {\n",
+    "replace": "    if (on && root.widgetCopies === 0) {\n",
+    "why": "a widget put back for a save that was refused stays hidden"
+  },
+  {
+    "name": "r5-surrogate-class",
+    "file": "Settings.js",
+    "find": "        && !/[\\ud800-\\udbff](?![\\udc00-\\udfff])|(?:^|[^\\ud800-\\udbff])[\\udc00-\\udfff]/.test(value)) return { ok: true, value: value }",
+    "replace": "        ) return { ok: true, value: value }",
+    "why": "a class with a lone surrogate reaches the pattern as invalid UTF-8"
+  },
+  {
+    "name": "r5-held-no-longer-wait",
+    "file": "Service.qml",
+    "find": "    + \"[ -n \\\"$t\\\" ] && [ \\\"$t\\\" != \\\"$2\\\" ] && exit 0; sleep 0.25; n=$((n + 1)); done; \"\n    + \"notify-send",
+    "replace": "    + \"sleep 0.25; n=$((n + 1)); done; \"\n    + \"notify-send",
+    "why": "a shell restarted slowly while reloads are held is told Tracery is off (R5-L5)"
   }
 ]

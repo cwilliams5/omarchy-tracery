@@ -677,9 +677,9 @@ function chunk(settings, meta) {
     // Which look the line loaded, for the service: it stands aside when
     // that's the current one (no eval after the reload).
     lines.push("    local loaded = io.open(run .. \"/tracery/loaded\", \"w\")")
-    // With the time of the load: the service trusts only a fresh note, and
-    // keeps it, so two config-reloaded events close together both see it.
-    lines.push("    if loaded then loaded:write(\"line \", look, \" \", tostring(os.time()), \"\\n\") loaded:close() end")
+    // With the time of the load and a nonce of its own: the service trusts
+    // only a fresh note, and each load's once (R5-L2).
+    lines.push("    if loaded then loaded:write(\"line \", look, \" \", tostring(os.time()), \" \", (tostring({}):gsub(\"^table: \", \"\")), string.format(\"%x\", math.random(0, 2147483647)), \"\\n\") loaded:close() end")
   }
   lines.push("  end")
   if (!line) lines.push("  if #failed > 0 then error(\"tracery: \" .. table.concat(failed, \"; \"), 0) end")

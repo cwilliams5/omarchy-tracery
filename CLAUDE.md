@@ -323,8 +323,13 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   3 s for a new copy's marker (a shell restart or plugin update: the new
   copy keeps the look, no reload, no flash), then, unless the status file
   says nothing is applied, reloads Hyprland only if the `tracery` global
-  sets something, and not past the guard; when the guard holds reloads or
-  Hyprland doesn't answer, it says the look stays until the next reload.
+  sets something, and not past the guard; when the guard holds reloads it
+  waits 15 s more for a new copy (an update restarting the shell; no
+  reload could happen anyway), then says the look stays until the next
+  reload, as it does when Hyprland doesn't answer. After its reload it
+  reads `hyprctl configerrors` (which leaves the list as it is) and says
+  so if the config has errors: a refused reload keeps the old look (R2-F6,
+  R5-L1).
   A hyprctl that can't start (Quickshell sends no "exited") is caught by a
   7 s watchdog, and a look over 120 KB (one argument; Linux's limit is
   128 KiB) is refused, not sent. Rule fingerprints are hashes.
@@ -354,8 +359,9 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   current look, the service sends nothing after the reload: no eval
   (config errors stay listed), no flash of Omarchy's look, and Omarchy's
   toggles load after it. (All of this when the line ran in that reload:
-  the note is trusted for 5 s, and removing the line through Tracery clears
-  it; a line taken out by hand within 5 s of a load is the one gap.) A
+  the note is trusted for 5 s, and each load's note carries a nonce the
+  service takes once, again only within 1.5 s for the same load's second
+  event (R5-L2); removing the line through Tracery clears it.) A
   change that takes something away still costs
   one reload with Omarchy's look for a moment: that reload empties
   `look.lua` first (R3-H1: the line would load the old look back), and the
@@ -403,10 +409,15 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   workspace over, without motion (R4-F4). The address is checked to be
   hex; the command that puts the window back is kept until it's sent, so
   a teardown in between, a `set` with no answer or the watchdog send it.
-  Never a fullscreen window; nothing without a focused one; a failed
-  put-back is said.
+  Never a fullscreen or maximized window (Sash's `sash-maximized` tag:
+  moving it is Sash's drag-to-restore, R5-M2); nothing without a focused
+  one; a failed put-back is said.
+- **`tracery.json` is written with blocking writes,** and nothing re-reads
+  it while a write is in flight: a second save straight after a first
+  found the old text on disk and reverted the first (R5-M1).
 - **`look.lua` has one writer** (a blocking file write, so the emptied file
-  is in place before the reload that follows it, R4-L5); the running
+  is in place before the reload that follows it, R4-L5; its folder is made
+  at start, and that reload waits for it, R5-L4); the running
   marker is written and removed under `flock` on the runtime folder's
   lock, since a plugin reload runs the old copy's teardown and the new
   copy's start at once.

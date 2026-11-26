@@ -226,8 +226,9 @@ function deleteProfile(data, name) {
 // or profile worn as it is), and hold anything.
 function ownSettings(data) {
   if (data === null || typeof data !== "object" || Array.isArray(data)) return false
-  if (typeof data.look === "string" && data.look !== "") return false
-  if (typeof data.profile === "string" && data.profile !== "") return false
+  // By the checked names: a look or profile named in the file whose
+  // settings were edited since is the user's own now (R5-L3).
+  if (wornLook(data) !== "" || wornProfile(data) !== "") return false
   for (var i = 0; i < SECTIONS.length; i++) {
     var section = data[SECTIONS[i]]
     if (section !== null && typeof section === "object" && Object.keys(section).length > 0) return true

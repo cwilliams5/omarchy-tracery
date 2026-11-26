@@ -772,6 +772,57 @@ Fit (beats the rice-review bar; nothing critical):
   helper, the shipped takeover and held-notice timings untested.
   Fixed in CLAUDE.md (hand tuning, Status, the panel, Try it); C1 and C7 ticked. Tests: the widget's Tab and Esc; the paste cut at 65 537 characters before it reaches Tracery; the nested test runs the shipped 3 s takeover. The held notice's two minutes stays shortened in tests (a two-minute wait).
 
+## Strict review, round 5 (2026-11-26)
+
+Reports: `~/Work/tracery-review/tracery-review5-safety.md`,
+`tracery-review5-fit.md`. Reviewed tree: 4ab0988 (after round 4's fixes).
+
+Safety (every rice-review class holds; no critical or high):
+
+- [x] R5-M1 (medium, reproduced offscreen, confirmed by reading): two saves
+  in one tick lose the first: the settings file's write is asynchronous,
+  and the next save's re-read takes the old text on disk for an outside
+  edit and reverts to it ("saved" said for both). Two sliders within
+  250 ms, or a slider then a look, profile or Save. Fix: blocking writes,
+  and no re-read while a write is in flight.
+  Fixed (`blockWrites` on tracery.json, `writing` guards the re-read). Test: service (two saves in one tick keep both); mutant.
+- [x] R5-M2 (medium, reproduced with Sash 1.0.0 in nested): Try it's 80 px
+  move on a Sash-maximized window is Sash's drag-to-restore: the window
+  ends at normal size. Fix: a maximized window (Sash's tag, or Hyprland's
+  own) isn't tried; said.
+  Fixed: any tag with "maximized" in it, and Hyprland's own fullscreen states, aren't tried. Test: service (a window with `sash-maximized*`: no dispatch, said); mutant.
+- [x] R5-L1 (low, nested): turning Tracery off empties `hyprctl
+  configerrors` (the teardown's second repl, after its reload). Fix: the
+  check after the reload reads `configerrors` instead (read-only).
+  Fixed. Test: service (one repl, before the reload; the refused reload said from configerrors); mutant.
+- [x] R5-L2 (low, nested): the line's note is trusted for 5 s even when the
+  line didn't run in that reload (looknfeel.lua raising before it). Fix:
+  each load's note carries a nonce; the service takes a nonce once (and
+  again only within 1.5 s, the same load's second event).
+  Fixed (the note's nonce: a table address and a random number from the load). Tests: node (three loads, three nonces), service (taken, the same load's second event, the same nonce later applies, a new one stands aside); mutant.
+- [x] R5-L3 (low, node): a hand edit under a stale look name: the next
+  look kept nothing. Fix: "one's own" judged by the checked names.
+  Fixed (`ownSettings` uses `wornLook`/`wornProfile`). Test: node; mutant.
+- [x] R5-L4 (low): a new instance's first look.lua write waits on mkdir, and
+  a "reload needed" reload could beat it. Fix: the folder made at start;
+  that reload waits for it.
+  Fixed (mkdir at start; the reload deferred until the folder exists, before it's marked running).
+- [x] R5-L5 (low): wrong words: a broken tracery.json at a takeover says
+  Omarchy's look is shown (the previous look is); a shell restart slower
+  than 3 s while the guard holds says "Tracery is off". Fix: "the look
+  stays as it is"; while reloads are held the teardown waits longer for a
+  new copy (no reload could happen anyway) before saying anything.
+  Fixed (the notice's words; the held wait, 15 s shipped, scaled with the takeover setting in tests). Tests: service (nothing said at first, said after), nested (the shipped timings); mutant.
+- [x] R5 nits: the stand-in after a "reload needed" reload; one backup slot
+  and backup failures unsaid; `putBarWidget` before a save that may be
+  refused; lone surrogates in classes; profile names with markup in
+  notifications. (A failed atomic commit reported as saved is Quickshell's.)
+  Fixed: `lastGoodCode` emptied with the reload that empties the line's file; backups queued, written blocking, a failure said once; `putBarWidget` only after the save (service test: refused while the file is broken, nothing put back); lone surrogates refused (node); profile names escaped in the notification.
+- [x] R5-T: nothing makes two saves in one tick; Try it never with Sash;
+  the error list after the teardown; three failures in a row tested only
+  consecutively (a counter-reset mutant survived).
+  Done: two saves in one tick, a Sash-maximized window, the repl count around the teardown's reload, failures an answer interrupts (two, an answer, two: nothing said).
+
 ## Findings to decide with Cody
 
 - **Decided with Cody, 2026-11-26:** the startup line stays optional for
