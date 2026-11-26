@@ -709,7 +709,7 @@ Item {
             RowLayout {
               Layout.fillWidth: true
               spacing: root.gap
-              Note { text: "See it on a real window: the focused one is maximized and put back." }
+              Note { text: "See it on a real window: the focused one moves (maximized, or a step aside if it floats) and goes back." }
               Button {
                 objectName: "try"
                 text: "Try it"
