@@ -316,3 +316,28 @@ test("the glow takes the theme's own gradient angle (not a fixed 45)", () => {
   const r = run(["dofile:" + OMARCHY_LOOK, "dofile:" + fixture, "eval:" + writeChunk(chunk(look({ "tiled.glow.enabled": true })))], { HOME: dir })
   assert.deepStrictEqual(r.config["decoration.glow.color"], { colors: ["0xcc112233", "0xcc445566"], angle: 90 })
 })
+
+test("no chunk holds a name hyprctl routes on, whatever an app calls itself (R2-F3)", () => {
+  // hyprctl/src/main.cpp: fullRequest.contains("/...") picks the request's
+  // destination before "/eval" is looked at.
+  const routed = ["/instances", "/rollinglog", "/--batch", "/hyprpaper", "/hyprsunset", "/switchxkblayout", "/seterror",
+    "/setprop", "/plugin", "/dismissnotify", "/notify", "/output", "/setcursor", "/dispatch", "/keyword", "/decorations", "/--help", "/repl"]
+  const looks = [S.defaults(), look({ "motion.moves": "spring", "tiled.glow.enabled": true, "tiled.border.enabled": true, "tiled.dim.enabled": true,
+    "floating.border.same": false, "floating.shadow.enabled": true })]
+  for (const base of looks) {
+    const s = JSON.parse(JSON.stringify(base))
+    s.apps = routed.map((name) => ({ class: "app" + name + "/x", open: "fade", animate: true, dim: false }))
+    const text = G.chunk(s, { version: "0.1.0" })
+    for (const name of routed) assert.ok(!text.includes(name), name)
+    assert.ok(!text.includes("/eval"))
+    const r = run(["dofile:" + OMARCHY_LOOK, "eval:" + writeChunk(text)], { HOME: home() })
+    assert.deepStrictEqual(r.errors, [])
+    assert.strictEqual(r.rules["tracery-app-0"].match.class, "app\\/instances\\/x", "the class itself is kept exactly")
+  }
+})
+
+test("a Hyprland whose version can't be read: steps that need a newer one are left out", () => {
+  const r = steps(look({ "tiled.glow.enabled": true, "floating.glow.same": false }), { HOME: home(), STUB_HYPRLAND_VERSION: "unknown" })
+  assert.strictEqual(r.rules["tracery-floating-glow"], undefined)
+  assert.match(r.tracery.status, /rule:floating-glow \(needs Hyprland 0\.57\.0\)/)
+})

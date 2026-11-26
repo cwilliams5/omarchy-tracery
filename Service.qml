@@ -312,10 +312,11 @@ Item {
       lookFileView.setText(text)
     }
   }
-  function writeLookFile() {
-    if (root.settings === null) return
-    var text = Generator.lookFile(root.settings, { version: root.version, leaves: root.leaves })
-    if (text === root.lookWritten) return
+  // The look file for the last look Hyprland took (R2-F1): written after an
+  // "ok", never before, so the line never reloads a look Hyprland refused.
+  property string lastGoodLook: ""
+  function writeLookFile(text) {
+    if (!text || text === root.lookWritten) return
     root.lookWritten = text
     root.lookPending = text
     if (!lookFolder.running) lookFolder.running = true
@@ -328,6 +329,10 @@ Item {
     id: looknfeelFile
     blockAllReads: true
     printErrors: false
+    // Why the last read failed (-1: it didn't), so an unreadable file is
+    // never taken for an empty one.
+    property int readError: -1
+    onLoadFailed: function(error) { readError = error }
     onSaveFailed: function(error) {
       root.notify("Tracery couldn't change looknfeel.lua", root.looknfeelPath + " couldn't be saved (" + FileViewError.toString(error) + ").")
     }
@@ -336,25 +341,31 @@ Item {
     id: looknfeelBackup
     printErrors: false
   }
+  // looknfeel.lua's text; null when there's none; undefined when it can't
+  // be read (then nothing is written to it).
   function readLooknfeel() {
+    looknfeelFile.readError = -1
     looknfeelFile.path = ""
     looknfeelFile.path = root.looknfeelPath
     var text = looknfeelFile.text()
-    return text !== "" || looknfeelFile.loaded ? text : null
+    if (looknfeelFile.readError !== -1) return looknfeelFile.readError === FileViewError.FileNotFound ? null : undefined
+    return text
   }
   // "ours", "theirs" or "none".
   function startupLineState() {
-    return StartupLine.state(root.readLooknfeel())
+    var text = root.readLooknfeel()
+    return text === undefined ? "unreadable" : StartupLine.state(text)
   }
   function setStartupLine(on) {
     var text = root.readLooknfeel()
+    if (text === undefined) return "not changed: " + root.looknfeelPath + " couldn't be read"
     if (text === null) return "not changed: there's no " + root.looknfeelPath
     var result = on ? StartupLine.add(text) : StartupLine.remove(text)
     if (!result.ok) return "not changed: " + root.looknfeelPath + ": " + result.why
     if (!result.changed) return on ? "already there" : "not there"
-    // The look file first, so the line finds it when Hyprland reloads on
-    // the save.
-    root.writeLookFile()
+    // The look file first (the last look Hyprland took), so the line finds
+    // it when Hyprland reloads on the save.
+    root.writeLookFile(root.lastGoodLook)
     looknfeelBackup.path = root.looknfeelPath + ".tracery-backup"
     looknfeelBackup.setText(text)
     looknfeelFile.setText(result.text)
@@ -393,6 +404,7 @@ Item {
       console.log("tracery: nothing to apply (config reloaded)")
       return
     }
+    var standIn = false
     if (root.failedCodes[code]) {
       if (root.lastGoodCode === "" || root.failedCodes[root.lastGoodCode]) {
         console.log("tracery: not applying a look Hyprland refused (" + reason + ")")
@@ -401,10 +413,11 @@ Item {
       code = root.lastGoodCode
       // (Not known to be empty: a later reload never skips it.)
       empty = false
+      standIn = true
       reason += ", the last look that worked"
     }
-    root.writeLookFile()
-    root.send({ kind: "apply", code: code, empty: empty, label: "applying (" + reason + ")" })
+    var look = standIn ? root.lastGoodLook : Generator.lookFile(root.settings, { version: root.version, leaves: root.leaves })
+    root.send({ kind: "apply", code: code, look: look, empty: empty, label: "applying (" + reason + ")" })
   }
 
   // One hyprctl at a time; a request made meanwhile waits, and only the
@@ -440,7 +453,8 @@ Item {
   readonly property string reloadHeld:
     "[ -e \"${OMARCHY_HYPRLAND_RELOAD_GUARD_STATE_DIR:-/run/omarchy/hyprland-reload-guard}/${HYPRLAND_INSTANCE_SIGNATURE:-none}\" ] && exit 0; "
     + "v=$(timeout 3 hyprctl -j getoption misc:disable_autoreload 2>/dev/null | jq -r .bool 2>/dev/null); "
-    + "[ \"$v\" = true ] && exit 0; exit 1"
+    // Only a clear "false" lets a reload through: no answer counts as held.
+    + "[ \"$v\" = false ] && exit 1; exit 0"
   readonly property string guardedReload:
     "if sh -c '" + root.reloadHeld.replace(/'/g, "'\\''") + "'; then echo held; exit 0; fi; exec timeout 5 hyprctl reload"
 
@@ -482,6 +496,7 @@ Item {
         root.applyState = "waiting"
         root.statusText = "Hyprland's reloads are paused (an Omarchy update?); the change finishes at Hyprland's next reload"
         console.log("tracery: " + root.statusText)
+        heldNotice.restart()
         return
       }
       if (exitCode === 0 && reply === "ok") return
@@ -498,6 +513,8 @@ Item {
     if (exitCode === 0 && reply === "ok") {
       root.applyState = "applied"
       root.lastGoodCode = request.code
+      root.lastGoodLook = request.look || ""
+      root.writeLookFile(root.lastGoodLook)
       root.lastAppliedEmpty = request.empty === true
       root.reloadedForApply = false
       root.unreachable = 0
@@ -566,6 +583,15 @@ Item {
     var meanwhile = root.lastGoodCode !== "" ? "The last look that worked is shown meanwhile." : "Omarchy's look is shown meanwhile."
     root.notifyOnce("apply " + why, "Tracery couldn't apply your look", why + "\n" + meanwhile)
     root.send({ kind: "reload", label: "reloading Hyprland to undo the part that applied" })
+  }
+
+  // A held reload that lasts two minutes (auto-reload switched off for good,
+  // or an update that replaced Hyprland) is said once.
+  Timer {
+    id: heldNotice
+    interval: 120000
+    onTriggered: if (root.applyState === "waiting") root.notifyOnce("held", "Tracery is waiting for Hyprland to reload",
+      "Part of your look waits for Hyprland's next reload: its auto-reload is off (after an Omarchy update, log out and in).")
   }
 
   // A notification, once per `key` until forgetNotices clears it.
@@ -710,10 +736,17 @@ Item {
   // itself without it). Each instance writes its own token and removes the
   // marker only if it still holds that token, so on a shell restart the old
   // instance can't remove the new one's marker, whichever runs first.
-  readonly property string runDir: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/tracery"
+  readonly property string runDir: (Quickshell.env("XDG_RUNTIME_DIR") || (Quickshell.env("HOME") + "/.cache")) + "/tracery"
   readonly property string runToken: String(Date.now()) + "-" + Math.floor(Math.random() * 1e9)
+  // The marker holds the token and the shell's own pid ($PPID of this
+  // child), so the startup line can tell a running shell from a marker a
+  // crashed one left (R2-F2).
+  Process {
+    id: markProc
+    command: ["sh", "-c", "mkdir -p \"$1\" && printf '%s %s\\n' \"$2\" \"$PPID\" > \"$1/running\"", "sh", root.runDir, root.runToken]
+  }
   function markRunning() {
-    Quickshell.execDetached(["sh", "-c", "mkdir -p \"$1\" && printf '%s\\n' \"$2\" > \"$1/running\"", "sh", root.runDir, root.runToken])
+    markProc.running = true
   }
 
   // --- the opt-in Omarchy menu row (MenuRow.js) ------------------------------
@@ -723,6 +756,8 @@ Item {
     id: menuFile
     blockAllReads: true
     printErrors: false
+    property int readError: -1
+    onLoadFailed: function(error) { readError = error }
     property string backupText: ""
     property string pendingWhat: ""
     onSaved: console.log("tracery: Omarchy menu: " + pendingWhat)
@@ -749,17 +784,21 @@ Item {
   }
 
   // The menu file as it is now: its text, or null when there's none.
+  // The menu file's text; null when there's none; undefined when it can't
+  // be read (then nothing is written to it).
   function readMenu() {
+    menuFile.readError = -1
     menuFile.path = ""
     menuFile.path = root.menuPath
     var text = menuFile.text()
-    if (text !== "" || menuFile.loaded) return text
-    return null
+    if (menuFile.readError !== -1) return menuFile.readError === FileViewError.FileNotFound ? null : undefined
+    return text
   }
 
   // "ours", "theirs" or "none" (MenuRow.state).
   function menuRowState() {
-    return MenuRow.state(root.readMenu())
+    var text = root.readMenu()
+    return text === undefined ? "unreadable" : MenuRow.state(text)
   }
 
   // Adds Appearance > Tracery to the Omarchy menu (or takes it out). Only
@@ -767,6 +806,7 @@ Item {
   // what happened, in words.
   function setMenuRow(on) {
     var text = root.readMenu()
+    if (text === undefined) return "not changed: " + root.menuPath + " couldn't be read"
     var result = on ? MenuRow.add(text) : MenuRow.remove(text)
     if (!result.ok) return "not changed: " + root.menuPath + ": " + result.why
     if (!result.changed) return on ? "already there" : "not there"
@@ -798,11 +838,18 @@ Item {
   }
   function undoOnTeardown() {
     Quickshell.execDetached(["sh", "-c",
-    "[ \"$(cat \"$1/running\" 2>/dev/null)\" = \"$2\" ] && rm -f \"$1/running\"; sleep 0.2; "
-    + "r=$(timeout 3 hyprctl repl 'type(rawget(_G, \"tracery\")) == \"table\" and (tracery.loaded_by == \"plugin\" or tracery.loaded_by == \"line\") and #tracery.keys > 0' 2>/dev/null); "
+    "t=; read -r t p < \"$1/running\" 2>/dev/null; [ \"$t\" = \"$2\" ] && rm -f \"$1/running\"; sleep 0.2; "
+    + "q='type(rawget(_G, \"tracery\")) == \"table\" and (tracery.loaded_by == \"plugin\" or tracery.loaded_by == \"line\") and #tracery.keys > 0'; "
+    + "r=$(timeout 3 hyprctl repl \"$q\" 2>/dev/null); "
     + "[ \"$r\" = true ] || exit 0; "
     + "sh -c \"$3\" && exit 0; "
-    + "timeout 3 hyprctl reload >/dev/null 2>&1; exit 0", "sh", root.runDir, root.runToken, root.reloadHeld])
+    + "timeout 3 hyprctl reload >/dev/null 2>&1; sleep 0.3; "
+    // A reload Hyprland refused (a syntax error in its config) still
+    // answers "ok" and keeps the old Lua state: check, and say so (R2-F6).
+    + "r=$(timeout 3 hyprctl repl \"$q\" 2>/dev/null); "
+    + "[ \"$r\" = true ] && notify-send -a Tracery \"Tracery couldn't take its look off\" "
+    + "\"Hyprland didn't reload (does its config have an error?). The look goes at its next reload.\"; exit 0",
+    "sh", root.runDir, root.runToken, root.reloadHeld])
   }
 
   Component.onCompleted: {

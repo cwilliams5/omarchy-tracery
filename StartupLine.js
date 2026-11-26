@@ -13,7 +13,8 @@
 
 var BLOCK = "\n-- >>> tracery: load Tracery's look with Hyprland itself (Tracery's README) >>>\n"
   + "do local s = os.getenv(\"XDG_STATE_HOME\"); if s == nil or s == \"\" then s = os.getenv(\"HOME\") .. \"/.local/state\" end;"
-  + " local f = s .. \"/tracery/look.lua\"; local h = io.open(f, \"r\"); if h then h:close(); dofile(f) end end\n"
+  + " local f = s .. \"/tracery/look.lua\"; local h = io.open(f, \"r\"); if h then h:close(); local ok, err = pcall(dofile, f);"
+  + " if not ok then print(\"tracery: \" .. tostring(err)) end end end\n"
   + "-- <<< tracery <<<\n"
 
 var START = "-- >>> tracery:"
@@ -35,10 +36,25 @@ function state(text) {
 
 // text: looknfeel.lua's contents, or null when there's none. Returns
 // { ok, changed, text } or { ok: false, why }.
+// Whether the file's last statement is a top-level `return` (a module
+// that returns a table): nothing may follow it.
+function endsInReturn(text) {
+  var lines = String(text).split("\n")
+  for (var i = lines.length - 1; i >= 0; i--) {
+    var line = lines[i].replace(/^\s+|\s+$/g, "")
+    if (line === "" || line.indexOf("--") === 0) continue
+    return /^return\b/.test(line)
+  }
+  return false
+}
+
 function add(text) {
   var now = state(text)
   if (now === "ours") return { ok: true, changed: false, text: String(text) }
   if (now === "theirs") return { ok: false, why: "it has a Tracery block that was changed since; leaving it alone" }
+  if (text !== null && text !== undefined && endsInReturn(text)) {
+    return { ok: false, why: "it ends with a return; add Tracery's lines by hand just before it (Tracery's README)" }
+  }
   return { ok: true, changed: true, text: (text === null || text === undefined ? "" : String(text)) + BLOCK }
 }
 

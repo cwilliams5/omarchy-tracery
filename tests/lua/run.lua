@@ -13,6 +13,13 @@
 local here = arg[0]:match("^(.*)/[^/]*$") or "."
 local stub = dofile(here .. "/hl_stub.lua")
 _G.hl = stub.hl
+-- Hyprland's print goes to its log (LuaBindingsRegistration.cpp hlPrint),
+-- not to stdout, which carries this runner's JSON.
+_G.print = function(...)
+  local parts = {}
+  for i = 1, select("#", ...) do parts[#parts + 1] = tostring((select(i, ...))) end
+  io.stderr:write("[Lua] ", table.concat(parts, "\t"), "\n")
+end
 
 local replies = {}
 

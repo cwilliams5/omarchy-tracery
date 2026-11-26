@@ -423,6 +423,62 @@ Left for later: notification text outside Omarchy's i18n, README lists
 features before they ship, a way to put one key back to Omarchy's through
 `set` (C4 wants it), LICENSE and CLAUDE.md's local paths (go-public).
 
+## Strict review, round 2 (2026-11-25)
+
+Fresh reviewers on everything (snapshot 48ca6cd: A, B, C1/C2/C6/C7, D,
+round 1's fixes). Reports: `~/Work/tracery-review/tracery-review2-safety.md`
+and `tracery-review2-fit.md`. Safety verdict: no critical or high; rule 1
+held under 3,000 fuzzed strings in real Lua and RE2 checked against
+libre2; shadows, endless animation hold.
+
+- [x] R2-F1 (medium, verified): with the startup line, a look Hyprland
+  refuses is never rolled back: look.lua is written before Hyprland
+  answers, the rollback reload makes the line load it again, and the
+  service says "applied". Fix: write look.lua only from a look Hyprland
+  took.
+ Fixed: the look file is written on an "ok", from that look (a stand-in last good look keeps its own file). Test: service.
+- [x] R2-F2 (medium, verified in nested): a running marker left by a shell
+  crash makes the line apply the look while Tracery isn't running, on
+  every reload until a reboot. Fix: the marker holds the shell's PID; the
+  line checks that process is alive (and a Quickshell).
+ Fixed: the marker is "<token> <pid>" written by a child of the shell; the line reads `/proc/<pid>/comm` (quickshell or qs). Tests: node (dead pid, a pid that isn't a shell), nested (kill -9 the shell with the line in place).
+- [x] R2-F3 (low, verified with the real hyprctl): hyprctl routes a request
+  by searching its whole text for `/instances`, `/hyprsunset`, `/plugin`,
+  `/output`, `/dispatch`... (main.cpp), so an app class (chosen by the app)
+  holding one reroutes the chunk. Fix: `luaString` escapes `/`; a test that
+  no chunk holds a routed name.
+ Fixed: `luaString` escapes `/` (\047). Test: app classes holding every routed name; no chunk contains one, the rule's class is exact.
+- [x] R2-F4 (low, verified): the line's `dofile` wasn't in `pcall`: a
+  look.lua that doesn't compile stops hyprland.lua. Fix: pcall.
+ Fixed (`pcall(dofile, f)`, a failure printed to Hyprland's log). Test: node, a look.lua that doesn't compile.
+- [x] R2-F5 (low, verified): "line add" breaks a looknfeel.lua that ends in
+  `return M`. Fix: refuse, and say where to put it.
+ Fixed (refused, with where to put it). Test: node.
+- [x] R2-F6 (low, verified in nested): turning Tracery off while
+  hyprland.lua has a syntax error leaves the look on with no notice
+  (`hyprctl reload` answers "ok" though the reload was refused). Fix: the
+  teardown checks again after its reload and notifies.
+ Fixed: the teardown checks again 0.3 s after its reload and notifies. Test: service (a stand-in reload that answers ok and keeps the state, as Hyprland does).
+- [x] R2-F7 (low): the guard check treats a getoption that fails as "not
+  held". Fix: fail closed.
+ Fixed: only a clear `false` lets a reload through. Test: service.
+- [x] R2-F8 (low, verified): node tests wrote into the real
+  `$XDG_RUNTIME_DIR/tracery` (the chunk's status). Fix: tests/lib.js runs
+  Lua with a scratch runtime folder. (The leftovers on Cody's machine,
+  from tests, removed 2026-11-25.)
+ Fixed. All offscreen suites leave the real runtime folder alone (checked).
+- [x] R2-F9/F10/nits: a held reload never said if it lasts; a /tmp
+  fallback for a missing XDG_RUNTIME_DIR; leftovers after removal
+  undocumented. False claims: "the line loads the look at startup" (at
+  login the marker isn't there yet: the line helps on reloads); every
+  shell start and stop still evals (and empties configerrors).
+ Fixed: a reload held two minutes is said once; the fallback folder is `~/.cache/tracery`; claims corrected in CLAUDE.md (the line helps on reloads, not at login; shell start and stop still eval). Leftovers after removal go in the README (go-public).
+- [x] R2-T: tests for each (the line with a refused look; routed names; the
+  real shape of a refused reload; the crash test with the line in place;
+  an unreadable looknfeel.lua; an unknown Hyprland version), and the
+  reviewer's two survivors as mutants.
+ Done: service checks for F1, F6, F7, unreadable looknfeel.lua and menu file (both were read as empty: fixed, R2 reviewer's survivor), node for F2-F5 and an unknown Hyprland version, nested for the crash with the line; six new mutants.
+
 ## Findings to decide with Cody
 
 - **`hyprctl configerrors` can read clean while Tracery runs** (found

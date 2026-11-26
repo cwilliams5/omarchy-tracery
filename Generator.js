@@ -359,6 +359,9 @@ function plan(settings, env) {
 // else (quotes, backslashes, newlines, carriage returns, NUL, non-ASCII as
 // its UTF-8 bytes) as a three-digit decimal escape, which no following
 // character can extend. The one way any string reaches the generated Lua.
+// A slash is escaped too: hyprctl routes a request by searching its whole
+// text for names like "/plugin", "/output" or "/hyprsunset" (main.cpp),
+// so a string holding one (an app class) would send the chunk elsewhere.
 function luaString(value) {
   var text = String(value)
   var out = "\""
@@ -371,7 +374,7 @@ function luaString(value) {
         i++
       }
     }
-    if (code >= 0x20 && code < 0x7f && code !== 0x22 && code !== 0x5c) {
+    if (code >= 0x20 && code < 0x7f && code !== 0x22 && code !== 0x5c && code !== 0x2f) {
       out += String.fromCharCode(code)
       continue
     }
@@ -662,7 +665,16 @@ function lookFile(settings, meta) {
     "  local run = os.getenv(\"XDG_RUNTIME_DIR\")",
     "  local marker = run and run ~= \"\" and io.open(run .. \"/tracery/running\", \"r\")",
     "  if not marker then return end",
+    "  local text = marker:read(\"l\") or \"\"",
     "  marker:close()",
+    // A shell that crashed leaves its marker: the shell that wrote it must
+    // still be running, or this is a Tracery that's gone (rule 3).
+    "  local pid = text:match(\"^%S+ (%d+)$\")",
+    "  local comm = pid and io.open(\"/proc/\" .. pid .. \"/comm\", \"r\")",
+    "  if not comm then return end",
+    "  local name = comm:read(\"l\") or \"\"",
+    "  comm:close()",
+    "  if name ~= \"quickshell\" and name ~= \"qs\" then return end",
     "end",
     chunk(settings, m),
     ""

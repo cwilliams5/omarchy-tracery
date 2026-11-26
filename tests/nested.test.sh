@@ -245,6 +245,15 @@ import sys
 p = sys.argv[1]; s = open(p).read().replace('hl.config({ general = { not_an_option = 1 } })\n', ''); open(p, 'w').write(s)
 PY
 sleep 1
+# The shell crashes with the line in place: its marker stays, but the
+# line sees its shell is gone and loads nothing at the next reload (R2-F2).
+kill -9 "$qs_pid"; qs_pid=""; sleep 0.3
+check "the shell crashed: its marker is still there" "$([ -e "$XDG_RUNTIME_DIR/tracery/running" ] && echo there)" "there"
+h reload >/dev/null; sleep 0.5
+check "...but the line loads nothing at the next reload: Omarchy's look" "$(applied),$(anim windowsMove)" "none,$OMARCHY_MOVE"
+start_qs
+wait_for 10 is_applied 11
+check "the shell back: the look is back" "$(applied)" "11"
 tt service false >/dev/null
 wait_for 5 is_applied none
 check "turned off with the line in place: Omarchy's look (the line loads nothing without Tracery)" "$(applied),$(anim windowsMove)" "none,$OMARCHY_MOVE"

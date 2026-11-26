@@ -35,6 +35,9 @@ ln -s /usr/share/omarchy/shell/Ui "$dir/cfg/Ui"
 #                   no tracery global); the undo condition's repl answers by it
 #   autoreload-off  `getoption misc:disable_autoreload` says true
 #   reload-fails    reload answers an error
+#   reload-refused  reload answers "ok" but keeps the state (a config with a
+#                   syntax error: Hyprland refuses the reload, keeps its Lua)
+#   getoption-fails `getoption misc:disable_autoreload` answers nothing
 # Omarchy's Style reads `hyprctl -j getoption` too, which is allowed.
 cat > "$dir/bin/hyprctl" <<EOF
 #!/bin/sh
@@ -42,6 +45,7 @@ case "\$1" in
   -j)
     if [ "\$2" = getoption ] && [ "\$3" = misc:disable_autoreload ]; then
       echo "hyprctl getoption \$3" >> "$dir/calls.txt"
+      [ -e "$dir/getoption-fails" ] && exit 1
       [ -e "$dir/autoreload-off" ] && echo '{"option": "misc:disable_autoreload", "bool": true}' || echo '{"option": "misc:disable_autoreload", "bool": false}'
     fi
     exit 0 ;;
@@ -61,6 +65,7 @@ case "\$1" in
   reload)
     echo "hyprctl reload" >> "$dir/calls.txt"
     [ -e "$dir/reload-fails" ] && { echo "error: couldn't"; exit 7; }
+    [ -e "$dir/reload-refused" ] || rm -f "$dir/hypr-keys"
     echo ok ;;
   animations) echo "hyprctl animations" >> "$dir/calls.txt"; cat "$dir/reply-animations" 2>/dev/null || cat "$dir/leaves-all.json" ;;
   *) echo "hyprctl \$*" >> "$dir/calls.txt"; echo ok ;;
@@ -403,6 +408,27 @@ check "line add: the block goes at the end of looknfeel.lua, with a backup" "$(i
 check "...line state says ours; adding again changes nothing" "$(ipc line state),$(ipc line add)" "ours,already there"
 check "line remove: looknfeel.lua is byte for byte what it was" "$(ipc line remove),$(sleep 0.4; cmp -s "$dir/lnf-before" "$home/.config/hypr/looknfeel.lua" && echo same)" "removed,same"
 
+# Round 2 regressions (docs/PLAN.md, R2).
+# A refused look never reaches the startup line's file (R2-F1).
+printf '{"motion": {"moves": "spring", "workspaces": "slide"}}\n' > "$cfg"; settle 0.9
+cp "$lookfile" "$dir/look-good"
+echo 'error: hl.animation: no such animation leaf "x"' > "$dir/reply-eval"
+printf '{"motion": {"moves": "spring", "workspaces": "fade"}}\n' > "$cfg"; settle 0.9
+rm -f "$dir/reply-eval"
+check "a look Hyprland refused isn't written for the line: look.lua is still the last good look" "$(cmp -s "$dir/look-good" "$lookfile" && echo same)" "same"
+tt reloaded >/dev/null; settle 0.4
+# No answer about auto-reload counts as held (R2-F7).
+: > "$dir/getoption-fails"; echo 'error: tracery: reload needed' > "$dir/reply-eval"; r=$(calls 'hyprctl reload')
+printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 0.9
+check "no answer about Hyprland's auto-reload: the reload is held, not sent" "$(( $(calls 'hyprctl reload') - r )),$(st .state)" "0,waiting"
+rm -f "$dir/getoption-fails" "$dir/reply-eval"; tt reloaded >/dev/null; settle 0.4
+# An unreadable looknfeel.lua is never written (R2 reviewer's survivor).
+cp "$home/.config/hypr/looknfeel.lua" "$dir/lnf-before"; chmod 000 "$home/.config/hypr/looknfeel.lua"
+chmod 000 "$menufile" 2>/dev/null
+check "an unreadable menu file: menu add refused" "$(ipc menu add | cut -c1-11),$(ipc menu state)" "not changed,unreadable"
+chmod 644 "$menufile"
+check "an unreadable looknfeel.lua: line add refused, the file untouched" "$(ipc line add | cut -c1-11),$(chmod 644 "$home/.config/hypr/looknfeel.lua"; cmp -s "$dir/lnf-before" "$home/.config/hypr/looknfeel.lua" && echo same)" "not changed,same"
+
 # Turned off: reload only if Hyprland has Tracery's look.
 rm -f "$dir/hypr-keys"; r=$(calls 'hyprctl reload')
 tt service false >/dev/null; settle 0.8
@@ -421,8 +447,11 @@ tt service false >/dev/null; settle 0.8
 check "turned off with Hyprland's auto-reload off (left off after an update replaced Hyprland): no reload" "$(( $(calls 'hyprctl reload') - r ))" "0"
 rm -f "$dir/autoreload-off"; tt service true >/dev/null; settle 1
 r=$(calls 'hyprctl reload')
+read -r t p < "$marker"; cat "/proc/$p/comm" > "$dir/marker-seen" 2>/dev/null
+echo 4 > "$dir/hypr-keys"
 tt service false >/dev/null; settle 0.8
 check "turned off with Tracery's look in Hyprland: a reload gives Omarchy's back" "$(( $(calls 'hyprctl reload') - r ))" "1"
+check "...the marker held the token and the shell's own pid, and it's gone" "$(cat "$dir/marker-seen" 2>/dev/null),$([ -e "$marker" ] && echo there || echo gone)" "qs,gone"
 check "...and the running marker is gone" "$([ -e "$marker" ] && echo there || echo gone)" "gone"
 echo "someone-else" > "$marker"
 tt service true >/dev/null; settle 0.6
@@ -431,6 +460,13 @@ token=$(cat "$marker"); echo "a-newer-instance" > "$marker"
 tt service false >/dev/null; settle 0.6
 check "an instance never removes a marker that isn't its own (a shell restart's race)" "$(cat "$marker")" "a-newer-instance"
 rm -f "$dir/reply-repl"
+
+# Turned off while Hyprland refuses reloads (its config has a syntax
+# error): the look stays, and that's said (R2-F6).
+tt service true >/dev/null; settle 1; echo 4 > "$dir/hypr-keys"; : > "$dir/reload-refused"
+tt service false >/dev/null; settle 1.2
+check "turned off but Hyprland refused the reload: said" "$(grep -c "couldn't take its look off" "$dir/calls.txt")" "1"
+rm -f "$dir/reload-refused" "$dir/hypr-keys"
 
 # Started on a broken file: nothing new applied at all.
 printf '{nope\n' > "$cfg"; n=$(evals)

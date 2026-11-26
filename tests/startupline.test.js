@@ -15,11 +15,21 @@ const LOOK = S.read('{"motion": {"moves": "spring", "workspaces": "slide"}, "til
 const META = { version: "0.1.0" }
 
 let n = 0
-// A runtime folder, with Tracery's marker or without.
-function runtime(running) {
+// A stand-in for the shell that writes the marker: a process named "qs"
+// (sleep, by another name), as the line checks /proc/<pid>/comm.
+const { spawn } = require("node:child_process")
+const qsLink = path.join(scratch, "qs")
+fs.symlinkSync("/usr/bin/sleep", qsLink)
+const shell = spawn(qsLink, ["600"], { stdio: "ignore" })
+shell.unref()
+process.on("exit", () => { try { shell.kill() } catch (e) {} })
+
+// A runtime folder: Tracery's marker naming that live shell, a marker
+// naming some other pid, or none.
+function runtime(running, pid) {
   const dir = path.join(scratch, "run" + (n++))
   fs.mkdirSync(path.join(dir, "tracery"), { recursive: true })
-  if (running) fs.writeFileSync(path.join(dir, "tracery/running"), "token\n")
+  if (running) fs.writeFileSync(path.join(dir, "tracery/running"), "token " + (pid === undefined ? shell.pid : pid) + "\n")
   return dir
 }
 function lookFile(settings) {
@@ -33,6 +43,13 @@ test("without Tracery running (no marker), the line's file does nothing", () => 
   assert.strictEqual(r.tracery, undefined)
   assert.strictEqual(r.tree.windowsMove.from, "windows", "Omarchy's own")
   assert.strictEqual(r.config["decoration.glow.enabled"], undefined)
+})
+
+test("a marker a crashed shell left (its process gone, or not a shell) makes the line do nothing (R2-F2)", () => {
+  for (const pid of [99999999, process.pid, "x"]) {
+    const r = run(["dofile:" + OMARCHY_LOOK, "dofile:" + lookFile(LOOK)], { HOME: home(), XDG_RUNTIME_DIR: runtime(true, pid) })
+    assert.strictEqual(r.tracery, undefined, String(pid))
+  }
 })
 
 test("with Tracery running, it applies the look, as the line, and says which look", () => {
@@ -105,7 +122,7 @@ test("the line: added at the end, taken out byte for byte, never touched once ch
     assert.deepStrictEqual(L.add(added.text).changed, false, "idempotent")
     assert.strictEqual(L.remove(added.text).text, text, "byte for byte")
   }
-  const changed = L.add("x\n").text.replace("dofile(f)", "dofile(f) print(1)")
+  const changed = L.add("x\n").text.replace("pcall(dofile, f)", "pcall(dofile, f); print(1)")
   assert.strictEqual(L.state(changed), "theirs")
   assert.strictEqual(L.add(changed).ok, false)
   assert.strictEqual(L.remove(changed).ok, false)
@@ -122,4 +139,22 @@ test("the line loads the look file where the service writes it, and only that", 
   assert.strictEqual(r.tracery.loaded_by, "line")
   const none = run(["dofile:" + OMARCHY_LOOK, "dofile:" + config], { HOME: home(), XDG_RUNTIME_DIR: rt, XDG_STATE_HOME: "" })
   assert.strictEqual(none.tracery, undefined, "no look file: nothing, and no error")
+})
+
+test("the line never stops hyprland.lua, even if look.lua doesn't compile (R2-F4)", () => {
+  const dir = home()
+  fs.mkdirSync(path.join(dir, ".local/state/tracery"), { recursive: true })
+  fs.writeFileSync(path.join(dir, ".local/state/tracery/look.lua"), "this isn't Lua (\n")
+  const config = writeChunk(L.BLOCK + "\nafter_the_line = true\n")
+  const r = run(["dofile:" + OMARCHY_LOOK, "dofile:" + config], { HOME: dir, XDG_RUNTIME_DIR: runtime(true), XDG_STATE_HOME: "" })
+  assert.ok(r.tree, "the run went on past the line")
+})
+
+test("a looknfeel.lua that ends in return is refused, and left alone (R2-F5)", () => {
+  for (const text of ["local M = {}\nreturn M\n", "return {}\n-- a comment\n\n"]) {
+    const r = L.add(text)
+    assert.strictEqual(r.ok, false, JSON.stringify(text))
+    assert.match(r.why, /return/)
+  }
+  assert.strictEqual(L.add("x = { returns = 1 }\n").ok, true, "a word starting with return isn't one")
 })

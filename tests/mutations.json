@@ -16,15 +16,15 @@
   {
     "name": "quote-unescaped",
     "file": "Generator.js",
-    "find": "code !== 0x22 && code !== 0x5c",
-    "replace": "code !== 0x5c",
+    "find": "code !== 0x22 && code !== 0x5c && code !== 0x2f",
+    "replace": "code !== 0x5c && code !== 0x2f",
     "why": "a double quote reaches the Lua raw (rule 1)"
   },
   {
     "name": "backslash-unescaped",
     "file": "Generator.js",
-    "find": "code !== 0x22 && code !== 0x5c",
-    "replace": "code !== 0x22",
+    "find": "code !== 0x22 && code !== 0x5c && code !== 0x2f",
+    "replace": "code !== 0x22 && code !== 0x2f",
     "why": "a backslash reaches the Lua raw (rule 1)"
   },
   {
@@ -100,8 +100,8 @@
   {
     "name": "no-undo-on-destruction",
     "file": "Service.qml",
-    "find": "    + \"timeout 3 hyprctl reload >/dev/null 2>&1; exit 0\"",
-    "replace": "    + \"exit 0\"",
+    "find": "    + \"timeout 3 hyprctl reload >/dev/null 2>&1; sleep 0.3; \"",
+    "replace": "    + \"exit 0; \"",
     "why": "turning Tracery off leaves its look in Hyprland (rule 3)"
   },
   {
@@ -185,7 +185,7 @@
   {
     "name": "r1-guard-ignored",
     "file": "Service.qml",
-    "find": "    + \"[ \\\"$v\\\" = true ] && exit 0; exit 1\"",
+    "find": "    + \"[ \\\"$v\\\" = false ] && exit 1; exit 0\"",
     "replace": "    + \"exit 1\"",
     "why": "Tracery reloads past Hyprland's auto-reload being off (R1-H1)"
   },
@@ -365,5 +365,47 @@
     "find": "  return { ok: true, changed: true, text: String(text).replace(BLOCK, \"\") }",
     "replace": "  return { ok: true, changed: true, text: String(text).replace(BLOCK, \"\\n\") }",
     "why": "removing the line leaves looknfeel.lua changed"
+  },
+  {
+    "name": "r2-slash-unescaped",
+    "file": "Generator.js",
+    "find": "code !== 0x22 && code !== 0x5c && code !== 0x2f",
+    "replace": "code !== 0x22 && code !== 0x5c",
+    "why": "an app class holding \"/plugin\" or \"/output\" reroutes the chunk (R2-F3)"
+  },
+  {
+    "name": "r2-stale-marker-trusted",
+    "file": "Generator.js",
+    "find": "    \"  if not comm then return end\",\n",
+    "replace": "",
+    "why": "a marker a crashed shell left makes the line apply the look while Tracery is gone (R2-F2)"
+  },
+  {
+    "name": "r2-look-before-answer",
+    "file": "Service.qml",
+    "find": "      root.writeLookFile(root.lastGoodLook)\n",
+    "replace": "",
+    "why": "the line's file isn't the look Hyprland took (R2-F1)"
+  },
+  {
+    "name": "r2-guard-fails-open",
+    "file": "Service.qml",
+    "find": "    + \"[ \\\"$v\\\" = false ] && exit 1; exit 0\"",
+    "replace": "    + \"[ \\\"$v\\\" = true ] && exit 0; exit 1\"",
+    "why": "no answer about auto-reload lets Tracery reload past the guard (R2-F7)"
+  },
+  {
+    "name": "r2-unreadable-looknfeel-empty",
+    "file": "Service.qml",
+    "find": "    if (looknfeelFile.readError !== -1) return looknfeelFile.readError === FileViewError.FileNotFound ? null : undefined\n",
+    "replace": "",
+    "why": "an unreadable looknfeel.lua is taken for an empty one and written over"
+  },
+  {
+    "name": "r2-unreadable-menu-empty",
+    "file": "Service.qml",
+    "find": "    if (menuFile.readError !== -1) return menuFile.readError === FileViewError.FileNotFound ? null : undefined\n",
+    "replace": "",
+    "why": "an unreadable menu file is taken for an empty one and written over"
   }
 ]

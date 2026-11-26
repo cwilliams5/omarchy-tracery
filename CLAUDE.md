@@ -67,8 +67,8 @@ justification is built from it.
    workspaces). Tracery never reloads Hyprland past Omarchy's update guard.
 4. **Loading the Sash way.** The plugin's service applies the settings to
    the running Hyprland and applies them again after every config reload;
-   disabling or removing the plugin undoes them. An optional documented line
-   makes Hyprland load them itself at startup.
+   disabling or removing the plugin undoes them. An optional line makes
+   Hyprland load them itself on every reload once the shell is up.
 5. **Safe by construction.** Only choices from fixed lists, clamped numbers
    and colours reach the generated Lua, never raw text. Validate, write,
    apply, read Hyprland's errors, roll back on failure. Anything that
@@ -318,10 +318,14 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   reloads. (Tracery's three curves stay defined after an undo: Lua config
   reloads never remove curves. Inert.)
 - **The startup line** (optional, PLAN D): three lines at the end of
-  `looknfeel.lua` load `~/.local/state/tracery/look.lua`, which the service
-  keeps current: the same chunk, run in `pcall` (an error at config load
+  `looknfeel.lua` load `~/.local/state/tracery/look.lua` (in `pcall`),
+  which the service writes from the last look Hyprland took (never from a
+  refused one): the same chunk, run in `pcall` (an error at config load
   would stop the rest of hyprland.lua), only while Tracery's running marker
-  exists. It notes the look's fingerprint in `$XDG_RUNTIME_DIR/tracery/
+  exists and names a live Quickshell (a crash leaves the marker; the line
+  checks the pid in `/proc`). At login the shell starts after Hyprland, so
+  the first load finds no marker and the service applies the look as
+  usual; the line takes over from the first reload on. It notes the look's fingerprint in `$XDG_RUNTIME_DIR/tracery/
   loaded`; when that's the current look, the service sends nothing after
   the reload: no eval (config errors stay listed), no flash of Omarchy's
   look, and Omarchy's toggles load after it.
@@ -509,8 +513,10 @@ is a shell plugin whose service applies its settings to the running
 Hyprland and re-applies them after every reload, so `omarchy plugin add
 <url> --enable` is the whole install, and disable and remove undo it. An
 optional line, documented in the README (as Transom does for Super+M),
-makes Hyprland load the settings itself at startup and in the right order
-(before Omarchy's toggles), without the brief gap after each reload.
+makes Hyprland load the settings itself on every reload once the shell is
+up, in the right order (before Omarchy's toggles), without the brief gap
+after each reload and without emptying `hyprctl configerrors`. (Every
+shell start and stop still evals once.)
 Rejected: a clone-and-`install.sh` project (no marketplace, as Sash), and a
 required config line (as Latch and Kumiko): the effects should work from a
 plain install. The marketplace's security baseline has no capability for

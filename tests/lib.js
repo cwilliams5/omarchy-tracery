@@ -34,10 +34,14 @@ function home(toggles) {
   return dir
 }
 
+// Never the real runtime folder: the chunk writes its status there (R2-F8).
+const RUNTIME = path.join(scratch, "runtime")
+fs.mkdirSync(RUNTIME, { recursive: true })
+
 function run(args, env) {
   const out = execFileSync(LUA, [path.join(__dirname, "lua/run.lua")].concat(args), {
     encoding: "utf8",
-    env: Object.assign({}, process.env, { XDG_STATE_HOME: "" }, env || {})
+    env: Object.assign({}, process.env, { XDG_STATE_HOME: "", XDG_RUNTIME_DIR: RUNTIME }, env || {})
   })
   return JSON.parse(out)
 }
