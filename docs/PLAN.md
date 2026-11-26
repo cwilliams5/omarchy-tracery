@@ -136,7 +136,10 @@ regime, with a README whose "why this exists" is CLAUDE.md's design list.
      icon with its switch, never by dragging it off (that turns Tracery
      off). `omarchy plugin validate` passes (2026-11-25).
   5. Cody opens the panel (`omarchy-shell tracery open`; a key of his
-     choosing), and presses "Add" for Appearance > Tracery if he wants it.
+     choosing), and presses "Add" for Appearance > Tracery if he wants it,
+     and "Add" under "Load with Hyprland" (decided 2026-11-26: his Claude
+     sessions check `hyprctl configerrors` after reloads); `chezmoi re-add`
+     `looknfeel.lua` afterwards.
   6. Dotfiles: add Tracery to `plugins.yaml`, `chezmoi add` tracery.json,
      re-add looknfeel.lua and omarchy-menu.jsonc, forget the playground's
      files, update docs/customizations.md, commit, push.
@@ -539,6 +542,11 @@ and config errors.
 
 ## Findings to decide with Cody
 
+- **Decided with Cody, 2026-11-26:** the startup line stays optional for
+  everyone (never added by itself; the README says it's worth adding if
+  you or your tools check `hyprctl configerrors`), and Cody's machine gets
+  it at A8 (step 5), captured in the dotfiles. The finding below is kept
+  for the record.
 - **`hyprctl configerrors` can read clean while Tracery runs** (found
   2026-11-25; partly fixed in round 1, R1-M2; fully fixed with the
   startup line, D). Decide: offer the line as the recommended setup (the
