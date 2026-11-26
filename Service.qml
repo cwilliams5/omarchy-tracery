@@ -226,9 +226,14 @@ Item {
 
   // Changes one setting ("motion.moves", "spring") and saves it. Returns
   // what happened, in words: "saved", or "not saved: <why>".
+  // A change to the look itself (motion, tiled, floating) means it's no
+  // longer the look it was worn as: its name goes (R2-G5).
   function setSetting(path, value) {
-    return root.change(function(data) { return Settings.withChange(data, path, value) },
-      "set " + path + " = " + JSON.stringify(value))
+    return root.change(function(data) {
+      var r = Settings.withChange(data, path, value)
+      if (r.ok && /^(motion|tiled|floating)\./.test(String(path)) && r.data.look !== undefined) delete r.data.look
+      return r
+    }, "set " + path + " = " + JSON.stringify(value))
   }
 
   // Wears a look (Looks.js): motion and decoration replaced, the apps kept.
@@ -715,7 +720,8 @@ Item {
     return true
   }
   FileView {
-    path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/omarchy/shell.json"
+    // Where Omarchy reads it (shell.qml userConfigPath), XDG_CONFIG_HOME or not.
+    path: Quickshell.env("HOME") + "/.config/omarchy/shell.json"
     watchChanges: true
     printErrors: false
     onFileChanged: reload()
@@ -832,6 +838,13 @@ Item {
   // guard (R1-H1, R1-L3).
   // (A moment first: an apply this instance sent just before may still be
   // landing, and the check must see it.)
+  // How long a teardown waits for a new Tracery to take over, in quarter
+  // seconds: 6 s (a shell restart takes 1-2). Tests shorten it.
+  readonly property int takeoverChecks: {
+    var n = parseInt(Quickshell.env("TRACERY_TAKEOVER_CHECKS") || "", 10)
+    return isFinite(n) && n >= 0 && n <= 400 ? n : 24
+  }
+
   Component.onDestruction: {
     if (Registry.service === root) Registry.service = null
     root.undoOnTeardown()
@@ -839,6 +852,11 @@ Item {
   function undoOnTeardown() {
     Quickshell.execDetached(["sh", "-c",
     "t=; read -r t p < \"$1/running\" 2>/dev/null; [ \"$t\" = \"$2\" ] && rm -f \"$1/running\"; sleep 0.2; "
+    // A new Tracery taking over (a shell restart, a plugin update: its own
+    // marker, a new token) keeps the look: no reload, no flash of Omarchy's
+    // look (R2-G2). Only when none comes is Tracery really off.
+    + "n=0; while [ \"$n\" -lt \"$4\" ]; do t=; read -r t p < \"$1/running\" 2>/dev/null; "
+    + "[ -n \"$t\" ] && [ \"$t\" != \"$2\" ] && exit 0; sleep 0.25; n=$((n + 1)); done; "
     + "q='type(rawget(_G, \"tracery\")) == \"table\" and (tracery.loaded_by == \"plugin\" or tracery.loaded_by == \"line\") and #tracery.keys > 0'; "
     + "r=$(timeout 3 hyprctl repl \"$q\" 2>/dev/null); "
     + "[ \"$r\" = true ] || exit 0; "
@@ -849,7 +867,7 @@ Item {
     + "r=$(timeout 3 hyprctl repl \"$q\" 2>/dev/null); "
     + "[ \"$r\" = true ] && notify-send -a Tracery \"Tracery couldn't take its look off\" "
     + "\"Hyprland didn't reload (does its config have an error?). The look goes at its next reload.\"; exit 0",
-    "sh", root.runDir, root.runToken, root.reloadHeld])
+    "sh", root.runDir, root.runToken, root.reloadHeld, String(root.takeoverChecks)])
   }
 
   Component.onCompleted: {

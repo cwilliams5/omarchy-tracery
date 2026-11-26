@@ -31,11 +31,11 @@ sed -i '/WlrLayershell.namespace/d' "$dir/repo/Panel.qml"
 cat > "$dir/cfg/Ui/OverlayWindow.qml" <<'EOF'
 import QtQuick
 // Test stand-in for Omarchy's OverlayWindow: its content, built in place,
-// at a laptop's size. Never a window.
+// filling the test's offscreen window (1200x800, where the card scrolls:
+// R2-G1).
 Item {
   property bool shown: false
-  width: 1440
-  height: 900
+  anchors.fill: parent
 }
 EOF
 cat > "$dir/bin/hyprctl" <<EOF
@@ -53,6 +53,8 @@ chmod +x "$dir/bin/"*
 
 cat > "$dir/cfg/shell.qml" <<EOF
 import QtQuick
+import QtQuick.Window
+import QtTest
 import Quickshell
 import qs.Commons
 import "file://$dir/repo" as T
@@ -67,7 +69,17 @@ ShellRoot {
     function hide(id) { hides++; panel.close(); return true }
   }
   T.Service { id: svc; shell: fakeShell; manifest: ({ id: "io.github.cwilliams5.tracery" }) }
-  T.Panel { id: panel; service: svc; shell: fakeShell; manifest: ({ id: "io.github.cwilliams5.tracery" }) }
+  // A real (offscreen) window, so wheel and key events go through Qt's
+  // delivery as a user's would: QtTest's helpers send them.
+  Window {
+    id: win
+    visible: true
+    width: 1200
+    height: 800
+    T.Panel { id: panel; anchors.fill: parent; service: svc; shell: fakeShell; manifest: ({ id: "io.github.cwilliams5.tracery" }) }
+  }
+  TestCase { id: tc; name: "tracery-panel"; when: false }
+  function centre(item) { return item.mapToItem(win.contentItem, item.width / 2, item.height / 2) }
 
   function find(item, name) {
     if (!item) return null
@@ -103,6 +115,31 @@ ShellRoot {
     function value(name: string): string { var c = find(panel, name); return c ? String(c.value !== undefined ? c.value : c.checked) : "none" }
     function open(): string { return String(svc.openPanel()) }
     function esc(): string { panel.dismiss(); return "ok" }
+    // Real events (R2-G1, R2-G4).
+    function show(name: string): string { var c = find(panel, name); if (!c) return "none"; panel.ensureVisible(c); return "ok" }
+    function wheel(name: string, dx: int, dy: int): string {
+      var c = find(panel, name); if (!c) return "none"
+      var at = centre(c); tc.mouseWheel(win.contentItem, at.x, at.y, dx, dy); return "ok"
+    }
+    function scrollY(): string { return String(Math.round(panel.flickItem.contentY)) }
+    function scrollTo(y: int): string { panel.flickItem.contentY = y; return "ok" }
+    function scrolls(): string { return String(panel.scrolls) }
+    function geom(): string {
+      var f = panel.flickItem, c = find(panel, "card")
+      return JSON.stringify({ win: [win.width, win.height], panel: [panel.width, panel.height], card: c ? [c.width, c.height, c.visible] : null,
+        flick: [f.width, f.height, f.contentHeight, f.contentY], screen: [Screen.width, Screen.height] })
+    }
+    function tall(h: int): string { win.height = h; return String(panel.scrolls) }
+    function tab(): string { tc.keyClick(Qt.Key_Tab); var f = win.activeFocusItem; return f ? String(f.objectName) : "" }
+    function key(k: string): string { tc.keyClick(k === "right" ? Qt.Key_Right : k === "left" ? Qt.Key_Left : k); return "ok" }
+    function focused(): string { var f = win.activeFocusItem; return f ? String(f.objectName) : "" }
+    // Whether the focused control is inside the card's visible part.
+    function focusInView(): string {
+      var f = win.activeFocusItem; if (!f) return "none"
+      var flick = panel.flickItem
+      var top = f.mapToItem(flick, 0, 0).y
+      return String(top >= -1 && top + f.height <= flick.height + 1)
+    }
   }
 }
 EOF
@@ -110,7 +147,7 @@ EOF
 export PATH="$dir/bin:$PATH"
 unset HYPRLAND_INSTANCE_SIGNATURE
 HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_STATE_HOME="$home/.local/state" \
-  XDG_CACHE_HOME="$home/.cache" XDG_DATA_HOME="$home/.local/share" XDG_RUNTIME_DIR="$dir/run" \
+  XDG_CACHE_HOME="$home/.cache" XDG_DATA_HOME="$home/.local/share" XDG_RUNTIME_DIR="$dir/run" TRACERY_TAKEOVER_CHECKS=0 \
   QT_QPA_PLATFORM=offscreen qs -p "$dir/cfg" > "$dir/log.txt" 2>&1 &
 qs_pid=$!
 
@@ -153,6 +190,37 @@ check "a colour is saved as a list" "$(file .tiled.glow.colors)" '["accent"]'
 pt pick choice:tiled.glow.sweep loop >/dev/null; sleep 0.3
 check "the always-sweeping choice says it uses battery, and saves" "$(file .tiled.glow.sweep)" '"loop"'
 
+# Scrolling the card with the pointer over a slider scrolls; it never
+# changes the setting (R2-G1). Real wheel events, through Qt's delivery.
+pt open >/dev/null; sleep 0.4
+check "at 1200x800 the card scrolls" "$(pt scrolls)" "true"
+pt scrollTo 0 >/dev/null; pt show slider:tiled.glow.range >/dev/null; sleep 0.1
+y0=$(pt scrollY); range0=$(file .tiled.glow.range); sets0=$(grep -c 'tracery: set ' "$dir/log.txt")
+pt wheel slider:tiled.glow.range 0 -120 >/dev/null; pt wheel slider:tiled.glow.range 0 -120 >/dev/null; sleep 0.5
+check "the wheel over a slider scrolls the card, the setting unchanged and nothing saved" \
+  "$([ "$(pt scrollY)" -gt "$y0" ] && echo scrolled),$(file .tiled.glow.range),$(( $(grep -c 'tracery: set ' "$dir/log.txt") - sets0 ))" "scrolled,$range0,0"
+pt show slider:tiled.glow.range >/dev/null; sleep 0.1
+pt wheel slider:tiled.glow.range -120 0 >/dev/null; sleep 0.5
+check "a sideways swipe over a slider changes nothing" "$(file .tiled.glow.range),$(pt value slider:tiled.glow.range | cut -c1-4)" "$range0,$(pt value slider:tiled.glow.range | cut -c1-4)"
+check "...still nothing saved" "$(( $(grep -c 'tracery: set ' "$dir/log.txt") - sets0 ))" "0"
+# Keyboard: Tab reaches the sliders, Left/Right move them, the card follows.
+pt scrollTo 0 >/dev/null; got=""
+for _ in $(seq 1 40); do f=$(pt tab); [ "$f" = "row:tiled.glow.opacity" ] && { got=yes; break; }; done
+check "Tab reaches a slider, and the card scrolls to keep it in view" "$got,$(pt focusInView)" "yes,true"
+before=$(pt value slider:tiled.glow.opacity)
+pt key right >/dev/null; pt key right >/dev/null; sleep 0.8
+check "Right moves it up two steps, saved once the keys stop" \
+  "$(file .tiled.glow.opacity)" "$(node -e "console.log(Math.round((+process.argv[1] + 0.02) * 100) / 100)" "$before")"
+pt key left >/dev/null; sleep 0.8
+check "Left moves it back a step" "$(file .tiled.glow.opacity)" "$(node -e "console.log(Math.round((+process.argv[1] + 0.01) * 100) / 100)" "$before")"
+# A card with room for everything: the wheel is the slider's again.
+pt tall 3000 >/dev/null; sleep 0.3
+check "a window tall enough: the card doesn't scroll" "$(pt scrolls)" "false"
+r1=$(file .tiled.glow.range)
+pt wheel slider:tiled.glow.range 0 120 >/dev/null; sleep 0.6
+check "...and the wheel over a slider moves it, as in Omarchy's own panels" "$(file .tiled.glow.range)" "$(( ${r1/null/8} + 1 ))"
+pt tall 800 >/dev/null; sleep 0.2
+
 pt pick tabs floating >/dev/null; sleep 0.2
 check "the floating tab" "$(st .tab),$(pt visible switch:floating)" "floating,switch:floating.border.same switch:floating.glow.same switch:floating.dim.same switch:floating.shadow.enabled"
 pt click switch:floating.border.same >/dev/null; sleep 0.4
@@ -160,6 +228,13 @@ check "a border of their own: saved as same false, its settings appear" "$(file 
 
 check "a look is worn from the row of looks" "$(pt pick looks calm),$(sleep 0.4; file .look),$(file .tiled.dim.enabled)" 'calm,"calm",true'
 check "...and the undo button undoes it" "$(pt click undo),$(sleep 0.4; file .look),$(file .tiled.glow.colors)" 'ok,null,["accent"]'
+pt click undo >/dev/null; sleep 0.2
+check "...a second undo says there's nothing to undo" "$(st .message)" "Undo: nothing to undo"
+pt pick looks calm >/dev/null; sleep 0.4
+pt pick choice:tiled.glow.colors red >/dev/null; sleep 0.4
+check "a look changed afterwards loses its name (it isn't that look any more)" "$(file .look),$(file .tiled.glow.colors)" 'null,["red"]'
+pt click undo >/dev/null; sleep 0.4
+check "...and undo still goes back to before the look" "$(file .tiled.glow.colors)" '["accent"]'
 
 printf '%s\n' "$(jq '.apps = [{"class": "mpv", "dim": true}]' "$cfg")" > "$cfg"; sleep 0.8
 pt click app-dim:0 >/dev/null; sleep 0.4

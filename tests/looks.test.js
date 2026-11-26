@@ -64,3 +64,16 @@ test("undo puts back exactly the sections a look replaced", () => {
   assert.deepStrictEqual(back, { _mine: 1, apps: [{ class: "vlc" }, { class: "added later" }], motion: { open: "grow" }, look: "calm" })
   assert.deepStrictEqual(L.restore({ motion: {}, look: "x" }, L.sections({})), {}, "nothing before: nothing after")
 })
+
+test("no shipped look animates forever (rule 6): every sweep is once or off", () => {
+  for (const look of L.LOOKS) {
+    const settings = S.read(S.serialize(L.wear({}, look.id).data)).settings
+    for (const kind of ["tiled", "floating"]) {
+      for (const part of ["glow", "border"]) {
+        assert.notStrictEqual(settings[kind][part].sweep, "loop", look.id + " " + kind + "." + part)
+      }
+    }
+    const text = require("./lib.js").chunk(settings)
+    assert.ok(!/"loop"|\\108\\111\\111\\112/.test(text), look.id + ": no loop style in its Lua")
+  }
+})

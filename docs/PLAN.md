@@ -240,7 +240,7 @@ Design notes (2026-11-25, from Hyprland 0.56.2's source, before building):
   like the settings file; bounded size and time if it comes from the
   clipboard, as Tricky Tiles' and Rice Bar's reviews found).
 - [ ] C5 IPC: `omarchy-shell tracery status | apply | look <name> |
-  next-look | icon show|hide | open`.
+  nextLook | icon show|hide | open`.
 - [x] C6 The optional bar widget, by the `omarchy-plugin` skill's
   `optional-widget.md` (hide switch in the panel, zero-sized when hidden,
   way back, the `--enable` warning, tests).
@@ -478,6 +478,41 @@ libre2; shadows, endless animation hold.
   an unreadable looknfeel.lua; an unknown Hyprland version), and the
   reviewer's two survivors as mutants.
  Done: service checks for F1, F6, F7, unreadable looknfeel.lua and menu file (both were read as empty: fixed, R2 reviewer's survivor), node for F2-F5 and an unknown Hyprland version, nested for the crash with the line; six new mutants.
+
+Fit review (`tracery-review2-fit.md`): Tracery beats the marketplace
+plugins on what sank them; worse than the native snippet on reload flashes
+and config errors.
+
+- [x] R2-G1 (high, verified): scrolling the panel over a slider changes
+  that setting and applies it (PanelSlider's MouseArea takes every wheel
+  event; at 1200x800 the card shows 732 of 1366 px). Fix: a pass-through
+  wheel catcher over each slider scrolls the card while it can scroll;
+  sideways swipes ignored.
+  Fixed: a wheel catcher over each slider (Panel.qml SliderRow) scrolls the card while it scrolls; a sideways swipe does nothing; with room for everything the slider has the wheel, as in Omarchy's panels. Tests: panel.test.sh now puts the panel in a real offscreen 1200x800 window and sends real wheel events (QtTest's helpers, through Qt's delivery).
+- [x] R2-G2 (medium, verified): any plugin folder change or shell restart
+  reloads Hyprland (Omarchy's look shows ~0.5 s+). Fix: the teardown waits
+  a few seconds for a new Tracery to take over (its marker, a different
+  token) before reloading; only a real "off" reloads.
+  Fixed: the teardown waits up to 6 s for a new Tracery's marker (a different token) and keeps the look when one comes. Tests: service (a newer marker: no reload), nested (off and straight back on: a probe global survives, so no reload).
+- [ ] R2-G3 (medium): looks replace hand-tuned settings; undo is one step,
+  in memory. Fix later with C4 (profiles); for now the README says so.
+  Cody's call: auto-save the user's own settings before the first look?
+- [x] R2-G4 (medium-low): sliders unreachable by keyboard; Tab focus can
+  scroll out of view. Fix: sliders take focus and Left/Right; the card
+  scrolls to the focused control.
+  Fixed: slider rows take Tab focus, Left/Right (h/l) move a step, saved once the keys stop; any control Tab reaches is scrolled into view. Tests: real Tab and arrow keys in the panel test.
+- [x] R2-G5 (low): the look's name stays after edits (status line); the
+  `--enable` warning read `shell.json` under XDG_CONFIG_HOME (Omarchy reads
+  `$HOME/.config`); a failed undo was silent; "a backup of the original"
+  (it's the file before Tracery's last change); a scratchpad path left in
+  tests/widget.test.sh; `next-look` documented, `nextLook` is the command;
+  no i18n (later); PanelModel.js claimed node-tested (no test).
+  Fixed: a change to motion/tiled/floating drops the look's name; the `--enable` warning reads `$HOME/.config/omarchy/shell.json`; a failed undo says why; the scratchpad path is gone; C5 says `nextLook`; PanelModel.js now has tests/panelmodel.test.js (which found the per-app list offering "Pop in on the spring", which tracery.json refuses: removed). "Add an open app" refreshes Hyprland's window list on open and falls back to the Wayland app id. Backups: the docs say "a backup" (the file before Tracery's change); i18n later.
+- [x] R2-G6 (tests): the panel's wheel, keyboard and layout untested; the
+  screenshot script can't scroll; no shipped look may loop (rule 6) but
+  nothing checks; the widget's lookup timer never stopping survives; no
+  mutants for Panel.qml, MenuRow.js, Looks.js, PanelModel.js.
+  Done: real wheel/keyboard/layout checks; screenshots scroll; a test that no shipped look loops; the widget says when it stops looking; mutants for Panel.qml, BarWidget.qml, PanelModel.js, Looks.js, MenuRow.js (20 new).
 
 ## Findings to decide with Cody
 

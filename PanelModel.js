@@ -19,7 +19,9 @@ var OPEN = [
   { value: "grow", label: "Grow" }
 ]
 
-var APP_OPEN = [{ value: "same", label: "Like other windows" }].concat(OPEN)
+// An app's own rule sets a style only; the spring is every window's curve,
+// so "Pop in on the spring" isn't offered per app (tracery.json refuses it).
+var APP_OPEN = [{ value: "same", label: "Like other windows" }].concat(OPEN.filter(function(o) { return o.value !== "springpop" }))
 
 // One colour per choice here; tracery.json takes up to three for a gradient.
 var COLORS = [

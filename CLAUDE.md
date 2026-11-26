@@ -469,7 +469,12 @@ Qt 6.12, 2026-11-24.
   'MS<\w+>\(\s*"\K[^"]+' src/config/values/ConfigValues.cpp | tr ':' '.'`
   over the new source (the file's header says how).
 - **Panel screenshots:** `tests/panel.shot.sh <dir>` (a real Quickshell on
-  the nested Hyprland; scrolling doesn't take yet, so only the top shows).
+  the nested Hyprland, top and scrolled).
+- **Real input in the panel test:** the panel sits in a real offscreen
+  `Window` and QtTest's `TestCase` helpers (`mouseWheel`, `keyClick`, with
+  `when: false`) send wheel and key events through Qt's own delivery. A
+  hook that calls a handler directly proves nothing about what a user's
+  wheel or keyboard reaches (round 2 found the wheel changing sliders).
   Its runtime folder must be short (Unix socket paths stop at 107
   characters), and `qs ipc` must be given the same `WAYLAND_DISPLAY` the
   instance was started with.

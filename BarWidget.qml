@@ -45,7 +45,10 @@ Panel {
     return !!found
   }
   property bool counted: false
+  // Whether it's still looking (it stops once found: nothing polls, rule 10).
+  readonly property alias looking: lookupTimer.running
   Timer {
+    id: lookupTimer
     interval: root.lookups < 40 ? 250 : 5000
     running: !root.serviceReady
     repeat: true

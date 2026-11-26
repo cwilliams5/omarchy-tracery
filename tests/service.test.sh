@@ -124,7 +124,7 @@ export PATH="$dir/bin:$PATH"
 unset HYPRLAND_INSTANCE_SIGNATURE
 HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_STATE_HOME="$home/.local/state" \
   XDG_CACHE_HOME="$home/.cache" XDG_DATA_HOME="$home/.local/share" XDG_RUNTIME_DIR="$dir/run" \
-  OMARCHY_HYPRLAND_RELOAD_GUARD_STATE_DIR="$dir/guard" \
+  OMARCHY_HYPRLAND_RELOAD_GUARD_STATE_DIR="$dir/guard" TRACERY_TAKEOVER_CHECKS=1 \
   QT_QPA_PLATFORM=offscreen qs -p "$dir/cfg" > "$dir/log.txt" 2>&1 &
 qs_pid=$!
 
@@ -456,9 +456,12 @@ check "...and the running marker is gone" "$([ -e "$marker" ] && echo there || e
 echo "someone-else" > "$marker"
 tt service true >/dev/null; settle 0.6
 check "a new instance writes its own marker" "$([ "$(cat "$marker")" != someone-else ] && echo mine)" "mine"
-token=$(cat "$marker"); echo "a-newer-instance" > "$marker"
+token=$(cat "$marker"); echo "a-newer-instance 1" > "$marker"
+echo 4 > "$dir/hypr-keys"; r=$(calls 'hyprctl reload')
 tt service false >/dev/null; settle 0.6
-check "an instance never removes a marker that isn't its own (a shell restart's race)" "$(cat "$marker")" "a-newer-instance"
+check "an instance never removes a marker that isn't its own (a shell restart's race)" "$(cat "$marker")" "a-newer-instance 1"
+check "...and a new Tracery taking over keeps the look: no reload, no flash (R2-G2)" "$(( $(calls 'hyprctl reload') - r ))" "0"
+rm -f "$dir/hypr-keys"
 rm -f "$dir/reply-repl"
 
 # Turned off while Hyprland refuses reloads (its config has a syntax

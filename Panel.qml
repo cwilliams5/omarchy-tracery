@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Window
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Wayland
@@ -49,6 +50,9 @@ Item {
     root.message = ""
     root.menuState = root.service ? root.service.menuRowState() : "none"
     root.lineState = root.service ? root.service.startupLineState() : "none"
+    // The window list's classes come from Hyprland's IPC: fetched again, so
+    // windows opened since show in "Add an open app".
+    if (typeof Hyprland.refreshToplevels === "function") Hyprland.refreshToplevels()
     Qt.callLater(function() { if (root.opened) keyCatcher.forceActiveFocus() })
   }
 
@@ -91,6 +95,30 @@ Item {
     onTriggered: root.flush()
   }
 
+  // --- scrolling (R2-G1, R2-G4) ---
+  readonly property var flickItem: flick
+  readonly property bool scrolls: flick.contentHeight > flick.height + 1
+  // A wheel event over a slider: true when the card took it (it scrolls, or
+  // it was a sideways swipe), false to let the slider have it.
+  function sliderWheel(dx, dy, pixels) {
+    if (dy === 0) return true
+    if (!root.scrolls) return false
+    root.scrollBy(pixels !== 0 ? -pixels : -dy / 120 * Style.space(48))
+    return true
+  }
+  function scrollBy(dy) {
+    flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, flick.contentY + dy))
+  }
+  // Keeps a control the keyboard reached in view.
+  function ensureVisible(item) {
+    if (!item || !root.scrolls) return
+    var pos = item.mapToItem(flick.contentItem, 0, 0)
+    var margin = Style.space(12)
+    if (pos.y - margin < flick.contentY) flick.contentY = Math.max(0, pos.y - margin)
+    else if (pos.y + item.height + margin > flick.contentY + flick.height)
+      flick.contentY = Math.min(flick.contentHeight - flick.height, pos.y + item.height + margin - flick.height)
+  }
+
   function look(id) {
     if (!root.service) return
     var result = root.service.wearLook(id)
@@ -128,6 +156,9 @@ Item {
     for (var j = 0; j < windows.length; j++) {
       var ipc = windows[j].lastIpcObject || {}
       var c = typeof ipc.class === "string" ? ipc.class : ""
+      // Not fetched yet (a window opened since): its Wayland app id, which
+      // is the same class.
+      if (c === "" && windows[j].wayland && typeof windows[j].wayland.appId === "string") c = windows[j].wayland.appId
       if (c === "" || listed[c] || seen[c]) continue
       seen[c] = true
       out.push(c)
@@ -187,6 +218,10 @@ Item {
   }
 
   // A labelled slider whose setting saves once it stops.
+  // Keyboard: Tab reaches it, Left/Right (or h/l) move it a step, saved
+  // once the keys stop. The wheel over it scrolls the card while the card
+  // scrolls (Omarchy's PanelSlider takes every wheel event, which in a
+  // scrolling card changed settings while you scrolled, R2-G1).
   component SliderRow: ColumnLayout {
     id: row
     property var panel: null
@@ -200,17 +235,33 @@ Item {
     property var format: function(v) { return String(v) }
     property real live: value
     onValueChanged: live = value
+    objectName: "row:" + row.path
     spacing: Style.spacing.xs
     Layout.fillWidth: true
+    activeFocusOnTab: true
+    onActiveFocusChanged: if (activeFocus && row.panel) row.panel.ensureVisible(row)
+    function nudge(steps) {
+      var next = Math.max(row.minimum, Math.min(row.maximum, row.live + steps * row.step))
+      if (row.integer) next = Math.round(next)
+      row.live = next
+      if (row.panel) row.panel.setSoon(row.path, next)
+    }
+    Keys.onLeftPressed: row.nudge(-1)
+    Keys.onRightPressed: row.nudge(1)
+    Keys.onPressed: function(event) {
+      if (event.key === Qt.Key_H) { row.nudge(-1); event.accepted = true }
+      else if (event.key === Qt.Key_L) { row.nudge(1); event.accepted = true }
+    }
     RowLayout {
       Layout.fillWidth: true
-      Label { text: row.label; Layout.fillWidth: true }
+      Label { text: row.label; font.bold: row.activeFocus; Layout.fillWidth: true }
       Label { text: row.format(row.live); horizontalAlignment: Text.AlignRight; Layout.fillWidth: false }
     }
     PanelSlider {
+      id: slider
       objectName: "slider:" + row.path
       Layout.fillWidth: true
-      value: row.value
+      value: row.live
       minimum: row.minimum
       maximum: row.maximum
       step: row.step
@@ -220,6 +271,14 @@ Item {
       knobColor: Commons.Color.popups.text
       onMoved: function(v) { row.live = v }
       onReleased: function(v) { row.live = v; if (row.panel) row.panel.setSoon(row.path, v) }
+      // Over the slider, before it: the wheel scrolls the card when the card
+      // scrolls; a sideways swipe does nothing; otherwise the slider has it.
+      MouseArea {
+        objectName: "wheel:" + row.path
+        anchors.fill: parent
+        acceptedButtons: Qt.NoButton
+        onWheel: function(wheel) { wheel.accepted = !!row.panel && row.panel.sliderWheel(wheel.angleDelta.x, wheel.angleDelta.y, wheel.pixelDelta.y) }
+      }
     }
   }
 
@@ -283,6 +342,9 @@ Item {
       anchors.fill: parent
       focus: true
       Keys.onEscapePressed: root.dismiss()
+      // Whatever Tab reaches stays in view (R2-G4).
+      property var focused: Window.activeFocusItem
+      onFocusedChanged: if (focused && focused !== keyCatcher) root.ensureVisible(focused)
 
       Rectangle {
         id: card
@@ -358,7 +420,11 @@ Item {
                 bordered: true
                 foreground: root.fg
                 visible: !!root.service && root.service.beforeLook !== null
-                onClicked: { if (root.service) root.message = root.service.undoLook() === "saved" ? "" : root.message }
+                onClicked: {
+                  if (!root.service) return
+                  var r = root.service.undoLook()
+                  root.message = r === "saved" || r === "saved (unchanged)" ? "" : "Undo: " + r
+                }
               }
             }
 

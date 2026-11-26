@@ -14,7 +14,7 @@ set -uo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 dir=$(mktemp -d -t tracery-widget.XXXXXX)
 qs_pid=""
-trap '[ -n "$qs_pid" ] && kill $qs_pid 2>/dev/null; cp "$dir/log.txt" /tmp/claude-1000/-home-cody-Work/c7b3c98e-3a1b-466a-aa03-ef1fc8a173cb/scratchpad/widget-log.txt 2>/dev/null; rm -rf "$dir"' EXIT
+trap '[ -n "$qs_pid" ] && kill $qs_pid 2>/dev/null; rm -rf "$dir"' EXIT
 
 mkdir -p "$dir/repo"
 (cd "$repo" && tar --exclude=.git --exclude=branding --exclude=docs --exclude=tests -cf - .) | (cd "$dir/repo" && tar -xf -)
@@ -117,7 +117,7 @@ ShellRoot {
     function state(): string {
       return JSON.stringify({ loaded: !!w, ready: !!w && w.serviceReady, copies: svc.widgetCopies,
         shown: svc.topBarIconShown, visible: !!w && w.visible, width: w ? w.implicitWidth : -1,
-        warn: svc.onlyThroughWidget, summons: fakeShell.summons, opened: !!w && w.opened })
+        warn: svc.onlyThroughWidget, summons: fakeShell.summons, opened: !!w && w.opened, looking: !!w && w.looking })
     }
     function widget(on: bool): string { widgetLoader.active = on; return String(svc.widgetCopies) }
     function openDropdown(): string { w.open(); return String(w.opened) }
@@ -136,7 +136,7 @@ EOF
 export PATH="$dir/bin:$PATH"
 unset HYPRLAND_INSTANCE_SIGNATURE
 HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_STATE_HOME="$home/.local/state" \
-  XDG_CACHE_HOME="$home/.cache" XDG_DATA_HOME="$home/.local/share" XDG_RUNTIME_DIR="$dir/run" \
+  XDG_CACHE_HOME="$home/.cache" XDG_DATA_HOME="$home/.local/share" XDG_RUNTIME_DIR="$dir/run" TRACERY_TAKEOVER_CHECKS=0 \
   QT_QPA_PLATFORM=offscreen qs -p "$dir/cfg" > "$dir/log.txt" 2>&1 &
 qs_pid=$!
 
@@ -152,6 +152,7 @@ sleep 0.4
 
 check "the widget finds the service (through Registry.js) and counts itself" "$(st .ready),$(st .copies)" "true,1"
 check "...it shows, with a size" "$(st .visible),$(st '.width > 0')" "true,true"
+check "...and stops looking once it has found it (nothing polls)" "$(st .looking)" "false"
 check "the --enable warning: Tracery isn't in plugins, so the switch says dragging off turns it off" \
   "$(st .warn),$(wt openDropdown >/dev/null; wt description icon-switch | grep -c 'turns Tracery off')" "true,1"
 

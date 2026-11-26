@@ -407,5 +407,145 @@
     "find": "    if (menuFile.readError !== -1) return menuFile.readError === FileViewError.FileNotFound ? null : undefined\n",
     "replace": "",
     "why": "an unreadable menu file is taken for an empty one and written over"
+  },
+  {
+    "name": "r2-no-takeover-wait",
+    "file": "Service.qml",
+    "find": "    + \"[ -n \\\"$t\\\" ] && [ \\\"$t\\\" != \\\"$2\\\" ] && exit 0; sleep 0.25; n=$((n + 1)); done; \"",
+    "replace": "    + \"sleep 0.25; n=$((n + 1)); done; \"",
+    "why": "a shell restart reloads Hyprland and flashes Omarchy's look (R2-G2)"
+  },
+  {
+    "name": "r2-panel-wheel-to-slider",
+    "file": "Panel.qml",
+    "find": "        onWheel: function(wheel) { wheel.accepted = !!row.panel && row.panel.sliderWheel(wheel.angleDelta.x, wheel.angleDelta.y, wheel.pixelDelta.y) }",
+    "replace": "        onWheel: function(wheel) { wheel.accepted = false }",
+    "why": "scrolling the panel over a slider changes the setting (R2-G1)"
+  },
+  {
+    "name": "r2-panel-sideways-to-slider",
+    "file": "Panel.qml",
+    "find": "    if (dy === 0) return true\n",
+    "replace": "    if (dy === 0) return false\n",
+    "why": "a sideways swipe over a slider changes it (R2-G1)"
+  },
+  {
+    "name": "r2-panel-wheel-always-scrolls",
+    "file": "Panel.qml",
+    "find": "    if (!root.scrolls) return false\n",
+    "replace": "",
+    "why": "with room for everything, the wheel over a slider does nothing"
+  },
+  {
+    "name": "r2-panel-no-ensure-visible",
+    "file": "Panel.qml",
+    "find": "    if (!item || !root.scrolls) return\n",
+    "replace": "    return\n",
+    "why": "a control reached by Tab stays out of view (R2-G4)"
+  },
+  {
+    "name": "r2-panel-no-slider-keys",
+    "file": "Panel.qml",
+    "find": "    Keys.onRightPressed: row.nudge(1)\n",
+    "replace": "",
+    "why": "a slider can't be moved by keyboard (R2-G4)"
+  },
+  {
+    "name": "r2-panel-slider-no-tab",
+    "file": "Panel.qml",
+    "find": "    activeFocusOnTab: true\n    onActiveFocusChanged",
+    "replace": "    activeFocusOnTab: false\n    onActiveFocusChanged",
+    "why": "a slider can't be reached by keyboard (R2-G4)"
+  },
+  {
+    "name": "r2-panel-undo-silent",
+    "file": "Panel.qml",
+    "find": "                  root.message = r === \"saved\" || r === \"saved (unchanged)\" ? \"\" : \"Undo: \" + r",
+    "replace": "                  root.message = \"\"",
+    "why": "a failed undo says nothing (R2-G5)"
+  },
+  {
+    "name": "r2-look-name-kept",
+    "file": "Service.qml",
+    "find": "      if (r.ok && /^(motion|tiled|floating)\\./.test(String(path)) && r.data.look !== undefined) delete r.data.look\n",
+    "replace": "",
+    "why": "an edited look still wears its name (R2-G5)"
+  },
+  {
+    "name": "r2-widget-polls",
+    "file": "BarWidget.qml",
+    "find": "    running: !root.serviceReady\n",
+    "replace": "    running: true\n",
+    "why": "the widget keeps looking for the service every 250 ms forever (rule 10)"
+  },
+  {
+    "name": "r2-app-springpop",
+    "file": "PanelModel.js",
+    "find": "OPEN.filter(function(o) { return o.value !== \"springpop\" })",
+    "replace": "OPEN",
+    "why": "the per-app list offers a choice tracery.json refuses"
+  },
+  {
+    "name": "r2-model-color-custom",
+    "file": "PanelModel.js",
+    "find": "  if (colors.length > 1) return \"custom\"\n",
+    "replace": "",
+    "why": "a gradient shows as its first colour, and picking it would drop the rest"
+  },
+  {
+    "name": "r2-model-spring-zeta",
+    "file": "PanelModel.js",
+    "find": "  var zeta = Math.max(0.0001, 1 - Math.max(0, Math.min(0.6, bounce)))",
+    "replace": "  var zeta = Math.max(0.0001, 1 - Math.max(0, Math.min(1, bounce)))",
+    "why": "the drawn spring isn't the one Hyprland gets"
+  },
+  {
+    "name": "r2-shipped-look-loops",
+    "file": "Looks.js",
+    "find": "      tiled: { glow: { enabled: true, range: 8, power: 2, opacity: 0.8, sweep: \"once\", sweep_time: 0.8 } }",
+    "replace": "      tiled: { glow: { enabled: true, range: 8, power: 2, opacity: 0.8, sweep: \"loop\", sweep_time: 0.8 } }",
+    "why": "a shipped look animates forever (rule 6)"
+  },
+  {
+    "name": "r2-menurow-theirs-taken",
+    "file": "MenuRow.js",
+    "find": "  if (now === \"theirs\") return { ok: false, why: \"it already has an \\\"\" + ID + \"\\\" row that Tracery didn't write; leaving it alone\" }\n",
+    "replace": "",
+    "why": "a row Tracery didn't write gets a second one beside it"
+  },
+  {
+    "name": "r2-menurow-remove-theirs",
+    "file": "MenuRow.js",
+    "find": "  if (now === \"theirs\") return { ok: false, why: \"its \\\"\" + ID + \"\\\" row isn't the one Tracery wrote (changed since?); leaving it alone\" }\n",
+    "replace": "",
+    "why": "Remove claims success on a row it didn't write"
+  },
+  {
+    "name": "r2-menurow-object-left",
+    "file": "MenuRow.js",
+    "find": "  if (count(text, OBJECT) === 1) return { ok: true, changed: true, text: text.replace(OBJECT, \"\") }\n",
+    "replace": "",
+    "why": "removing from a file Tracery created leaves an empty object behind"
+  },
+  {
+    "name": "r2-menurow-unchecked",
+    "file": "MenuRow.js",
+    "find": "  if (!check.ok || !check.rows[ID]) return { ok: false, why: \"adding the row would break it\" }\n",
+    "replace": "",
+    "why": "a row is written into a file it breaks"
+  },
+  {
+    "name": "r2-menurow-items",
+    "file": "MenuRow.js",
+    "find": "    return { ok: false, why: \"it keeps its rows under \\\"items\\\"; add the row by hand\" }\n",
+    "replace": "    ;\n",
+    "why": "a menu that keeps rows under items gets the row in the wrong place"
+  },
+  {
+    "name": "r2-menurow-always-shown",
+    "file": "MenuRow.js",
+    "find": "  when: \"[ -e \\\"$XDG_RUNTIME_DIR/tracery/running\\\" ]\",",
+    "replace": "  when: \"true\",",
+    "why": "the menu row shows while Tracery isn't running"
   }
 ]

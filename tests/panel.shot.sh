@@ -56,17 +56,9 @@ ShellRoot {
     function open(): string { return String(svc.openPanel()) }
     function tab(name: string): string { panel.tab = name; return name }
     function scroll(y: int): string {
-      var flick = null
-      function find(item) {
-        if (!item || flick) return
-        if (item.objectName === "flick") { flick = item; return }
-        if (("contentItem" in item) && item.contentItem) find(item.contentItem)
-        var k = item.children || []
-        for (var i = 0; i < k.length && !flick; i++) find(k[i])
-      }
-      find(panel)
-      if (flick) flick.contentY = Math.max(0, Math.min(y, flick.contentHeight - flick.height))
-      return flick ? String(flick.contentY) : "none"
+      var flick = panel.flickItem
+      flick.contentY = Math.max(0, Math.min(y, flick.contentHeight - flick.height))
+      return String(flick.contentY)
     }
   }
 }
@@ -102,7 +94,7 @@ for _ in $(seq 40); do shot tab tiled && break; sleep 0.25; done
 sleep 1
 shot open; sleep 1.2
 "$nested" shot "$out/panel-top.png"
-shot scroll 520; sleep 0.5  # (scrolling doesn't take yet: the shots show the top)
+shot scroll 520; sleep 0.5
 "$nested" shot "$out/panel-tiled.png"
 shot tab floating; sleep 0.3; shot scroll 520; sleep 0.5
 "$nested" shot "$out/panel-floating.png"

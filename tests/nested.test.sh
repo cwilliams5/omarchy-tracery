@@ -67,7 +67,7 @@ cat > "$cfgfile" <<'EOF'
 EOF
 
 start_qs() {
-  PATH="$dir/bin:$PATH" QT_QPA_PLATFORM=offscreen qs -p "$dir/cfg" >> "$dir/log.txt" 2>&1 &
+  PATH="$dir/bin:$PATH" TRACERY_TAKEOVER_CHECKS=2 QT_QPA_PLATFORM=offscreen qs -p "$dir/cfg" >> "$dir/log.txt" 2>&1 &
   qs_pid=$!
 }
 start_qs
@@ -149,6 +149,13 @@ check "turned off: Hyprland reloaded, nothing of Tracery's left" "$(applied),$(a
 tt service true >/dev/null
 wait_for 5 is_applied 4
 check "turned back on: the look is back" "$(applied)" "4"
+
+# Off and straight back on (a plugin update, Quickshell reloading its
+# files): the new copy takes over and Hyprland is never reloaded, so
+# Omarchy's look never flashes (R2-G2). A reload would lose this probe.
+h eval 'tracery_probe = true' >/dev/null
+tt service false >/dev/null; tt service true >/dev/null; sleep 1.2
+check "off and straight back on: no reload, the look kept" "$(h repl 'rawget(_G, "tracery_probe") == true'),$(applied)" "true,4"
 
 # Removed by hand while it was off: no tracery.json means Omarchy's look.
 mv "$cfgfile" "$dir/saved.json"
