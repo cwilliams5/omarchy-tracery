@@ -147,7 +147,8 @@ var SCHEMA = {
   // settings as they were saved (only what was set). Read against the same
   // schema as the settings themselves; a bad one is a problem (saving
   // pauses), never applied.
-  profiles: { type: "profiles", max: 20, name: 40 },
+  // (20 of the user's own, and "My own settings", kept by Tracery.)
+  profiles: { type: "profiles", max: 21, name: 40 },
   // Apps that look or move their own way, by window class (as `hyprctl
   // clients` shows it), matched exactly.
   apps: {
@@ -350,10 +351,27 @@ function profileName(field, value) {
   return value
 }
 
+// value with only what the schema knows (for a profile someone shared:
+// nothing of theirs that Tracery doesn't use comes into the user's file).
+function known(spec, value) {
+  var out = {}
+  for (var key in value) {
+    if (!own(value, key) || !own(spec, key)) continue
+    var field = spec[key]
+    if (field.type === "group" || !field.type) {
+      if (isObject(value[key])) out[key] = known(field.type === "group" ? field.fields : field, value[key])
+    } else {
+      out[key] = copy(value[key])
+    }
+  }
+  return out
+}
+
 // One profile: { name, motion?, tiled?, floating? }, each section checked
 // against the schema exactly as the settings file is. Returns { ok, profile }
-// (the sections as given, only those present) or { ok: false, problems }.
-function readProfile(field, value, at, notes) {
+// (the sections as given, only those present; with prune, only what
+// Tracery knows) or { ok: false, problems }.
+function readProfile(field, value, at, notes, prune) {
   var problems = []
   if (!isObject(value)) return { ok: false, problems: [at + ": should be an object like {\"name\": \"Evening\", \"motion\": {...}}, not " + describe(value)] }
   var name = profileName(field, value.name)
@@ -372,7 +390,7 @@ function readProfile(field, value, at, notes) {
     var spec = SCHEMA[key].fields || SCHEMA[key]
     var scratch = defaultsOf(spec)
     readLevel(spec, value[key], at + "." + key, scratch, problems, notes, undefined, null)
-    profile[key] = copy(value[key])
+    profile[key] = prune ? known(spec, value[key]) : copy(value[key])
   }
   if (problems.length > 0) return { ok: false, problems: problems }
   return { ok: true, profile: profile }

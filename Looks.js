@@ -1,6 +1,6 @@
 // Tracery's looks: named sets of motion and decoration settings to try with
 // one command (`omarchy-shell tracery look spring`), or to cycle through from
-// a key (`omarchy-shell tracery next-look`). Pure, so node can test them
+// a key (`omarchy-shell tracery nextLook`). Pure, so node can test them
 // (tests/looks.test.js).
 //
 // A look replaces the motion, tiled and floating sections of tracery.json
@@ -151,13 +151,15 @@ function asProfile(data, name) {
 }
 
 // data with profile put in its list: in place of one with the same name, or
-// at the end. Refused when the list is full.
+// at the end. Refused when the list is full; the kept settings (KEPT) don't
+// count, so they're always kept (R3-L3).
 function putProfile(data, profile) {
   var out = data !== null && typeof data === "object" && !Array.isArray(data) ? copy(data) : {}
   var list = profilesOf(out).slice()
   var at = profileIndex(out, profile.name)
+  var named = list.filter(function(p) { return !p || p.name !== KEPT }).length
   if (at >= 0) list[at] = profile
-  else if (list.length >= MAX_PROFILES) return { ok: false, why: "there are already " + MAX_PROFILES + " profiles; delete one first" }
+  else if (profile.name !== KEPT && named >= MAX_PROFILES) return { ok: false, why: "there are already " + MAX_PROFILES + " profiles; delete one first" }
   else list.push(profile)
   out.profiles = list
   return { ok: true, data: out }
@@ -221,6 +223,34 @@ function wearProfile(data, name) {
   return { ok: true, data: out }
 }
 
+// Wears a profile, keeping settings of one's own first (keepOwn). Wearing
+// the kept profile itself over settings of one's own swaps the two: the
+// kept settings are worn and the current ones kept in their place, so no
+// click loses either (R3-G2: it used to overwrite the kept ones first).
+// Returns { ok, data, kept } or { ok: false, why }.
+function wearProfileKeeping(data, name) {
+  if (name === KEPT && ownSettings(data)) {
+    var swap = wearProfile(data, KEPT)
+    if (!swap.ok) return swap
+    var put = putProfile(swap.data, asProfile(data, KEPT))
+    if (!put.ok) return put
+    delete put.data.profile
+    return { ok: true, data: put.data, kept: true }
+  }
+  var k = keepOwn(data)
+  var w = wearProfile(k.data, name)
+  if (!w.ok) return w
+  return { ok: true, data: w.data, kept: k.kept }
+}
+
+// A shipped look, keeping settings of one's own first.
+function wearKeeping(data, id) {
+  var k = keepOwn(data)
+  var w = wear(k.data, id)
+  if (!w.ok) return w
+  return { ok: true, data: w.data, kept: k.kept }
+}
+
 // A profile as text to share (the clipboard, a file): marked as Tracery's.
 function exportText(data, name) {
   var at = profileIndex(data, name)
@@ -251,7 +281,7 @@ function importText(data, text, check) {
   }
   var given = {}
   for (var key in parsed) if (own(parsed, key) && key !== "tracery-profile") given[key] = parsed[key]
-  var r = check({ name: MAX_NAME }, given, "the profile", [])
+  var r = check({ name: MAX_NAME }, given, "the profile", [], true)
   if (!r.ok) return { ok: false, why: r.problems[0] }
   var profile = r.profile
   var base = profile.name
@@ -269,6 +299,7 @@ if (typeof module !== "undefined") {
     LOOKS: LOOKS, SECTIONS: SECTIONS, KEPT: KEPT, MAX_PROFILES: MAX_PROFILES, MAX_IMPORT: MAX_IMPORT,
     byId: byId, wear: wear, next: next, sections: sections, restore: restore,
     saveProfile: saveProfile, deleteProfile: deleteProfile, wearProfile: wearProfile, keepOwn: keepOwn,
+    wearProfileKeeping: wearProfileKeeping, wearKeeping: wearKeeping,
     ownSettings: ownSettings, exportText: exportText, importText: importText
   }
 }

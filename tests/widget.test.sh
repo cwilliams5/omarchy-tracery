@@ -121,6 +121,10 @@ ShellRoot {
     }
     function widget(on: bool): string { widgetLoader.active = on; return String(svc.widgetCopies) }
     function openDropdown(): string { w.open(); return String(w.opened) }
+    // The dropdown's key catcher (Omarchy's PanelKeyCatcher turns keys
+    // into these signals; what Tracery does with them is tested here).
+    function keyMove(dx: int, dy: int): string { var c = find(w, "keys"); if (!c) return "none"; c.moveRequested(dx, dy); return String(w.cursor) }
+    function keyActivate(): string { var c = find(w, "keys"); if (!c) return "none"; c.activateRequested(); return "ok" }
     function click(name: string): string { var c = find(w, name); if (!c) return "none"; c.clicked(); return "ok" }
     function pick(name: string, value: string): string { var c = find(w, name); if (!c) return "none"; c.value = value; c.changed(value); return "ok" }
     function description(name: string): string { var c = find(w, name); return c ? c.description : "none" }
@@ -176,6 +180,17 @@ check "...and the widget back counts itself again" "$(st .copies),$(st .visible)
 
 jq '.plugins = ["io.github.cwilliams5.tracery"]' "$home/.config/omarchy/shell.json" > "$dir/s.json" && cat "$dir/s.json" > "$home/.config/omarchy/shell.json"; sleep 0.6
 check "with Tracery in plugins, no warning" "$(st .warn),$(wt openDropdown >/dev/null; wt description icon-switch | grep -c 'turns Tracery off')" "false,0"
+
+# The dropdown by keyboard (R3-G7): the first arrow shows the cursor, the
+# arrows move it through the looks, the panel button and the icon switch,
+# Enter acts.
+wt openDropdown >/dev/null
+check "the first arrow shows the cursor, on the first look" "$(wt keyMove 0 1)" "0"
+check "...arrows move it" "$(wt keyMove 1 0),$(wt keyMove 1 0)" "1,2"
+wt keyActivate >/dev/null; sleep 0.4
+check "...Enter wears the look under it" "$(file .look)" '"glide"'
+s0=$(st .summons); wt keyMove 0 1 >/dev/null; wt keyMove 0 1 >/dev/null; wt keyMove 0 1 >/dev/null; wt keyActivate >/dev/null; sleep 0.2
+check "...and past the looks, Enter on 'Open Tracery's panel' opens it" "$(( $(st .summons) - s0 ))" "1"
 printf '{nope' > "$home/.config/omarchy/shell.json"; sleep 0.6
 check "shell.json unreadable: no warning (assume listed)" "$(st .warn)" "false"
 check "the widget never wrote shell.json" "$(cat "$home/.config/omarchy/shell.json")" "{nope"

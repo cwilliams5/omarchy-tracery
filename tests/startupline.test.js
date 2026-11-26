@@ -125,7 +125,7 @@ test("the line: added at the end, taken out byte for byte, never touched once ch
     assert.deepStrictEqual(L.add(added.text).changed, false, "idempotent")
     assert.strictEqual(L.remove(added.text).text, text, "byte for byte")
   }
-  const changed = L.add("x\n").text.replace("pcall(dofile, f)", "pcall(dofile, f); print(1)")
+  const changed = L.add("x\n").text.replace("dofile(f)", "dofile(f); print(1)")
   assert.strictEqual(L.state(changed), "theirs")
   assert.strictEqual(L.add(changed).ok, false)
   assert.strictEqual(L.remove(changed).ok, false)
@@ -188,4 +188,10 @@ test("a line load that stops short leaves no note from an earlier load", () => {
   fs.rmSync(path.join(rt, "tracery/running"))
   run(["dofile:" + OMARCHY_LOOK, "dofile:" + lookFile(LOOK)], { HOME: home(), XDG_RUNTIME_DIR: rt })
   assert.strictEqual(fs.existsSync(path.join(rt, "tracery/loaded")), false)
+})
+
+test("the line never stops hyprland.lua, even with no HOME and no XDG_STATE_HOME", () => {
+  const config = writeChunk(L.BLOCK + "\nafter_the_line = true\n")
+  const r = run(["dofile:" + config], { HOME: null, XDG_STATE_HOME: null, XDG_RUNTIME_DIR: runtime(true) })
+  assert.ok(r.tree, "the run went on past the line")
 })

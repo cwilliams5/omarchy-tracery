@@ -213,6 +213,23 @@ check "...the focused window is maximized" "$(fs)" "1"
 wait_for 4 unmaxed
 check "...and put back" "$(fs)" "0"
 
+# An empty workspace floated at runtime (R3-G8): Omarchy's floating set-up
+# runs then (first in this Lua state) and no window tells Tracery; the
+# first window opening there brings Tracery's shadow style back.
+# (The floating window from before goes first: its Omarchy tags would make
+# the reload set floating up at load already.)
+h dispatch "hl.dsp.window.close({ window = \"address:$floaty\" })" >/dev/null; sleep 0.3
+h eval 'o.workspace_mode({ workspace = "1", mode = "dwindle" })' >/dev/null
+h reload >/dev/null; wait_for 5 shadow_back
+h eval 'o.workspace_mode({ workspace = "8", mode = "floating" })' >/dev/null; sleep 0.3
+check "an empty workspace floated: Omarchy's set-up took the shadow over" "$(opt decoration:shadow:range .int)" "16"
+"$nested" window lonely 8 >/dev/null
+wait_for 3 shadow_back
+check "...a window opening there brings Tracery's shadow style back (R3-G8)" "$(opt decoration:shadow:range .int)" "33"
+lonely=$(h clients -j | jq -r '.[] | select(.title == "lonely") | .address')
+h dispatch "hl.dsp.window.close({ window = \"address:$lonely\" })" >/dev/null
+h eval 'o.workspace_mode({ workspace = "8", mode = "dwindle" })' >/dev/null
+
 # An app of its own (B6): never dims. The class has a dot and a dash, so a
 # real RE2 (Hyprland's) checks the escaping: it matches itself only.
 "$nested" window a.b 1 >/dev/null; "$nested" window aXb 1 >/dev/null
@@ -239,6 +256,7 @@ h eval 'hl.config({ misc = { disable_autoreload = true }, debug = { suppress_err
 tt service false >/dev/null; sleep 1
 check "turned off while Omarchy's guard holds reloads: no reload, the guard's values kept" \
   "$(applied),$(opt misc:disable_autoreload .bool),$(opt debug:suppress_errors .bool)" "11,true,true"
+check "...and that's said (R3-L4)" "$(grep -c "holding Hyprland's reloads" "$dir/calls.txt")" "1"
 h reload >/dev/null; wait_for 5 is_applied none
 check "...the next reload takes the look off" "$(applied)" "none"
 tt service true >/dev/null
@@ -334,7 +352,8 @@ start_qs
 wait_for 10 is_applied 11
 check "the shell back: so is the look" "$(applied)" "11"
 
-check "no notifications along the way" "$(cat "$dir/calls.txt" 2>/dev/null | wc -l)" "0"
+grep -v "holding Hyprland's reloads" "$dir/calls.txt" | sed 's/^/# CALL /'
+check "no notifications along the way but the one turning off during an update gives (R3-L4)" "$(grep -vc "holding Hyprland's reloads" "$dir/calls.txt" 2>/dev/null)" "0"
 if grep -E "ReferenceError|TypeError|is not defined|Cannot assign|Unable to assign|Failed to load" "$dir/log.txt" >/dev/null; then
   echo "not ok - QML errors in the log"; grep -E "ReferenceError|TypeError|is not defined|Cannot assign|Unable to assign|Failed to load" "$dir/log.txt" | head -10; fail=1
 fi

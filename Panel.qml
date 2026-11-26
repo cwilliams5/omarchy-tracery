@@ -153,7 +153,7 @@ Item {
   function copyProfile(name) {
     if (!root.service) return
     var result = root.service.exportProfile(name)
-    root.message = result === "copied" ? "\u201c" + name + "\u201d is on the clipboard." : result
+    root.message = result === "copying" ? "" : result
   }
   function pasteProfile() {
     if (!root.service) return
@@ -162,6 +162,11 @@ Item {
   }
   Connections {
     target: root.service
+    function onCopyMessageChanged() {
+      var m = root.service.copyMessage
+      if (m === "copied") root.message = "\u201c" + root.service.copyName + "\u201d is on the clipboard."
+      else if (m !== "") root.message = "Not copied: " + m
+    }
     function onImportMessageChanged() {
       var m = root.service.importMessage
       if (m !== "") root.message = m.indexOf("imported") === 0 ? "Profile " + m + "." : "Not imported: " + m.replace(/^not saved: /, "")
@@ -200,10 +205,11 @@ Item {
 
   // Window classes open now that aren't in the apps list yet.
   function openClasses() {
-    var listed = {}
+    // Maps with no prototype: a class could be called "__proto__".
+    var listed = Object.create(null)
     var apps = root.s ? root.s.apps : []
     for (var i = 0; i < apps.length; i++) listed[apps[i].class] = true
-    var seen = {}
+    var seen = Object.create(null)
     var out = []
     var windows = Hyprland.toplevels ? Hyprland.toplevels.values : []
     for (var j = 0; j < windows.length; j++) {
@@ -381,9 +387,11 @@ Item {
     shown: root.opened
     WlrLayershell.namespace: "tracery-panel"
 
+    // Nothing dims the screen: the windows being styled stay in sight, the
+    // card at the right (R3-G6). A click outside it still closes it.
     Rectangle {
       anchors.fill: parent
-      color: Commons.Color.menu.scrim
+      color: "transparent"
       MouseArea {
         anchors.fill: parent
         onClicked: root.dismiss()
@@ -392,6 +400,7 @@ Item {
 
     Item {
       id: keyCatcher
+      objectName: "keys"
       anchors.fill: parent
       focus: true
       Keys.onEscapePressed: root.dismiss()
@@ -403,7 +412,9 @@ Item {
         id: card
         objectName: "card"
         readonly property real pad: Style.spacing.huge
-        anchors.centerIn: parent
+        anchors.right: parent.right
+        anchors.rightMargin: Style.space(16)
+        anchors.verticalCenter: parent.verticalCenter
         width: Math.min(parent.width - Style.space(32), Style.space(540))
         height: Math.min(parent.height - Style.space(32), content.implicitHeight + pad * 2)
         color: Commons.Color.popups.background
@@ -432,7 +443,6 @@ Item {
               Layout.fillWidth: true
               title: "Tracery"
               meta: root.statusLine()
-              detail: root.problem !== "" ? root.problem : root.message
               foreground: root.fg
               iconComponent: Component {
                 Text {
@@ -445,6 +455,15 @@ Item {
               }
             }
 
+            // What the last action said, or the settings file's problem: a
+            // note that wraps (PanelHero's pill is one line and clips: R3-G3).
+            Note {
+              objectName: "message"
+              visible: text !== ""
+              text: root.problem !== "" ? root.problem : root.message
+              color: root.problem !== "" || root.message.indexOf("not ") === 0 || root.message.indexOf("Not ") === 0 ? Commons.Color.urgent : root.fg
+              font.pixelSize: Style.font.bodySmall
+            }
             Note {
               visible: !root.hasSettings
               text: "tracery.json couldn't be read, so Tracery shows Omarchy's look until it's fixed."
@@ -471,6 +490,7 @@ Item {
                 objectName: "undo"
                 text: "Undo"
                 bordered: true
+                focusable: true
                 foreground: root.fg
                 visible: !!root.service && root.service.beforeLook !== null
                 onClicked: {
@@ -487,30 +507,29 @@ Item {
               visible: root.profileList.length === 0
               text: "Save the settings you have as a profile to come back to them, or paste one someone shared."
             }
-            ButtonGroup {
-              id: profileGroup
-              objectName: "profiles"
-              Layout.fillWidth: true
+            // A dropdown, not a row of chips: up to 21 names (R3-G4).
+            ChoiceRow { panel: root;
               visible: root.profileList.length > 0
-              options: root.profileList.map(function(n) { return { value: n, label: n } })
-              value: root.s ? root.s.profile : ""
-              foreground: root.fg
-              onChanged: function(v) {
-                root.wearProfile(v)
-                profileGroup.value = Qt.binding(function() { return root.s ? root.s.profile : "" })
-              }
+              label: "Wear a profile"
+              path: "profiles"
+              current: root.s && root.profileList.indexOf(root.s.profile) >= 0 ? root.s.profile : ""
+              options: [{ value: "", label: "Your own settings" }].concat(root.profileList.map(function(n) { return { value: n, label: n } }))
+              save: function(v) { if (v !== "") root.wearProfile(v) }
             }
             RowLayout {
               Layout.fillWidth: true
               spacing: root.gap
-              TextField {
+              // Not a native text input (Qt's reads the clipboard by itself:
+              // R3-G5): NameField.qml.
+              NameField {
                 id: profileName
                 objectName: "profile-name"
                 Layout.fillWidth: true
                 placeholderText: "Name"
-                maximumLength: 40
+                maxLength: 40
                 foreground: root.fg
                 onAccepted: root.saveProfile(profileName.text)
+                onEscaped: root.dismiss()
               }
               Button {
                 objectName: "profile-save"
@@ -777,6 +796,7 @@ Item {
                   Button {
                     objectName: "app-remove:" + appRow.index
                     text: "Remove"
+                    focusable: true
                     foreground: root.fg
                     onClicked: root.removeApp(appRow.index)
                   }
@@ -818,11 +838,16 @@ Item {
               objectName: "switch:icon"
               Layout.fillWidth: true
               label: "Show Tracery's icon on the top bar"
-              description: root.service && root.service.onlyThroughWidget
+              // On only when it's shown and on a bar: with no copy on any bar
+              // it reads off, and switching it on puts it back (R3-G9).
+              readonly property bool onBar: !!root.service && root.service.topBarIconShown && root.service.widgetCopies > 0
+              description: root.service && root.service.widgetCopies === 0
+                ? "It isn't on any bar now: switching this on puts it back."
+                : root.service && root.service.onlyThroughWidget
                 ? "Hide it here, not by dragging it off: on this install, dragging it off the bar turns Tracery off."
                 : "Hidden, Tracery keeps working; this switch, or omarchy-shell tracery icon show, brings it back."
-              checked: !!root.service && root.service.topBarIconShown
-              onClicked: if (root.service) root.message = (function(r) { return r.indexOf("not saved") === 0 ? r : "" })(root.service.setIcon(!root.service.topBarIconShown))
+              checked: onBar
+              onClicked: if (root.service) root.message = (function(r) { return r.indexOf("not saved") === 0 ? r : "" })(root.service.setIcon(!onBar))
             }
 
             // --- the Omarchy menu ---
@@ -840,6 +865,7 @@ Item {
                 visible: root.menuState !== "theirs"
                 text: root.menuState === "ours" ? "Remove" : "Add"
                 bordered: true
+                focusable: true
                 foreground: root.fg
                 onClicked: root.setMenu(root.menuState !== "ours")
               }
@@ -859,6 +885,7 @@ Item {
                 visible: root.lineState !== "theirs"
                 text: root.lineState === "ours" ? "Remove" : "Add"
                 bordered: true
+                focusable: true
                 foreground: root.fg
                 onClicked: root.setLine(root.lineState !== "ours")
               }

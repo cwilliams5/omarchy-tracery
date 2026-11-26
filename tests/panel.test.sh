@@ -49,9 +49,17 @@ case "\$1" in
 esac
 EOF
 printf '#!/bin/sh\necho "notify-send $*" >> "%s/calls.txt"\n' "$dir" > "$dir/bin/notify-send"
+# Never the real shell's command (putBarWidget would edit the bar).
+printf '#!/bin/sh\necho "omarchy-shell $*" >> "%s/calls.txt"\n' "$dir" > "$dir/bin/omarchy-shell"
 # The clipboard: wl-copy keeps its last argument, wl-paste gives it back.
 printf '#!/bin/sh\nfor a; do last=$a; done\nprintf "%%s" "$last" > "%s/clipboard"\n' "$dir" > "$dir/bin/wl-copy"
-printf '#!/bin/sh\ncat "%s/clipboard" 2>/dev/null\n' "$dir" > "$dir/bin/wl-paste"
+# paste-big: 70 000 characters; paste-slow: hangs (the 2 s deadline's case).
+cat > "$dir/bin/wl-paste" <<EOF
+#!/bin/sh
+[ -e "$dir/paste-slow" ] && exec sleep 30
+[ -e "$dir/paste-big" ] && { head -c 70000 /dev/zero | tr '\\0' x; exit 0; }
+cat "$dir/clipboard" 2>/dev/null
+EOF
 chmod +x "$dir/bin/"*
 
 cat > "$dir/cfg/shell.qml" <<EOF
@@ -119,6 +127,8 @@ ShellRoot {
     function value(name: string): string { var c = find(panel, name); return c ? String(c.value !== undefined ? c.value : c.checked) : "none" }
     function open(): string { return String(svc.openPanel()) }
     function esc(): string { panel.dismiss(); return "ok" }
+    // The top-bar widget's copies, as BarWidget.qml counts them.
+    function widgets(n: int): string { while (svc.widgetCopies < n) svc.widgetAdded(); while (svc.widgetCopies > n) svc.widgetRemoved(); return String(svc.widgetCopies) }
     // Real events (R2-G1, R2-G4).
     function reveal(name: string): string { var c = find(panel, name); if (!c) return "none"; panel.ensureVisible(c); return "ok" }
     function wheel(name: string, dx: int, dy: int): string {
@@ -135,12 +145,20 @@ ShellRoot {
       // control's hover and tooltip end), then clicks.
       var at = centre(c); tc.mouseMove(win.contentItem, at.x, at.y); tc.wait(150); tc.mouseClick(win.contentItem, at.x, at.y); return "ok"
     }
+    function message(text: string): string { panel.message = text; return "ok" }
+    // Whether a control lies inside the card, side to side.
+    function insideCard(name: string): string {
+      var c = find(panel, name), card = find(panel, "card"); if (!c || !card) return "none"
+      var p = c.mapToItem(card, 0, 0)
+      return String(p.x >= 0 && p.x + c.width <= card.width + 0.5)
+    }
+    function lines(name: string): string { var c = find(panel, name); return c ? String(c.lineCount) : "none" }
     function type(text: string): string { for (var i = 0; i < text.length; i++) tc.keyClick(text.charAt(i)); return "ok" }
     function scrollTo(y: int): string { panel.flickItem.contentY = y; return "ok" }
     function scrolls(): string { return String(panel.scrolls) }
     function tall(h: int): string { win.height = h; return String(panel.scrolls) }
     function tab(): string { tc.keyClick(Qt.Key_Tab); var f = win.activeFocusItem; return f ? String(f.objectName) : "" }
-    function key(k: string): string { tc.keyClick(k === "right" ? Qt.Key_Right : k === "left" ? Qt.Key_Left : k); return "ok" }
+    function key(k: string): string { tc.keyClick(k === "right" ? Qt.Key_Right : k === "left" ? Qt.Key_Left : k === "esc" ? Qt.Key_Escape : k); return "ok" }
     function focused(): string { var f = win.activeFocusItem; return f ? String(f.objectName) : "" }
     // Whether the focused control is inside the card's visible part.
     function focusInView(): string {
@@ -171,6 +189,11 @@ sleep 0.6
 
 check "the panel loads with the service" "$(st .card)" "true"
 check "omarchy-shell tracery open summons it through Omarchy's shell" "$(pt open),$(st .opened),$(st .summons)" "true,true,1"
+sleep 0.3
+check "opened, the keyboard is the panel's (Esc works at once)" "$(pt focused)" "keys"
+pt key esc >/dev/null; sleep 0.2
+check "Esc, pressed as a key, closes it" "$(st .opened),$(st .hides)" "false,1"
+pt open >/dev/null; sleep 0.3
 check "the tiled tab shows glow, border and dim switches, no sub-settings yet" "$(pt visible switch:tiled)" "switch:tiled.glow.enabled switch:tiled.border.enabled switch:tiled.dim.enabled"
 
 pt click switch:motion.moves >/dev/null; sleep 0.4
@@ -185,7 +208,7 @@ check "a slider waits for it to stop" "$(file .motion.duration)" "null"
 sleep 0.5
 check "...then saves once, the last value" "$(file .motion.duration),$(grep -c 'set motion.duration' "$dir/log.txt")" "0.5,1"
 pt slide slider:motion.bounce 0.33 >/dev/null; pt esc >/dev/null; sleep 0.2
-check "closing saves a slider straight away" "$(file .motion.bounce),$(st .opened),$(st .hides)" "0.33,false,1"
+check "closing saves a slider straight away" "$(file .motion.bounce),$(st .opened),$(st .hides)" "0.33,false,2"
 pt open >/dev/null; sleep 0.2
 
 check "a dropdown pick is saved" "$(pt pick choice:motion.workspaces slidefade),$(sleep 0.3; file .motion.workspaces)" 'slidefade,"slidefade"'
@@ -196,6 +219,11 @@ pt click switch:tiled.glow.enabled >/dev/null; sleep 0.4
 check "the glow on: saved, and its settings appear" "$(file .tiled.glow.enabled),$(pt visible slider:tiled.glow | wc -w)" "true,4"
 pt pick choice:tiled.glow.colors accent >/dev/null; sleep 0.3
 check "a colour is saved as a list" "$(file .tiled.glow.colors)" '["accent"]'
+# A gradient of one's own (set by hand) shows as itself, not as a colour
+# it isn't, and stays until another is picked.
+printf '%s\n' "$(jq '.tiled.glow.colors = ["accent", "red"]' "$cfg")" > "$cfg"; sleep 0.8
+check "a gradient set by hand shows as 'Your own', unchanged" "$(pt value choice:tiled.glow.colors),$(file .tiled.glow.colors)" 'custom,["accent","red"]'
+pt pick choice:tiled.glow.colors accent >/dev/null; sleep 0.4
 pt pick choice:tiled.glow.sweep loop >/dev/null; sleep 0.3
 check "the always-sweeping choice says it uses battery, and saves" "$(file .tiled.glow.sweep)" '"loop"'
 
@@ -225,7 +253,9 @@ done
 check "Tab reaches the sliders, and every control it reaches is scrolled into view" "$got,${away:-none},$([ "$deepest" -gt 300 ] && echo scrolled)" "yes,none,scrolled"
 for _ in $(seq 1 80); do [ "$(pt tab)" = "row:tiled.glow.opacity" ] && break; done
 before=$(pt value slider:tiled.glow.opacity)
+sets=$(grep -c 'set tiled.glow.opacity' "$dir/log.txt")
 pt key right >/dev/null; pt key right >/dev/null; sleep 0.8
+check "two key presses, saved once when the keys stop" "$(( $(grep -c 'set tiled.glow.opacity' "$dir/log.txt") - sets ))" "1"
 check "Right moves it up two steps, saved once the keys stop" \
   "$(file .tiled.glow.opacity)" "$(node -e "console.log(Math.round((+process.argv[1] + 0.02) * 100) / 100)" "$before")"
 pt key left >/dev/null; sleep 0.8
@@ -262,14 +292,14 @@ check "a profile is saved from the panel, its name typed, Save clicked" "$(file 
 check "...and the name field is cleared" "$(pt text profile-name)" ""
 pt pick looks calm >/dev/null; sleep 0.4
 check "a look over a worn profile keeps no copy (nothing of one's own to keep)" "$(file '.profiles | length'),$(file .look),$(file .profile)" '2,"calm",null'
-pt pick profiles Evening >/dev/null; sleep 0.4
+pt pick choice:profiles Evening >/dev/null; sleep 0.4
 check "its chip wears the profile again" "$(file .profile),$(file .look),$(file .tiled.glow.colors)" '"Evening",null,["accent"]'
 pt pick choice:tiled.glow.colors red >/dev/null; sleep 0.4
 check "a change afterwards drops the profile's name" "$(file .profile)" "null"
 pt pick looks calm >/dev/null; sleep 0.4
 check "a look over settings of one's own keeps them as a profile first (replacing the last kept), and says so" \
   "$(file '.profiles | length'),$(ev 'My own settings' .tiled.glow.colors),$(st .message)" '2,["red"],Your own settings are kept as the profile “My own settings”.'
-pt pick profiles Evening >/dev/null; sleep 0.4
+pt pick choice:profiles Evening >/dev/null; sleep 0.4
 pt tap profile-copy >/dev/null; sleep 0.4
 check "Copy puts the worn profile on the clipboard, marked as Tracery's" "$(jq -r '."tracery-profile"' "$dir/clipboard"),$(jq -r .name "$dir/clipboard")" "1,Evening"
 pt tap profile-paste >/dev/null; sleep 0.8
@@ -278,6 +308,31 @@ echo 'not a profile' > "$dir/clipboard"; pt tap profile-paste >/dev/null; sleep 
 check "...and refuses text that isn't a profile, changing nothing" "$(file '.profiles | length'),$(st .message | cut -c1-12)" "3,Not imported"
 pt tap profile-delete >/dev/null; sleep 0.4
 check "Delete takes the worn profile off the list" "$(file '[.profiles[].name] | join(",")'),$(file .profile)" '"My own settings,Evening 2",null'
+# Try a look, fiddle, go back to one's own (R3-G2): nothing lost.
+pt slide slider:motion.duration 0.8 >/dev/null; pt esc >/dev/null; sleep 0.4; pt open >/dev/null; sleep 0.3
+pt pick looks spring >/dev/null; sleep 0.4
+pt slide slider:motion.duration 0.33 >/dev/null; pt esc >/dev/null; sleep 0.4; pt open >/dev/null; sleep 0.3
+pt pick "choice:profiles" "My own settings" >/dev/null; sleep 0.4
+check "tune, pick a look, nudge, back to one's own: the tuning is back, the nudge kept" "$(file .motion.duration),$(ev 'My own settings' .motion.duration)" "0.8,0.33"
+# A long message wraps inside the card (R3-G3).
+pt message "not saved: $home/.config/omarchy/tracery.json: tiled.glow.range: 99 should be a number from 1 to 40; keeping 8" >/dev/null; sleep 0.2
+check "a long message wraps inside the card" "$(pt insideCard message),$([ "$(pt lines message)" -gt 1 ] && echo wraps)" "true,wraps"
+pt message "" >/dev/null
+# A name typed with spaces round it is saved without them.
+pt tap profile-name >/dev/null; pt type "  Spaced  " >/dev/null; pt tap profile-save >/dev/null; sleep 0.4
+check "a typed name is saved without the spaces round it" "$(ev Spaced .name)" '"Spaced"'
+# Twenty profiles of 40 characters: the dropdown still fits the card (R3-G4).
+cp "$cfg" "$dir/before-many.json"
+jq '.profiles = [range(20) | {name: ("A long profile name, forty characters" + (. | tostring) | .[0:40]), motion: {moves: "spring"}}]' "$cfg" > "$dir/t.json" && cat "$dir/t.json" > "$cfg"; sleep 0.8
+check "twenty long profile names: the dropdown lies inside the card" "$(pt insideCard choice:profiles),$(file '.profiles | length')" "true,20"
+cat "$dir/before-many.json" > "$cfg"; sleep 0.8
+# The clipboard: 64 KB at most, 2 s at most (R3-G11).
+: > "$dir/paste-big"; pt tap profile-paste >/dev/null; sleep 0.8; rm -f "$dir/paste-big"
+check "a paste bigger than 64 KB is refused" "$(st .message)" "Not imported: that's too long to be a Tracery profile"
+: > "$dir/paste-slow"; t0=$(date +%s%N); pt tap profile-paste >/dev/null
+for _ in $(seq 1 40); do [ "$(st .message | cut -c1-12)" = "Not imported" ] && break; sleep 0.1; done
+t1=$(date +%s%N); rm -f "$dir/paste-slow"
+check "a clipboard that doesn't answer: given up within its deadline" "$(st .message),$([ $(( (t1 - t0) / 1000000 )) -lt 3200 ] && echo quick)" "Not imported: there's nothing to import,quick"
 
 # Try it (C3): the panel steps aside and comes back; with no focused window
 # (this stand-in Hyprland has none) it says so.
@@ -292,13 +347,25 @@ pt click app-dim:0 >/dev/null; sleep 0.4
 check "an app's switch saves into the list" "$(file '.apps[0].dim')" "false"
 pt pick "choice:apps.0.open" fade >/dev/null; sleep 0.4
 check "an app's open style too" "$(file '.apps[0].open')" '"fade"'
-pt click app-remove:0 >/dev/null; sleep 0.4
+# Tab reaches every button: the menu row's, the line's, Undo, an app's
+# Remove (R3-G7), not just what's on screen.
+pt scrollTo 0 >/dev/null; reached=" "
+for _ in $(seq 1 160); do reached="$reached$(pt tab) "; done
+check "Tab reaches the menu row's and the line's buttons, Undo and an app's Remove" \
+  "$(for n in menu line undo app-remove:0 profile-name try; do case "$reached" in *" $n "*) printf '%s,' "$n" ;; esac; done)" "menu,line,undo,app-remove:0,profile-name,try,"
+pt tap app-remove:0 >/dev/null; sleep 0.4
 check "Remove takes it off the list" "$(file '.apps | length')" "0"
 
+pt widgets 1 >/dev/null
 pt click switch:icon >/dev/null; sleep 0.4
 check "the top-bar icon switch hides the icon (saved)" "$(jq -c .icon "$cfg")" "false"
 pt click switch:icon >/dev/null; sleep 0.4
 check "...and shows it again" "$(jq -c .icon "$cfg")" "true"
+pt widgets 0 >/dev/null; sleep 0.2
+check "no copy on any bar: the switch reads off, though the icon is set to show (R3-G9)" "$(pt value switch:icon),$(jq -c .icon "$cfg")" "false,true"
+pt click switch:icon >/dev/null; sleep 0.4
+check "...and switching it on puts the widget back" "$(grep -c 'omarchy-shell shell putBarWidget io.github.cwilliams5.tracery' "$dir/calls.txt"),$(jq -c .icon "$cfg")" "1,true"
+pt widgets 1 >/dev/null
 
 check "the menu row: added from the panel" "$(pt click menu),$(sleep 0.5; st .menu)" "ok,ours"
 check "...and the file has it" "$(grep -c 'appearance.tracery' "$home/.config/omarchy/extensions/omarchy-menu.jsonc")" "1"

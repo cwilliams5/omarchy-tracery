@@ -178,8 +178,8 @@
   {
     "name": "r1-undo-always",
     "file": "Service.qml",
-    "find": "    + \"[ \\\"$r\\\" = true ] || exit 0; \"\n",
-    "replace": "",
+    "find": "false) exit 0 ;; *) notify-send",
+    "replace": "false) ;; *) notify-send",
     "why": "turning off reloads even with nothing applied (R1-L3, T3)"
   },
   {
@@ -577,30 +577,9 @@
     "why": "an edited profile still wears its name, so own settings are lost to the next look"
   },
   {
-    "name": "c3-try-fullscreen",
-    "file": "Service.qml",
-    "find": "    + \"[ \\\"$f\\\" = 0 ] || { echo 'fullscreen'; exit 0; }; \"\n",
-    "replace": "",
-    "why": "try it toggles a fullscreen window, which may not come back the same"
-  },
-  {
-    "name": "c3-try-hex-unchecked",
-    "file": "Service.qml",
-    "find": "    + \"case \\\"${a#0x}\\\" in ''|*[!0-9a-f]*) echo 'no window'; exit 0 ;; esac; \"\n",
-    "replace": "",
-    "why": "text from Hyprland reaches the Lua unchecked"
-  },
-  {
-    "name": "c3-try-not-restored",
-    "file": "Service.qml",
-    "find": "    + \"sleep \\\"$1\\\"; timeout 3 hyprctl eval \\\"$c\\\" >/dev/null 2>&1; sleep \\\"$1\\\"; echo tried\"",
-    "replace": "    + \"sleep \\\"$1\\\"; echo tried\"",
-    "why": "try it leaves the window maximized"
-  },
-  {
     "name": "c4-import-unchecked",
     "file": "Looks.js",
-    "find": "  var r = check({ name: MAX_NAME }, given, \"the profile\", [])\n",
+    "find": "  var r = check({ name: MAX_NAME }, given, \"the profile\", [], true)\n",
     "replace": "  var r = { ok: typeof given.name === \"string\", profile: given, problems: [\"x\"] }\n",
     "why": "a shared profile skips the settings checks"
   },
@@ -613,9 +592,9 @@
   },
   {
     "name": "c4-own-not-kept",
-    "file": "Service.qml",
-    "find": "      var k = Looks.keepOwn(data)\n",
-    "replace": "      var k = { data: data, kept: false }\n",
+    "file": "Looks.js",
+    "find": "function wearKeeping(data, id) {\n  var k = keepOwn(data)\n",
+    "replace": "function wearKeeping(data, id) {\n  var k = { data: data, kept: false }\n",
     "why": "a look replaces hand-tuned settings for good (R2-G3)"
   },
   {
@@ -635,7 +614,7 @@
   {
     "name": "c4-profile-max",
     "file": "Looks.js",
-    "find": "  else if (list.length >= MAX_PROFILES) return { ok: false, why: \"there are already \" + MAX_PROFILES + \" profiles; delete one first\" }\n",
+    "find": "  else if (profile.name !== KEPT && named >= MAX_PROFILES) return { ok: false, why: \"there are already \" + MAX_PROFILES + \" profiles; delete one first\" }\n",
     "replace": "",
     "why": "more profiles saved than the file may hold (it then reads as a problem)"
   },
@@ -674,5 +653,145 @@
     "find": "fields.push(\"sig = \" + luaString(hash(JSON.stringify(step.args))))",
     "replace": "fields.push(\"sig = \" + luaString(JSON.stringify(step.args)))",
     "why": "each rule written twice: the largest looks don't fit one hyprctl argument (R3-L2)"
+  },
+  {
+    "name": "c3-try-fullscreen",
+    "file": "Service.qml",
+    "find": "      if (w.fullscreen !== 0) return root.tryDone(\"fullscreen\")\n",
+    "replace": "",
+    "why": "try it maximizes a fullscreen window, which may not come back the same"
+  },
+  {
+    "name": "c3-try-hex-unchecked",
+    "file": "Service.qml",
+    "find": "      if (!/^0x[0-9a-f]{1,16}$/.test(address)) return root.tryDone(\"no window\")",
+    "replace": "      if (address === \"\") return root.tryDone(\"no window\")",
+    "why": "text from Hyprland reaches the Lua unchecked"
+  },
+  {
+    "name": "c3-try-not-restored",
+    "file": "Service.qml",
+    "find": "    onTriggered: root.tryPutBack()\n",
+    "replace": "    onTriggered: root.tryDone(\"tried\")\n",
+    "why": "try it leaves the window maximized"
+  },
+  {
+    "name": "r3-try-teardown-left",
+    "file": "Service.qml",
+    "find": "    if (root.tryAddress !== \"\") Quickshell.execDetached([\"timeout\", \"3\", \"hyprctl\", \"eval\", root.tryCode(\"unset\", root.tryAddress)])\n    root.undoOnTeardown()",
+    "replace": "    root.undoOnTeardown()",
+    "why": "a try cut short by a plugin reload leaves the window maximized (R3-L1)"
+  },
+  {
+    "name": "r3-try-toggle",
+    "file": "Service.qml",
+    "find": "root.tryCode(\"set\", address)",
+    "replace": "root.tryCode(\"toggle\", address)",
+    "why": "a toggle goes wrong if the window changed meanwhile (R3-L1)"
+  },
+  {
+    "name": "r3-no-send-watchdog",
+    "file": "Service.qml",
+    "find": "    sendWatchdog.restart()\n",
+    "replace": "",
+    "why": "a hyprctl that couldn't start leaves the state as it was, unreported (R3-L2)"
+  },
+  {
+    "name": "r3-kept-counted",
+    "file": "Looks.js",
+    "find": "  else if (profile.name !== KEPT && named >= MAX_PROFILES)",
+    "replace": "  else if (named >= MAX_PROFILES)",
+    "why": "with 20 profiles, a look drops hand-tuned settings (R3-L3)"
+  },
+  {
+    "name": "r3-import-unpruned",
+    "file": "Settings.js",
+    "find": "    profile[key] = prune ? known(spec, value[key]) : copy(value[key])",
+    "replace": "    profile[key] = copy(value[key])",
+    "why": "a shared profile's unknown keys land in the user's file"
+  },
+  {
+    "name": "r3-teardown-held-silent",
+    "file": "Service.qml",
+    "find": "    + \"sh -c \\\"$3\\\" && { notify-send -a Tracery",
+    "replace": "    + \"sh -c \\\"$3\\\" && exit 0; false && { notify-send -a Tracery",
+    "why": "turned off during an update, the look stays and nothing says so (R3-L4)"
+  },
+  {
+    "name": "r3-teardown-silent",
+    "file": "Service.qml",
+    "find": "    + \"case \\\"$r\\\" in true) ;; false) exit 0 ;; *) notify-send",
+    "replace": "    + \"case \\\"$r\\\" in true) ;; *) exit 0 ;; x) notify-send",
+    "why": "turned off while Hyprland doesn't answer, nothing says the look stayed (R3-L4)"
+  },
+  {
+    "name": "r3-kept-overwritten",
+    "file": "Looks.js",
+    "find": "  if (name === KEPT && ownSettings(data)) {\n",
+    "replace": "  if (false) {\n",
+    "why": "wearing the kept settings overwrites them first (R3-G2)"
+  },
+  {
+    "name": "r3-message-in-pill",
+    "file": "Panel.qml",
+    "find": "              visible: text !== \"\"\n              text: root.problem !== \"\" ? root.problem : root.message\n",
+    "replace": "              visible: false\n              text: root.problem !== \"\" ? root.problem : root.message\n",
+    "why": "messages clip in the hero's one-line pill (R3-G3)"
+  },
+  {
+    "name": "r3-menu-not-focusable",
+    "file": "Panel.qml",
+    "find": "                bordered: true\n                focusable: true\n                foreground: root.fg\n                onClicked: root.setMenu(root.menuState !== \"ours\")",
+    "replace": "                bordered: true\n                foreground: root.fg\n                onClicked: root.setMenu(root.menuState !== \"ours\")",
+    "why": "Tab never reaches the menu row's button (R3-G7)"
+  },
+  {
+    "name": "r3-widget-keys-ignored",
+    "file": "BarWidget.qml",
+    "find": "      onActivateRequested: root.activateCursor()\n",
+    "replace": "",
+    "why": "the widget dropdown can't be used by keyboard (R3-G7)"
+  },
+  {
+    "name": "r3-icon-switch-blind",
+    "file": "Panel.qml",
+    "find": "              readonly property bool onBar: !!root.service && root.service.topBarIconShown && root.service.widgetCopies > 0\n",
+    "replace": "              readonly property bool onBar: !!root.service && root.service.topBarIconShown\n",
+    "why": "the icon switch reads on with no icon on any bar (R3-G9)"
+  },
+  {
+    "name": "r3-copy-claimed-blind",
+    "file": "Service.qml",
+    "find": "      root.copyMessage = exitCode === 0 ? \"copied\" : \"couldn't put it on the clipboard (wl-copy exit \" + exitCode + \")\"",
+    "replace": "      root.copyMessage = \"copied\"",
+    "why": "Copy says copied whatever wl-copy answered (R3-G9)"
+  },
+  {
+    "name": "r3-shadow-check-skipped",
+    "file": "Service.qml",
+    "find": "      if (now !== root.shadowWanted()) root.applyLook(\"Omarchy's floating set-up replaced the shadow\")\n",
+    "replace": "",
+    "why": "an empty workspace floated at runtime keeps Omarchy's shadow (R3-G8)"
+  },
+  {
+    "name": "r3-held-notice-never",
+    "file": "Service.qml",
+    "find": "        heldNotice.restart()\n",
+    "replace": "",
+    "why": "a reload held for good is never said"
+  },
+  {
+    "name": "r3-name-untrimmed",
+    "file": "Panel.qml",
+    "find": "    var trimmed = String(name).replace(/^\\s+|\\s+$/g, \"\")",
+    "replace": "    var trimmed = String(name)",
+    "why": "a name typed with spaces round it is refused"
+  },
+  {
+    "name": "r3-paste-no-deadline",
+    "file": "Service.qml",
+    "find": "\"timeout 2 wl-paste --no-newline",
+    "replace": "\"timeout 60 wl-paste --no-newline",
+    "why": "a clipboard that never answers holds the paste for a minute"
   }
 ]

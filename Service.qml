@@ -247,18 +247,18 @@ Item {
   property var beforeLook: null
   property bool lastKept: false
   function wearLook(id) {
-    return root.wearWith(function(data) { return Looks.wear(data, id) }, "look " + id)
+    return root.wearWith(function(data) { return Looks.wearKeeping(data, id) }, "look " + id)
   }
   function wearProfile(name) {
-    return root.wearWith(function(data) { return Looks.wearProfile(data, name) }, "profile " + name)
+    return root.wearWith(function(data) { return Looks.wearProfileKeeping(data, name) }, "profile " + name)
   }
   function wearWith(wear, what) {
     var before = root.settingsData ? Looks.sections(root.settingsData) : null
     var kept = false
     var result = root.change(function(data) {
-      var k = Looks.keepOwn(data)
-      kept = k.kept
-      return wear(k.data)
+      var r = wear(data)
+      kept = !!r.kept
+      return r
     }, what)
     root.lastKept = result === "saved" && kept
     if (result === "saved") root.beforeLook = before
@@ -295,13 +295,31 @@ Item {
   // The clipboard: a profile copied out, or one pasted in. wl-copy and
   // wl-paste work without the shell's keyboard focus; the paste is read
   // under a deadline and a size limit (a clipboard holds anything).
-  Process { id: copyProc }
+  // What the last copy said, once wl-copy has answered (R3-G9: it was
+  // claimed before); a copy that never starts says so after 3 s.
+  property string copyMessage: ""
+  property string copyName: ""
+  Process {
+    id: copyProc
+    onExited: function(exitCode) {
+      copyWatch.stop()
+      root.copyMessage = exitCode === 0 ? "copied" : "couldn't put it on the clipboard (wl-copy exit " + exitCode + ")"
+    }
+  }
+  Timer {
+    id: copyWatch
+    interval: 3000
+    onTriggered: if (root.copyMessage === "") root.copyMessage = "couldn't put it on the clipboard (wl-copy didn't start)"
+  }
   function exportProfile(name) {
     var text = root.profileText(name)
     if (text === "") return "there's no profile called \"" + name + "\""
+    root.copyMessage = ""
+    root.copyName = name
     copyProc.command = ["wl-copy", "--type", "text/plain", "--", text]
     copyProc.running = true
-    return "copied"
+    copyWatch.restart()
+    return "copying"
   }
   property string importMessage: ""
   Process {
@@ -326,54 +344,115 @@ Item {
   // --- try it (C3) -----------------------------------------------------------
   // Maximizes the focused window and puts it back, so the motion can be seen
   // on a real window: never a fullscreen one, and only the window that was
-  // focused when asked (its address, checked to be hex, is the only thing
-  // from Hyprland that reaches the Lua). The panel closes first and opens
-  // again after.
-  readonly property string tryScript:
-    "w=$(timeout 2 hyprctl -j activewindow 2>/dev/null); "
-    + "a=$(printf '%s' \"$w\" | jq -r '.address // empty' 2>/dev/null); "
-    + "f=$(printf '%s' \"$w\" | jq -r '.fullscreen // 0' 2>/dev/null); "
-    + "case \"$a\" in 0x*) ;; *) echo 'no window'; exit 0 ;; esac; "
-    + "case \"${a#0x}\" in ''|*[!0-9a-f]*) echo 'no window'; exit 0 ;; esac; "
-    + "[ \"$f\" = 0 ] || { echo 'fullscreen'; exit 0; }; "
-    + "c=\"hl.dispatch(hl.dsp.window.fullscreen({ mode = \\\"maximized\\\", action = \\\"toggle\\\", window = \\\"address:$a\\\" }))\"; "
-    + "r=$(timeout 3 hyprctl eval \"$c\" 2>&1); [ \"$r\" = ok ] || { echo \"refused: $r\"; exit 0; }; "
-    + "sleep \"$1\"; timeout 3 hyprctl eval \"$c\" >/dev/null 2>&1; sleep \"$1\"; echo tried"
+  // focused when asked. Its address (checked to be hex) is the only thing
+  // from Hyprland that reaches the Lua. `set`, then `unset` (not a toggle
+  // twice, which goes wrong if the window changes meanwhile); the service
+  // keeps the address until it's put back, so a teardown in between puts it
+  // back too (R3-L1). The panel steps aside first and comes back after.
   property string tryResult: ""
   property bool reopenAfterTry: false
+  property string tryAddress: ""
+  property real tryHold: 0.7
+  function tryCode(action, address) {
+    return "hl.dispatch(hl.dsp.window.fullscreen({ mode = \"maximized\", action = \"" + action + "\", window = \"address:" + address + "\" }))"
+  }
+  function tryMotion(reopen) {
+    if (root.trying) return "already trying"
+    root.trying = true
+    root.tryResult = ""
+    root.reopenAfterTry = reopen === true
+    // Out, settle, back: a spring settles in its duration; Omarchy's curve
+    // in about half a second.
+    var spring = !!root.settings && root.settings.motion.moves === "spring"
+    root.tryHold = spring ? Math.min(2, root.settings.motion.duration * 1.6 + 0.15) : 0.7
+    tryWatchdog.interval = Math.round((root.tryHold * 2 + 9) * 1000)
+    tryWatchdog.restart()
+    tryLater.restart()
+    return "trying"
+  }
+  property bool trying: false
+  function tryDone(out) {
+    tryWatchdog.stop()
+    tryLater.stop()
+    tryHoldTimer.stop()
+    tryBack.stop()
+    root.trying = false
+    root.tryResult = out
+    console.log("tracery: try it: " + out)
+    if (out === "no window") root.notify("Nothing to try the motion on", "Focus a window first: trying the motion maximizes it and puts it back.")
+    else if (out === "fullscreen") root.notify("Nothing to try the motion on", "The focused window is full screen; try it on another one.")
+    else if (out !== "tried") root.notify("Hyprland didn't move the window", out || "no answer")
+    if (root.reopenAfterTry) root.openPanel()
+    root.reopenAfterTry = false
+  }
   Timer {
     id: tryLater
     // Long enough for a change the panel just flushed to be applied.
     interval: 600
-    onTriggered: {
-      var spring = root.settings && root.settings.motion.moves === "spring"
-      // Out, settle, back: a spring settles in its duration; Omarchy's curve
-      // in about half a second.
-      var hold = spring ? Math.min(2, root.settings.motion.duration * 1.6 + 0.15) : 0.7
-      tryProc.command = ["sh", "-c", root.tryScript, "sh", hold.toFixed(2)]
-      tryProc.running = true
+    onTriggered: tryQuery.running = true
+  }
+  Process {
+    id: tryQuery
+    command: ["timeout", "2", "hyprctl", "-j", "activewindow"]
+    stdout: StdioCollector { id: tryQueryOut }
+    onExited: {
+      if (!root.trying) return
+      var w = null
+      try { w = JSON.parse(String(tryQueryOut.text || "")) } catch (error) { w = null }
+      var address = w !== null && typeof w === "object" && typeof w.address === "string" ? w.address : ""
+      if (!/^0x[0-9a-f]{1,16}$/.test(address)) return root.tryDone("no window")
+      if (w.fullscreen !== 0) return root.tryDone("fullscreen")
+      root.tryAddress = address
+      tryDispatch.step = "set"
+      tryDispatch.command = ["timeout", "3", "hyprctl", "eval", root.tryCode("set", address)]
+      tryDispatch.running = true
     }
   }
   Process {
-    id: tryProc
-    stdout: StdioCollector { id: tryOut }
+    id: tryDispatch
+    property string step: ""
+    stdout: StdioCollector { id: tryDispatchOut }
     onExited: {
-      var out = String(tryOut.text || "").trim()
-      root.tryResult = out
-      console.log("tracery: try it: " + out)
-      if (out === "no window") root.notify("Nothing to try the motion on", "Focus a window first: trying the motion maximizes it and puts it back.")
-      else if (out === "fullscreen") root.notify("Nothing to try the motion on", "The focused window is full screen; try it on another one.")
-      else if (out !== "tried") root.notify("Hyprland didn't move the window", out || "no answer")
-      if (root.reopenAfterTry) root.openPanel()
-      root.reopenAfterTry = false
+      if (!root.trying) return
+      var out = String(tryDispatchOut.text || "").trim()
+      if (tryDispatch.step === "set") {
+        if (out !== "ok") {
+          root.tryAddress = ""
+          return root.tryDone("refused: " + (out || "no answer"))
+        }
+        tryHoldTimer.interval = Math.round(root.tryHold * 1000)
+        tryHoldTimer.restart()
+        return
+      }
+      root.tryAddress = ""
+      tryBack.interval = Math.round(root.tryHold * 1000)
+      tryBack.restart()
     }
   }
-  function tryMotion(reopen) {
-    if (tryProc.running || tryLater.running) return "already trying"
-    root.tryResult = ""
-    root.reopenAfterTry = reopen === true
-    tryLater.restart()
-    return "trying"
+  Timer {
+    id: tryHoldTimer
+    onTriggered: root.tryPutBack()
+  }
+  function tryPutBack() {
+    if (root.tryAddress === "") return
+    tryDispatch.step = "unset"
+    tryDispatch.command = ["timeout", "3", "hyprctl", "eval", root.tryCode("unset", root.tryAddress)]
+    tryDispatch.running = true
+  }
+  // Once the window has settled back, the panel returns.
+  Timer {
+    id: tryBack
+    onTriggered: root.tryDone("tried")
+  }
+  // A step that never answers (a process that couldn't start sends no
+  // "exited"): the window is put back and the try ends.
+  Timer {
+    id: tryWatchdog
+    onTriggered: {
+      if (root.tryAddress !== "") Quickshell.execDetached(["timeout", "3", "hyprctl", "eval", root.tryCode("unset", root.tryAddress)])
+      root.tryAddress = ""
+      root.tryDone("no answer")
+    }
   }
 
   function nextLook() {
@@ -473,8 +552,29 @@ Item {
     }
   }
   FileView {
-    id: looknfeelBackup
+    id: backupView
     printErrors: false
+  }
+  // The file as it was before Tracery's last change to it, kept in
+  // ~/.local/state/tracery/backups/ (never next to the user's config, where
+  // it would be clutter a dotfile manager picks up). Written once its
+  // folder exists.
+  readonly property string backupDir: root.lookPath.replace(/\/[^\/]*$/, "") + "/backups"
+  property var backupPending: null
+  Process {
+    id: backupFolder
+    command: ["mkdir", "-p", root.backupDir]
+    onExited: {
+      var b = root.backupPending
+      root.backupPending = null
+      if (!b) return
+      backupView.path = root.backupDir + "/" + b.name
+      backupView.setText(b.text)
+    }
+  }
+  function backup(name, text) {
+    root.backupPending = { name: name, text: text }
+    backupFolder.running = true
   }
   // looknfeel.lua's text; null when there's none; undefined when it can't
   // be read (then nothing is written to it).
@@ -501,8 +601,7 @@ Item {
     // The look file first (the last look Hyprland took), so the line finds
     // it when Hyprland reloads on the save.
     root.writeLookFile(root.lastGoodLook)
-    looknfeelBackup.path = root.looknfeelPath + ".tracery-backup"
-    looknfeelBackup.setText(text)
+    root.backup("looknfeel.lua", text)
     looknfeelFile.setText(result.text)
     console.log("tracery: " + (on ? "added" : "removed") + " the startup line in " + root.looknfeelPath)
     return on ? "added" : "removed"
@@ -560,6 +659,16 @@ Item {
       standIn = true
       reason += ", the last look that worked"
     }
+    // Sent as one argument, which Linux limits to 128 KiB: a look that big
+    // (the settings' own limits keep looks far below it) is refused, not
+    // sent (R3-L2).
+    if (code.length > Generator.MAX_CHUNK) {
+      root.applyState = "error"
+      root.statusText = "the look is too big to send (" + Math.round(code.length / 1024) + " KB: fewer or shorter app classes)"
+      console.warn("tracery: " + root.statusText)
+      root.notifyOnce("apply too big", "Tracery couldn't apply your look", "It's " + root.statusText + ".")
+      return
+    }
     var look = standIn ? root.lastGoodLook : Generator.lookFile(root.settings, { version: root.version, leaves: root.leaves })
     root.send({ kind: "apply", code: code, look: look, empty: empty, label: "applying (" + reason + ")" })
   }
@@ -596,6 +705,25 @@ Item {
     else if (request.kind === "leaves") argv = argv.concat(["animations", "-j"])
     hyprctl.command = argv
     hyprctl.running = true
+    sendWatchdog.restart()
+  }
+  // A hyprctl that couldn't start sends no "exited" (Quickshell): after the
+  // deadline (timeout's 5 s, and some), it counts as a failed request, and
+  // the queue moves on (R3-L2).
+  Timer {
+    id: sendWatchdog
+    interval: 7000
+    onTriggered: {
+      if (root.running === null || hyprctl.running) return
+      var request = root.running
+      root.running = null
+      root.handleReply(request, "couldn't start hyprctl", 127)
+      if (root.queued) {
+        var next = root.queued
+        root.queued = null
+        root.send(next)
+      }
+    }
   }
 
   // Omarchy's reload guard (omarchy-hyprland-reload-guard) switches
@@ -635,6 +763,7 @@ Item {
     id: hyprctl
     stdout: StdioCollector { id: hyprctlOut }
     onExited: function(exitCode) {
+      sendWatchdog.stop()
       var request = root.running
       root.running = null
       if (request) root.handleReply(request, String(hyprctlOut.text || "").trim(), exitCode)
@@ -752,7 +881,11 @@ Item {
   // or an update that replaced Hyprland) is said once.
   Timer {
     id: heldNotice
-    interval: 120000
+    // Two minutes (tests shorten it).
+    interval: {
+      var n = parseInt(Quickshell.env("TRACERY_HELD_NOTICE_MS") || "", 10)
+      return isFinite(n) && n > 0 ? n : 120000
+    }
     onTriggered: if (root.applyState === "waiting") root.notifyOnce("held", "Tracery is waiting for Hyprland to reload",
       "Part of your look waits for Hyprland's next reload: its auto-reload is off (after an Omarchy update, log out and in).")
   }
@@ -796,7 +929,10 @@ Item {
       if (!event) return
       var name = String(event.name)
       if (name === "configreloaded") root.configReloaded()
-      else if (name === "changefloatingmode" && root.stylesShadow()) floatingChanged.restart()
+      // A window floated, or opened (on a floating workspace it may be the
+      // first, and an empty workspace floated at runtime sends nothing:
+      // R3-G8): check the shadow once things settle.
+      else if ((name === "changefloatingmode" || name === "openwindow") && root.stylesShadow()) floatingChanged.restart()
     }
   }
 
@@ -811,7 +947,26 @@ Item {
   Timer {
     id: floatingChanged
     interval: 300
-    onTriggered: root.applyLook("a window floated")
+    onTriggered: if (!shadowCheck.running) shadowCheck.running = true
+  }
+  // Reads the two shadow options (getoption, which leaves Hyprland's config
+  // errors alone) and applies again only if they aren't Tracery's: Omarchy
+  // replaced them. Not while Tracery's shadow stood down or is missing.
+  function shadowWanted() {
+    var sh = root.settings.floating.shadow
+    var clampInt = function(v, lo, hi, d) { v = Math.round(Number(v)); return isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d }
+    return clampInt(sh.range, 1, 60, 16) + " " + clampInt(sh.power, 1, 4, 3)
+  }
+  Process {
+    id: shadowCheck
+    command: ["sh", "-c", "r=$(timeout 2 hyprctl -j getoption decoration:shadow:range | jq -r .int); "
+      + "p=$(timeout 2 hyprctl -j getoption decoration:shadow:render_power | jq -r .int); echo \"$r $p\""]
+    stdout: StdioCollector { id: shadowOut }
+    onExited: {
+      if (!root.stylesShadow() || root.statusText.indexOf("opt:decoration.shadow") >= 0) return
+      var now = String(shadowOut.text || "").trim()
+      if (now !== root.shadowWanted()) root.applyLook("Omarchy's floating set-up replaced the shadow")
+    }
   }
 
   function configReloaded() {
@@ -933,10 +1088,6 @@ Item {
       root.notify("Tracery couldn't change the Omarchy menu", root.menuPath + " couldn't be saved (" + FileViewError.toString(error) + ").")
     }
   }
-  FileView {
-    id: menuBackup
-    printErrors: false
-  }
   // A first row with no menu file: its folder may not exist yet. The write
   // waits for mkdir.
   property string menuPending: ""
@@ -984,8 +1135,7 @@ Item {
       menuFolder.running = true
       return "added"
     }
-    menuBackup.path = root.menuPath + ".tracery-backup"
-    menuBackup.setText(text)
+    root.backup("omarchy-menu.jsonc", text)
     menuFile.setText(result.text)
     return on ? "added" : "removed"
   }
@@ -1000,14 +1150,17 @@ Item {
   // (A moment first: an apply this instance sent just before may still be
   // landing, and the check must see it.)
   // How long a teardown waits for a new Tracery to take over, in quarter
-  // seconds: 6 s (a shell restart takes 1-2). Tests shorten it.
+  // seconds: 3 s (a plugin reload takes well under 1, a shell restart 1-2).
+  // Tests shorten it.
   readonly property int takeoverChecks: {
     var n = parseInt(Quickshell.env("TRACERY_TAKEOVER_CHECKS") || "", 10)
-    return isFinite(n) && n >= 0 && n <= 400 ? n : 24
+    return isFinite(n) && n >= 0 && n <= 400 ? n : 12
   }
 
   Component.onDestruction: {
     if (Registry.service === root) Registry.service = null
+    // A try cut short (a plugin reload mid-way): its window goes back.
+    if (root.tryAddress !== "") Quickshell.execDetached(["timeout", "3", "hyprctl", "eval", root.tryCode("unset", root.tryAddress)])
     root.undoOnTeardown()
   }
   function undoOnTeardown() {
@@ -1023,8 +1176,12 @@ Item {
     + "s=; read -r s < \"$1/status\" 2>/dev/null; case \"$s\" in \"\"|\"applied 0\"|\"applied 0,\"*) exit 0 ;; esac; "
     + "q='type(rawget(_G, \"tracery\")) == \"table\" and (tracery.loaded_by == \"plugin\" or tracery.loaded_by == \"line\") and #tracery.keys > 0'; "
     + "r=$(timeout 3 hyprctl repl \"$q\" 2>/dev/null); "
-    + "[ \"$r\" = true ] || exit 0; "
-    + "sh -c \"$3\" && exit 0; "
+    // No answer, or reloads held by Omarchy's guard: the look stays until
+    // Hyprland's next reload, and that's said (R3-L4).
+    + "case \"$r\" in true) ;; false) exit 0 ;; *) notify-send -a Tracery \"Tracery couldn't take its look off\" "
+    + "\"Hyprland didn't answer. The look goes at its next reload (save any file in ~/.config/hypr, or log out and in).\"; exit 0 ;; esac; "
+    + "sh -c \"$3\" && { notify-send -a Tracery \"Tracery is off; its look stays for now\" "
+    + "\"Omarchy is holding Hyprland's reloads (an update), so the look goes at Hyprland's next reload.\"; exit 0; }; "
     + "timeout 3 hyprctl reload >/dev/null 2>&1; sleep 0.3; "
     // A reload Hyprland refused (a syntax error in its config) still
     // answers "ok" and keeps the old Lua state: check, and say so (R2-F6).

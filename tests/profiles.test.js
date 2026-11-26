@@ -144,3 +144,63 @@ test("every worn profile loads in Hyprland with no errors", () => {
     assert.deepStrictEqual(out.replies, ["ok"], name)
   }
 })
+
+test("with 20 profiles saved, settings of one's own are still kept before a look replaces them (R3-L3)", () => {
+  let data = {}
+  for (let i = 0; i < 20; i++) data = L.saveProfile(data, "p" + i).data
+  data = Object.assign({}, data, { profile: undefined, motion: { moves: "spring", duration: 0.8 } })
+  delete data.profile
+  const kept = L.keepOwn(data)
+  assert.strictEqual(kept.kept, true)
+  const worn = L.wear(kept.data, "calm").data
+  assert.strictEqual(worn.profiles.length, 21)
+  assert.deepStrictEqual(worn.profiles[20], { name: L.KEPT, motion: { moves: "spring", duration: 0.8 } })
+  clean(worn)
+  // The user's own count stays at 20.
+  assert.match(L.saveProfile(worn, "one more").why, /already 20/)
+})
+
+test("an imported profile brings nothing Tracery doesn't use into the file", () => {
+  const text = JSON.stringify({ "tracery-profile": 1, name: "Shared", motion: { moves: "spring", their_note: "x" }, tiled: { glow: { enabled: true, secret: 1 } }, extra: { a: 1 } })
+  const r = L.importText({}, text, S.readProfile)
+  assert.strictEqual(r.ok, true)
+  assert.deepStrictEqual(r.data.profiles[0], { name: "Shared", motion: { moves: "spring" }, tiled: { glow: { enabled: true } } })
+  const read = S.read(S.serialize(r.data))
+  assert.deepStrictEqual(read.notes, [])
+})
+
+test("wearing the kept settings over settings of one's own swaps them: neither is lost (R3-G2)", () => {
+  const A = { motion: { moves: "spring", duration: 0.8, bounce: 0.4 } }
+  // Tune by hand (A), pick Spring: A is kept.
+  let r = L.wearKeeping(A, "spring")
+  assert.strictEqual(r.kept, true)
+  // Nudge a setting: it's one's own again (the look's name dropped).
+  const nudged = JSON.parse(JSON.stringify(r.data))
+  nudged.motion.duration = 0.33
+  delete nudged.look
+  // Back to the kept settings: A is worn, the nudged ones kept.
+  r = L.wearProfileKeeping(nudged, L.KEPT)
+  assert.strictEqual(r.ok, true)
+  assert.deepStrictEqual(r.data.motion, A.motion)
+  assert.strictEqual(r.data.profile, undefined, "A is one's own again, not the kept profile as worn")
+  assert.strictEqual(r.kept, true)
+  const kept = r.data.profiles.find((p) => p.name === L.KEPT)
+  assert.strictEqual(kept.motion.duration, 0.33)
+  // And back again: a swap each time, nothing lost.
+  const again = L.wearProfileKeeping(r.data, L.KEPT)
+  assert.strictEqual(again.data.motion.duration, 0.33)
+  assert.deepStrictEqual(again.data.profiles.find((p) => p.name === L.KEPT).motion, A.motion)
+  // Worn as it is (no settings of one's own): an ordinary wear.
+  const plain = L.wearProfileKeeping(L.wear(again.data, "calm").data, L.KEPT)
+  assert.strictEqual(plain.data.profile, L.KEPT)
+  assert.strictEqual(plain.kept, false)
+})
+
+test("no QML file has a native text input (Qt's reads the clipboard by itself; R3-G5)", () => {
+  const fs = require("node:fs")
+  const root = path.join(__dirname, "..")
+  for (const file of fs.readdirSync(root).filter((f) => f.endsWith(".qml"))) {
+    const text = fs.readFileSync(path.join(root, file), "utf8")
+    assert.doesNotMatch(text, /\b(TextField|TextInput|TextEdit|TextArea)\s*\{/, file)
+  }
+})

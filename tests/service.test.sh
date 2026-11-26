@@ -38,6 +38,7 @@ ln -s /usr/share/omarchy/shell/Ui "$dir/cfg/Ui"
 #   reload-refused  reload answers "ok" but keeps the state (a config with a
 #                   syntax error: Hyprland refuses the reload, keeps its Lua)
 #   getoption-fails `getoption misc:disable_autoreload` answers nothing
+#   repl-silent     the undo condition's repl answers nothing (Hyprland busy)
 # Omarchy's Style reads `hyprctl -j getoption` too, which is allowed.
 cat > "$dir/bin/hyprctl" <<EOF
 #!/bin/sh
@@ -66,7 +67,7 @@ case "\$1" in
   repl)
     echo "hyprctl repl \$2" >> "$dir/calls.txt"
     case "\$2" in
-      *"#tracery.keys > 0"*) if [ -e "$dir/hypr-keys" ] && [ "\$(cat "$dir/hypr-keys")" -gt 0 ]; then echo true; else echo false; fi ;;
+      *"#tracery.keys > 0"*) [ -e "$dir/repl-silent" ] && exit 1; if [ -e "$dir/hypr-keys" ] && [ "\$(cat "$dir/hypr-keys")" -gt 0 ]; then echo true; else echo false; fi ;;
       *) echo "" ;;
     esac ;;
   reload)
@@ -103,6 +104,9 @@ ShellRoot {
   readonly property var svc: svcLoader.item
   ShellIpc {
     target: "tracery.test"
+    // A request hyprctl can't even start with (an argument over Linux's
+    // 128 KiB): the watchdog's way.
+    function sendUnstartable(): string { svc.send({ kind: "apply", code: "x".repeat(200000), look: "", empty: false, label: "applying (unstartable)" }); return "sent" }
     function state(): string {
       if (!svc) return JSON.stringify({ loaded: false })
       return JSON.stringify({ loaded: true, version: svc.version, state: svc.applyState, status: svc.statusText,
@@ -131,7 +135,7 @@ export PATH="$dir/bin:$PATH"
 unset HYPRLAND_INSTANCE_SIGNATURE
 HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_STATE_HOME="$home/.local/state" \
   XDG_CACHE_HOME="$home/.cache" XDG_DATA_HOME="$home/.local/share" XDG_RUNTIME_DIR="$dir/run" \
-  OMARCHY_HYPRLAND_RELOAD_GUARD_STATE_DIR="$dir/guard" TRACERY_TAKEOVER_CHECKS=1 \
+  OMARCHY_HYPRLAND_RELOAD_GUARD_STATE_DIR="$dir/guard" TRACERY_TAKEOVER_CHECKS=1 TRACERY_HELD_NOTICE_MS=1500 \
   QT_QPA_PLATFORM=offscreen qs -p "$dir/cfg" > "$dir/log.txt" 2>&1 &
 qs_pid=$!
 
@@ -308,6 +312,8 @@ rm -f "$dir/slow"
 echo 'error: tracery: reload needed' > "$dir/reply-eval"; : > "$dir/autoreload-off"; r=$(calls 'hyprctl reload')
 printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 0.9
 check "a reload Tracery needs is held while Hyprland's auto-reload is off" "$(( $(calls 'hyprctl reload') - r )),$(st .state)" "0,waiting"
+settle 1.8
+check "...held that long (two minutes; 1.5 s here), it's said once" "$(grep -c 'Tracery is waiting for Hyprland to reload' "$dir/calls.txt")" "1"
 rm -f "$dir/autoreload-off" "$dir/reply-eval"
 tt reloaded >/dev/null; settle 0.4
 check "...and the look is applied at Hyprland's next reload" "$(st .state)" "applied"
@@ -380,8 +386,14 @@ ipc deleteProfile 'My own settings' >/dev/null; settle 0.4
 echo '{"address": "0x55d0e8c1a2b0", "fullscreen": 0}' > "$dir/active-window"; rm -f "$dir/dispatches.txt"
 check "tryMotion" "$(ipc tryMotion)" "trying"
 settle 2.4
-check "...the focused window is maximized and put back, by its address" \
-  "$(grep -c 'hl.dispatch(hl.dsp.window.fullscreen({ mode = "maximized", action = "toggle", window = "address:0x55d0e8c1a2b0" }))' "$dir/dispatches.txt" 2>/dev/null)" "2"
+check "...the focused window is maximized and put back, by its address (set, then unset)" \
+  "$(sed -n 's/.*action = "\([a-z]*\)", window = "address:0x55d0e8c1a2b0".*/\1/p' "$dir/dispatches.txt" 2>/dev/null | tr '\n' ,)" "set,unset,"
+# Cut short by a teardown (a plugin reload) while maximized: put back.
+rm -f "$dir/dispatches.txt"; ipc tryMotion >/dev/null; settle 1.0
+tt service false >/dev/null; settle 0.6
+check "...a try cut short by Tracery going off still puts the window back" \
+  "$(sed -n 's/.*action = "\([a-z]*\)".*/\1/p' "$dir/dispatches.txt" 2>/dev/null | tr '\n' ,)" "set,unset,"
+tt service true >/dev/null; settle 1.2
 echo '{"address": "0x55d0e8c1a2b0", "fullscreen": 2}' > "$dir/active-window"; rm -f "$dir/dispatches.txt"
 ipc tryMotion >/dev/null; settle 1.2
 check "...never a fullscreen window" "$(cat "$dir/dispatches.txt" 2>/dev/null | wc -l),$(grep -c 'full screen' "$dir/calls.txt")" "0,1"
@@ -391,6 +403,13 @@ check "...an address that isn't hex: nothing sent" "$(cat "$dir/dispatches.txt" 
 rm -f "$dir/active-window"; n=$(grep -c 'Focus a window first' "$dir/calls.txt")
 ipc tryMotion >/dev/null; settle 1.2
 check "...no focused window: nothing sent, and said" "$(cat "$dir/dispatches.txt" 2>/dev/null | wc -l),$(( $(grep -c 'Focus a window first' "$dir/calls.txt") - n ))" "0,1"
+
+# A hyprctl that can't start (no "exited" from Quickshell): the watchdog
+# counts it as a failed request, and the next request still goes (R3-L2).
+tt sendUnstartable >/dev/null; settle 7.6
+check "a hyprctl that couldn't start: counted as failed, not left as applied" "$(st .state),$(st .status | cut -c1-14)" "error,hyprctl failed"
+n=$(evals); tt reloaded >/dev/null; settle 0.6
+check "...and the next request still goes" "$(( $(evals) - n )),$(st .state)" "1,applied"
 
 # A Hyprland without windowsMove (a rename): left out, and said once.
 printf '[[{"name":"global"},{"name":"windows"},{"name":"workspaces"}],[]]\n' > "$dir/reply-animations"
@@ -421,7 +440,7 @@ check "menu remove" "$(ipc menu remove)" "removed"
 settle 0.4
 printf '// mine\n{\n  "go.x": {"label": "X", "action": "true"},\n}\n' > "$menufile"; cp "$menufile" "$dir/menu-before"
 ipc menu add >/dev/null; settle 0.4
-check "added to a file with other rows: a backup of the original is kept" "$(cmp -s "$dir/menu-before" "$menufile.tracery-backup" && echo same),$(grep -c 'go.x' "$menufile")" "same,1"
+check "added to a file with other rows: the file as it was is kept in Tracery's state folder" "$(cmp -s "$dir/menu-before" "$home/.local/state/tracery/backups/omarchy-menu.jsonc" && echo same),$(grep -c 'go.x' "$menufile"),$(ls "$home/.config/omarchy/extensions" | grep -c backup)" "same,1,0"
 check "adding again changes nothing" "$(ipc menu add)" "already there"
 ipc menu remove >/dev/null; settle 0.4
 check "removed: the file is byte for byte what it was" "$(cmp -s "$dir/menu-before" "$menufile" && echo same)" "same"
@@ -453,7 +472,7 @@ check "...an older look from the line: Tracery applies the current one" "$(( $(e
 rm -f "$dir/run/tracery/loaded"; n=$(evals); tt reloaded >/dev/null; settle 0.4
 check "...no note from the line (it isn't there): applied as before" "$(( $(evals) - n ))" "1"
 mkdir -p "$home/.config/hypr"; cp /usr/share/omarchy/config/hypr/looknfeel.lua "$home/.config/hypr/looknfeel.lua"; cp "$home/.config/hypr/looknfeel.lua" "$dir/lnf-before"
-check "line add: the block goes at the end of looknfeel.lua, with a backup" "$(ipc line add),$(sleep 0.4; tail -1 "$home/.config/hypr/looknfeel.lua"),$(cmp -s "$dir/lnf-before" "$home/.config/hypr/looknfeel.lua.tracery-backup" && echo backup)" "added,-- <<< tracery <<<,backup"
+check "line add: the block goes at the end of looknfeel.lua, with a backup" "$(ipc line add),$(sleep 0.4; tail -1 "$home/.config/hypr/looknfeel.lua"),$(cmp -s "$dir/lnf-before" "$home/.local/state/tracery/backups/looknfeel.lua" && echo backup),$(ls "$home/.config/hypr" | grep -c backup)" "added,-- <<< tracery <<<,backup,0"
 check "...line state says ours; adding again changes nothing" "$(ipc line state),$(ipc line add)" "ours,already there"
 check "line remove: looknfeel.lua is byte for byte what it was" "$(ipc line remove),$(sleep 0.4; cmp -s "$dir/lnf-before" "$home/.config/hypr/looknfeel.lua" && echo same)" "removed,same"
 
@@ -498,11 +517,16 @@ tt service true >/dev/null; settle 1
 echo 4 > "$dir/hypr-keys"; mkdir -p "$dir/guard"; : > "$dir/guard/none"; r=$(calls 'hyprctl reload')
 tt service false >/dev/null; settle 0.8
 check "turned off during an Omarchy update (the reload guard's state file): no reload (R1-H1)" "$(( $(calls 'hyprctl reload') - r ))" "0"
+check "...and that's said: the look stays until the next reload (R3-L4)" "$(grep -c "holding Hyprland's reloads" "$dir/calls.txt")" "1"
 rm -f "$dir/guard/none"; tt service true >/dev/null; settle 1
 : > "$dir/autoreload-off"; r=$(calls 'hyprctl reload')
 tt service false >/dev/null; settle 0.8
 check "turned off with Hyprland's auto-reload off (left off after an update replaced Hyprland): no reload" "$(( $(calls 'hyprctl reload') - r ))" "0"
 rm -f "$dir/autoreload-off"; tt service true >/dev/null; settle 1
+: > "$dir/repl-silent"; echo 4 > "$dir/hypr-keys"; r=$(calls 'hyprctl reload')
+tt service false >/dev/null; settle 0.8
+check "turned off while Hyprland doesn't answer: no reload, and said (R3-L4)" "$(( $(calls 'hyprctl reload') - r )),$(grep -c "Hyprland didn't answer. The look goes" "$dir/calls.txt")" "0,1"
+rm -f "$dir/repl-silent"; tt service true >/dev/null; settle 1
 r=$(calls 'hyprctl reload')
 read -r t p < "$marker"; cat "/proc/$p/comm" > "$dir/marker-seen" 2>/dev/null
 echo 4 > "$dir/hypr-keys"
@@ -525,7 +549,7 @@ rm -f "$dir/reply-repl"
 # error): the look stays, and that's said (R2-F6).
 tt service true >/dev/null; settle 1; echo 4 > "$dir/hypr-keys"; : > "$dir/reload-refused"
 tt service false >/dev/null; settle 1.2
-check "turned off but Hyprland refused the reload: said" "$(grep -c "couldn't take its look off" "$dir/calls.txt")" "1"
+check "turned off but Hyprland refused the reload: said" "$(grep -c "Hyprland didn't reload (does its config have an error" "$dir/calls.txt")" "1"
 rm -f "$dir/reload-refused" "$dir/hypr-keys"
 
 # Started on a broken file: nothing new applied at all.

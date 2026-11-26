@@ -56,7 +56,8 @@ justification is built from it.
    one that froze a test machine.
 2. **Tiled and floating styled apart,** using Omarchy's floating-workspace
    tag (`omarchy-floating-workspace`): for example a glow on tiled windows
-   and a border around window and titlebar on floating ones. Nobody else
+   and a border on floating ones (turning the glow off on floating windows
+   alone waits for Hyprland 0.57's per-window `no_glow`). Nobody else
    offers it.
 3. **Built on top of Omarchy, never over it.** Only the settings the user
    changed are written. Omarchy's toggles win: Appearance > Animations Off
@@ -138,6 +139,7 @@ Service.qml          the service: reads tracery.json, applies the look,
                      re-applies after reloads, undoes it, the menu row and
                      its marker; IPC `tracery`
 Panel.qml            the panel (opened by `omarchy-shell tracery open`)
+NameField.qml        the profile-name field: not a native text input
 BarWidget.qml        the optional top-bar icon: looks, the panel, hide
 Registry.js          the service, for a widget on a bar that can't look it up
 StartupLine.js       the optional line in looknfeel.lua: add/remove (pure)
@@ -261,7 +263,11 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
    options (`new_render_scheduling` froze a machine), no input or gestures.
 9. **QML:** `import qs.Commons as Commons`, never a bare `Color.` (Qt 6.12's
    `Color` type turns it black); any app name or class shown as
-   `Text.PlainText`; UI motion through Omarchy's `Style.duration()`.
+   `Text.PlainText`; UI motion through Omarchy's `Style.duration()`; no
+   native text input (`TextField`, `TextInput`, `TextEdit`, `TextArea`:
+   Qt 6.12's reads offered clipboard text by itself, unbounded, and the
+   marketplace's reviewers block it): `NameField.qml` instead (a test
+   checks).
 10. **Event-driven, nothing polling.**
 11. **Test in a nested Hyprland, never on the live desktop,** and never open
     a test window on a hidden workspace (it never draws, and Hyprland shows
@@ -311,10 +317,14 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   guard's state file exists). Three unanswered requests in a row, or a
   reload that fails, are notified once. On destruction (plugin off or
   removed, shell restart) it waits 200 ms (an apply in flight), then up to
-  6 s for a new copy's marker (a shell restart or plugin update: the new
+  3 s for a new copy's marker (a shell restart or plugin update: the new
   copy keeps the look, no reload, no flash), then, unless the status file
   says nothing is applied, reloads Hyprland only if the `tracery` global
-  sets something, and not past the guard.
+  sets something, and not past the guard; when the guard holds reloads or
+  Hyprland doesn't answer, it says the look stays until the next reload.
+  A hyprctl that can't start (Quickshell sends no "exited") is caught by a
+  7 s watchdog, and a look over 120 KB (one argument; Linux's limit is
+  128 KiB) is refused, not sent. Rule fingerprints are hashes.
 - **Undo is a config reload**, measured 2026-11-25 in nested Hyprland: a
   reload takes 12-19 ms there (a near-empty config: a lower bound) and
   restores Omarchy's values exactly, including each leaf's "inherits from
@@ -325,17 +335,29 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   reloads. (Tracery's three curves stay defined after an undo: Lua config
   reloads never remove curves. Inert.)
 - **The startup line** (optional, PLAN D): three lines at the end of
-  `looknfeel.lua` load `~/.local/state/tracery/look.lua` (in `pcall`),
+  `looknfeel.lua` load `~/.local/state/tracery/look.lua` (all of it in
+  `pcall`),
   which the service writes from the last look Hyprland took (never from a
   refused one): the same chunk, run in `pcall` (an error at config load
   would stop the rest of hyprland.lua), only while Tracery's running marker
   exists and names a live Quickshell (a crash leaves the marker; the line
   checks the pid in `/proc`). At login the shell starts after Hyprland, so
   the first load finds no marker and the service applies the look as
-  usual; the line takes over from the first reload on. It notes the look's fingerprint in `$XDG_RUNTIME_DIR/tracery/
-  loaded`; when that's the current look, the service sends nothing after
-  the reload: no eval (config errors stay listed), no flash of Omarchy's
-  look, and Omarchy's toggles load after it.
+  usual; the line takes over from the first reload on. It notes the look's
+  fingerprint and the load's time in `$XDG_RUNTIME_DIR/tracery/loaded`
+  (deleting the last load's note first); when that's fresh (5 s) and the
+  current look, the service sends nothing after the reload: no eval
+  (config errors stay listed), no flash of Omarchy's look, and Omarchy's
+  toggles load after it. A change that takes something away still costs
+  one reload with Omarchy's look for a moment: that reload empties
+  `look.lua` first (R3-H1: the line would load the old look back), and the
+  new look goes in by eval, then into the file. Omarchy's floating set-up
+  runs after `looknfeel.lua` when a workspace is saved as floating, and
+  sets its own shadow: the line styles it again on Hyprland's
+  `config.reloaded` Lua event (`hl.on`, R3-M1). A window that floats or
+  opens while Tracery styles the shadow makes the service read the two
+  shadow options (`getoption`, which leaves the error list alone) and
+  apply again only if Omarchy replaced them (R3-G8).
 - **The panel and the widget** edit `tracery.json` only through the
   service (`setSetting`, `wearLook`, `wearProfile`, `saveProfile`,
   `setIcon`, `setMenuRow`), so every change gets the same checks as a hand
@@ -347,16 +369,28 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   against the same schema as the settings (a bad one is a problem, never
   worn). Before a look or profile replaces settings of the user's own (no
   `look` or `profile` worn as it is), they're kept as the profile "My own
-  settings" (one slot, replaced each time), so a click never loses hand
-  tuning. Any change to motion, tiled or floating drops the worn `look` or
+  settings" (one slot, replaced each time, not counted in the 20); wearing
+  that profile over settings of one's own swaps the two (R3-G2), so no
+  click loses hand tuning. Any change to motion, tiled or floating drops the worn `look` or
   `profile` name. Export and import go through the clipboard (`wl-copy`;
   `wl-paste` under a 2 s deadline and a 64 KB limit) as JSON marked
-  `"tracery-profile": 1`, checked like the file.
+  `"tracery-profile": 1`, checked like the file, keeping only what Tracery
+  knows; a copy is reported once wl-copy answers. The name is typed into
+  `NameField.qml` (no paste: rule 9).
 - **Try it** (C3): the panel steps aside, the service maximizes the
   focused window and puts it back (`hl.dispatch(hl.dsp.window.fullscreen(
-  { mode = "maximized", action = "toggle", window = "address:..." }))`,
-  the address checked to be hex), then reopens the panel. Never a
-  fullscreen window; nothing without a focused one.
+  { mode = "maximized", action = "set"|"unset", window = "address:..." }))`,
+  the address checked to be hex and kept until it's put back, so a
+  teardown in between puts it back too), then reopens the panel. Never a
+  fullscreen window; nothing without a focused one; a watchdog ends a try
+  that hangs.
+- **The panel** sits at the right, with nothing dimming the screen, so the
+  windows being styled stay in sight (R3-G6); messages wrap under the
+  header; profiles are a dropdown; every button is reachable by Tab, and
+  what Tab reaches scrolls into view. The widget's dropdown takes the
+  arrows, Enter and Tab as Omarchy's bar panels do. Backups of
+  `looknfeel.lua` and the menu file (the file before Tracery's last change
+  to it) go to `~/.local/state/tracery/backups/`.
 - **Commands** (`omarchy-shell tracery <fn>`): `status`, `apply`, `open`,
   `look <id>`, `nextLook`, `undo`, `looks`, `set <path> <json>`,
   `profiles`, `saveProfile <name>`, `profile <name>`, `deleteProfile
@@ -541,6 +575,8 @@ not at release. The README's "Built on" section is made from this list.
   (https://github.com/AbdulazizAlwabel/omarchy-hyprforge)
 - Sash, Kumiko, Latch and Transom (cwilliams5): the loader pattern, safe
   Lua quoting, load-once rules, the optional widget and settings recipes
+- Legato (cwilliams5, MIT): the text field that isn't a native text input
+  (`SignInField.qml`, the pattern of `NameField.qml`)
 
 ## Distribution
 

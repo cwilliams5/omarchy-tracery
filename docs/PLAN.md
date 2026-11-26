@@ -551,7 +551,7 @@ Reports: `~/Work/tracery-review/tracery-review3-safety.md`,
 
 Safety (passes the rice review's failure classes; one high in the line):
 
-- [ ] R3-H1 (high, verified by the reviewer in nested Hyprland, confirmed
+- [x] R3-H1 (high, verified by the reviewer in nested Hyprland, confirmed
   by reading `Service.qml` handleReply): with the startup line, a change
   that takes something away never applies. "reload needed" reloads while
   `look.lua` still holds the previous look (written only after an "ok"),
@@ -561,37 +561,93 @@ Safety (passes the rice review's failure classes; one high in the line):
   empty look to `look.lua` (in the same shell command, before the
   reload), so the line loads nothing and the new look is applied by eval
   on a clean state, then written on its "ok".
-- [ ] R3-M1 (medium, verified): with the line and a workspace saved as
+  Fixed (bc8c29a). Tests: nested, with the line: workspaces back to Omarchy's (one reload, then the smaller look), the line loads it from the next reload, nothing set, the whole look back; mutant.
+- [x] R3-M1 (medium, verified): with the line and a workspace saved as
   floating, Omarchy's `set_up_floating` (run during config load, after
   `looknfeel.lua`) replaces Tracery's shadow style at every reload, and
   Tracery reports "applied". Fix: the line's chunk re-runs the shadow step
   on Hyprland's `config.reloaded` Lua event (`hl.on`), after the whole
   config has loaded.
-- [ ] R3-L1 (low, verified): Try it cut short by a plugin reload leaves the
+  Fixed (bc8c29a): `after_load` steps re-run on `hl.on("config.reloaded")`. Tests: node (hl.on in the stand-in, Omarchy's set-up simulated), nested (a workspace saved as floating the way Omarchy's toggle saves it, an empty one so no window event hides the line's part). Also: the line's note carries the load time and isn't cleared, so two reload events close together both see it (a race found while testing).
+- [x] R3-L1 (low, verified): Try it cut short by a plugin reload leaves the
   window maximized; toggling twice goes wrong if the window changes
   during the hold. Fix: `set` then `unset`, the address kept by the
   service, an `unset` on teardown.
-- [ ] R3-L2 (low, verified): the chunk is one argv item; over 128 KiB
+  Fixed: set/unset, the address kept by the service, unset on teardown, a watchdog. Tests: service (set then unset; a try cut short by Tracery going off still unsets); nested on a real window.
+- [x] R3-L2 (low, verified): the chunk is one argv item; over 128 KiB
   (about 40 apps with long non-Latin classes) the command can't start, with
   no watchdog and "applied" shown. Fix: a start watchdog that reports it;
   rule signatures as hashes, not a second copy; a size check in the
   generator.
-- [ ] R3-L3 (low, verified): with 20 profiles saved, wearing a look drops
+  Fixed: hashes for rule fingerprints, a 120 KB refusal, a 7 s start watchdog. Tests: node (the largest settings stay under the limit, each rule once), service (an argument too big to start: counted as failed, the next request goes).
+- [x] R3-L3 (low, verified): with 20 profiles saved, wearing a look drops
   hand-tuned settings silently. Fix: "My own settings" doesn't count
   toward the 20.
-- [ ] R3-L4 (low): the teardown gives up silently when the guard holds or
+  Fixed: the kept slot doesn't count (schema 21). Test: node.
+- [x] R3-L4 (low): the teardown gives up silently when the guard holds or
   Hyprland doesn't answer. Fix: say so.
-- [ ] R3-L5 (low): the status file keeps "applied N" after a rollback (fails
+  Fixed: said in both cases. Tests: service (guard; repl-silent), nested (guard).
+- [x] R3-L5 (low): the status file keeps "applied N" after a rollback (fails
   safe: one more check); two services at once can remove each other's
   marker (not a supported setup). Accepted, documented.
-- [ ] R3 nits: `HOME` outside the `pcall` in the line; the `~/.cache`
+  Accepted: both fail safe or need an unsupported setup.
+- [x] R3 nits: `HOME` outside the `pcall` in the line; the `~/.cache`
   fallback for the runtime folder; `looknfeel.lua.tracery-backup` left in
   `~/.config/hypr` (backups move to `~/.local/state/tracery/`); imported
   profiles keep unknown keys (pruned on import).
-- [ ] R3-T: the service test fakes the line; the nested test uses the line
+Fit (passes the rice review's classes; the two newest features fail):
+  Fixed: the whole line in pcall with HOME guarded (node test without HOME or XDG_STATE_HOME); backups in `~/.local/state/tracery/backups/` (service tests check none land in `~/.config`); imports pruned to what Tracery knows (node test). The `~/.cache` fallback stays (only the teardown's token check and the status file use it; both fail safe).
+
+- [x] R3-G1 = R3-H1 (the fit reviewer found it too).
+  Fixed with R3-H1.
+- [x] R3-G2 (high, verified through the real panel): wearing "My own
+  settings" first overwrites it with the settings in use, so the hand
+  tuning it kept is lost (tune, pick Spring, nudge, click it). Fix: wearing
+  the kept profile over settings of one's own swaps them: the kept ones are
+  worn, the current ones kept.
+  Fixed (`Looks.wearProfileKeeping`). Tests: node (tune, look, nudge, kept: A worn, nudge kept, and back), panel (the same through the real panel); mutant.
+- [x] R3-G3 (medium, verified): messages go to PanelHero's one-line pill and
+  clip; the title is squeezed. Fix: a wrapping note under the hero.
+  Fixed: a wrapping note. Test: a 120-character message wraps inside the card.
+- [x] R3-G4 (medium, verified): profile chips never wrap (six names overflow).
+  Fix: a dropdown.
+  Fixed: a dropdown ("Your own settings" first). Test: twenty 40-character names, the dropdown inside the card.
+- [x] R3-G5 (medium, marketplace blocker): the profile name is a native Qt
+  `TextField` (unbounded clipboard paste). Fix: a field of Tracery's own,
+  as Legato's SignInField (FocusScope, plain Text, capped).
+  Fixed: `NameField.qml` (typing only). Tests: a static check over every QML file; typing and saving through real keys.
+- [x] R3-G6 (medium, design): a full-screen 50% scrim hides the windows
+  being styled. Fix: no dimming, the card at the side.
+  Fixed: transparent, the card at the right (a click outside still closes). Decided without Cody: reversible.
+- [x] R3-G7 (medium, verified): Tab never reaches the menu-row and line
+  buttons, Undo, an app's Remove; the widget dropdown can't be used by
+  keyboard. Fix: focusable buttons; the dropdown's key catcher wired.
+  Fixed. Tests: a 160-press Tab sweep must reach menu, line, Undo, an app's Remove, the name field and Try it; the widget's cursor by its key catcher's signals (moves, Enter wears, Enter opens the panel).
+- [x] R3-G8 (low, verified): an empty workspace floated at runtime loses the
+  shadow style (no window changes floating state). Fix: on a window opening
+  or changing floating state, check the shadow options (getoption, no
+  eval) and apply again only if Omarchy replaced them.
+  Fixed: openwindow and changefloatingmode trigger a getoption check, an eval only if Omarchy replaced the values. Test: nested (an empty workspace floated, a window opened there).
+- [x] R3-G9 (low): the icon switch reads ON with no widget on a bar; window
+  classes as plain-object keys; Copy reports success blind; Try it's two
+  evals and the panel back (accepted: a pressed action); path conventions
+  (documented); a 6 s wait before Omarchy's look returns (now 3 s).
+  Fixed: the icon switch reads off with no copy and puts it back (panel test, with a stand-in omarchy-shell: the panel test had none, and the real one was unreachable only because of the scratch runtime folder; Cody's shell.json checked, untouched); prototype-less maps; Copy waits for wl-copy; 3 s takeover. Try it's two evals accepted (a pressed action); path conventions documented.
+- [x] R3-G10 (claims): "a click never loses hand tuning" (G2); the line's
+  "no flash, errors stay listed" without H1/M1; design point 2's example
+  needs 0.57; R2-G4's "every control Tab reaches"; `Looks.js` says
+  `next-look`; "real input" is partial (clicks as signals, Esc never a key).
+  Fixed: CLAUDE.md (hand tuning, the line, design point 2, the panel), Looks.js says `nextLook`, the Tab check now checks reach, Esc pressed as a key.
+- [x] R3-G11 (tests): the clipboard's 64 KB cap and 2 s deadline (wl-paste
+  stand-in is a cat), the two-minute held notice, "saved once the keys
+  stop", Esc, focus on open, the custom colour entry, the name trim; no
+  long message or many profiles laid out.
+  Done: panel (64 KB refused, a silent clipboard given up within 3 s, key presses saved once, Esc as a key, focus on open, a hand-set gradient shown as "Your own", the name trimmed), service (the held notice, 1.5 s in tests).
+- [x] R3-T: the service test fakes the line; the nested test uses the line
   only with an unchanged look and never a saved floating mode at reload;
   Try it only on the happy path; the panel never presses "Load with
   Hyprland". Add each.
+  Done: the line exercised with a shrinking look, a saved floating workspace and a restart in the nested test; Try it's failure paths in the service test.
 
 ## Findings to decide with Cody
 

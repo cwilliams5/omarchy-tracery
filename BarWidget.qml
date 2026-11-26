@@ -107,6 +107,17 @@ Panel {
     onPressed: function (pressedButton) { root.toggle() }
   }
 
+  // The keyboard cursor in the dropdown: -1 until an arrow is pressed (as
+  // Omarchy's panels), then the looks, the panel button, the icon switch.
+  property int cursor: -1
+  onOpenedChanged: if (!root.opened) root.cursor = -1
+  function activateCursor() {
+    if (root.cursor < 0) return
+    if (root.cursor < Looks.LOOKS.length) root.wear(Looks.LOOKS[root.cursor].id)
+    else if (root.cursor === Looks.LOOKS.length) root.openPanel()
+    else root.hideIcon()
+  }
+
   KeyboardPanel {
     id: panel
     anchorItem: anchorPoint
@@ -117,10 +128,24 @@ Panel {
     contentWidth: panel.fittedContentWidth(Commons.Style.space(420))
     contentHeight: panel.fittedContentHeight(panel.loadedContentHeight, Commons.Style.space(480))
 
+    // The keyboard, as Omarchy's own bar panels (R3-G7): the arrows move a
+    // cursor through the looks, "Open Tracery's panel" and the icon switch;
+    // Enter or Space acts; Tab goes to the next bar panel; Esc closes.
     content: PanelKeyCatcher {
+      objectName: "keys"
       implicitHeight: column.implicitHeight
       anchors.fill: parent
       onCloseRequested: root.close()
+      onMoveRequested: function(dx, dy) {
+        if (root.cursor < 0) { root.cursor = 0; return }
+        var step = dx !== 0 ? dx : dy
+        root.cursor = Math.max(0, Math.min(Looks.LOOKS.length + 1, root.cursor + step))
+      }
+      onActivateRequested: root.activateCursor()
+      onReturnRequested: root.activateCursor()
+      onTabRequested: function(direction) {
+        if (root.bar && typeof root.bar.switchPanelFrom === "function") root.bar.switchPanelFrom(root, direction)
+      }
 
       Column {
         id: column
@@ -148,6 +173,7 @@ Panel {
           objectName: "looks"
           options: Looks.LOOKS.map(function(l) { return { value: l.id, label: l.name, tooltip: l.description } })
           value: root.s ? root.s.look : ""
+          cursorIndex: root.cursor >= 0 && root.cursor < Looks.LOOKS.length ? root.cursor : -1
           onChanged: function(v) {
             root.wear(v)
             looks.value = Qt.binding(function() { return root.s ? root.s.look : "" })
@@ -158,6 +184,7 @@ Panel {
           objectName: "open"
           text: "Open Tracery's panel"
           bordered: true
+          hasCursor: root.cursor === Looks.LOOKS.length
           onClicked: root.openPanel()
         }
 
@@ -169,6 +196,7 @@ Panel {
             ? "Hide it here, not by dragging it off: on this install, dragging it off the bar turns Tracery off. omarchy-shell tracery icon show brings it back."
             : "Hidden, Tracery keeps working. omarchy-shell tracery icon show brings it back."
           checked: root.showIcon
+          hasCursor: root.cursor === Looks.LOOKS.length + 1
           onClicked: root.hideIcon()
         }
       }

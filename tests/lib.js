@@ -41,7 +41,8 @@ fs.mkdirSync(RUNTIME, { recursive: true })
 function run(args, env) {
   const out = execFileSync(LUA, [path.join(__dirname, "lua/run.lua")].concat(args), {
     encoding: "utf8",
-    env: Object.assign({}, process.env, { XDG_STATE_HOME: "", XDG_RUNTIME_DIR: RUNTIME }, env || {})
+    // A null in env takes the variable away.
+    env: Object.fromEntries(Object.entries(Object.assign({}, process.env, { XDG_STATE_HOME: "", XDG_RUNTIME_DIR: RUNTIME }, env || {})).filter((e) => e[1] !== null))
   })
   return JSON.parse(out)
 }
