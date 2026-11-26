@@ -399,6 +399,10 @@ past Omarchy's guard and on reporting.
   Fix: a test for each, and each mutant into `tests/mutations.json`.
  Done: 23 new mutants in `tests/mutations.json` (both reviewers' survivors and one per fix); the stand-in hyprctl now acts on simulated state (undo condition, hang, slow, guard, failing reload).
 
+Mutation check after round 1, C6 and D (2026-11-25): **52 of 52 killed**
+(49 by the fast suites, the 3 nested-only ones with `--all`), after five
+entries that had gone stale with phase B and R1 were rewritten.
+
 Mutants dropped as equivalent (the skill's rule: say why): `r1-loop-flag-
 kept` (no clear of the loop flag after a successful apply). Since R1-L2 the
 flag also clears on any settings change and any reload Tracery didn't
