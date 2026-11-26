@@ -429,6 +429,10 @@ Mutation check after round 3 (2026-11-26, 4559535): **112 of 113**, then
 said whatever wl-copy answered, and nothing failed a copy). Round 4 runs
 on the tree after that.
 
+Mutation check after round 4 (2026-11-26, 27c1093): **127 of 127 killed**,
+nested-only mutants included. Round 5 runs on this tree, to confirm the
+round's fixes (round 4 had no critical or high, but its fixes were large).
+
 Mutants dropped as equivalent (the skill's rule: say why): `r1-loop-flag-
 kept` (no clear of the loop flag after a successful apply). Since R1-L2 the
 flag also clears on any settings change and any reload Tracery didn't
