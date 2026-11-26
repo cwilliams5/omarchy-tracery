@@ -467,8 +467,8 @@
   {
     "name": "r2-look-name-kept",
     "file": "Service.qml",
-    "find": "      if (r.ok && /^(motion|tiled|floating)\\./.test(String(path)) && r.data.look !== undefined) delete r.data.look\n",
-    "replace": "",
+    "find": "        delete r.data.look\n        delete r.data.profile\n",
+    "replace": "        delete r.data.profile\n",
     "why": "an edited look still wears its name (R2-G5)"
   },
   {
@@ -568,5 +568,75 @@
     "find": "      root.writeLookFile(root.lastGoodLook)\n      return\n",
     "replace": "      return\n",
     "why": "a skipped empty look leaves an earlier session's look.lua for the line to load"
+  },
+  {
+    "name": "c4-profile-name-kept",
+    "file": "Service.qml",
+    "find": "        delete r.data.look\n        delete r.data.profile\n",
+    "replace": "        delete r.data.look\n",
+    "why": "an edited profile still wears its name, so own settings are lost to the next look"
+  },
+  {
+    "name": "c3-try-fullscreen",
+    "file": "Service.qml",
+    "find": "    + \"[ \\\"$f\\\" = 0 ] || { echo 'fullscreen'; exit 0; }; \"\n",
+    "replace": "",
+    "why": "try it toggles a fullscreen window, which may not come back the same"
+  },
+  {
+    "name": "c3-try-hex-unchecked",
+    "file": "Service.qml",
+    "find": "    + \"case \\\"${a#0x}\\\" in ''|*[!0-9a-f]*) echo 'no window'; exit 0 ;; esac; \"\n",
+    "replace": "",
+    "why": "text from Hyprland reaches the Lua unchecked"
+  },
+  {
+    "name": "c3-try-not-restored",
+    "file": "Service.qml",
+    "find": "    + \"sleep \\\"$1\\\"; timeout 3 hyprctl eval \\\"$c\\\" >/dev/null 2>&1; sleep \\\"$1\\\"; echo tried\"",
+    "replace": "    + \"sleep \\\"$1\\\"; echo tried\"",
+    "why": "try it leaves the window maximized"
+  },
+  {
+    "name": "c4-import-unchecked",
+    "file": "Looks.js",
+    "find": "  var r = check({ name: MAX_NAME }, given, \"the profile\", [])\n",
+    "replace": "  var r = { ok: typeof given.name === \"string\", profile: given, problems: [\"x\"] }\n",
+    "why": "a shared profile skips the settings checks"
+  },
+  {
+    "name": "c4-import-unbounded",
+    "file": "Looks.js",
+    "find": "  if (text.length > MAX_IMPORT) return { ok: false, why: \"that's too long to be a Tracery profile\" }\n",
+    "replace": "",
+    "why": "any amount of clipboard text is parsed"
+  },
+  {
+    "name": "c4-own-not-kept",
+    "file": "Service.qml",
+    "find": "      var k = Looks.keepOwn(data)\n",
+    "replace": "      var k = { data: data, kept: false }\n",
+    "why": "a look replaces hand-tuned settings for good (R2-G3)"
+  },
+  {
+    "name": "c4-profile-sections-unchecked",
+    "file": "Settings.js",
+    "find": "    readLevel(spec, value[key], at + \".\" + key, scratch, problems, notes, undefined, null)\n",
+    "replace": "",
+    "why": "a profile in tracery.json is worn without being checked"
+  },
+  {
+    "name": "c4-profile-dup-names",
+    "file": "Settings.js",
+    "find": "    if (own(names, r.profile.name)) {",
+    "replace": "    if (false) {",
+    "why": "two profiles with one name"
+  },
+  {
+    "name": "c4-profile-max",
+    "file": "Looks.js",
+    "find": "  else if (list.length >= MAX_PROFILES) return { ok: false, why: \"there are already \" + MAX_PROFILES + \" profiles; delete one first\" }\n",
+    "replace": "",
+    "why": "more profiles saved than the file may hold (it then reads as a problem)"
   }
 ]

@@ -14,10 +14,11 @@ Cody's work setup.
 Built and tested, not installed anywhere (the repo is private): phase A
 except A8 (the first deploy, with Cody), phase B's engine (border, glow
 colours, dim, floating overrides, shadow style, per-app rules, missing
-options), C1 (the panel), C2 (shipped looks), C6 (the optional top-bar
-widget), C7 (the opt-in menu row and its marker), D (the optional startup
-line). Strict review round 1 ran on phase A and its findings are
-fixed (PLAN, "Strict review, round 1"); round 2 is next, over everything.
+options), C1 (the panel), C2 (shipped looks), C3 (the spring editor and
+"Try it"), C4 (profiles, with clipboard export and import), C5 (the
+commands), C6 (the optional top-bar widget), C7 (the opt-in menu row and
+its marker), D (the optional startup line). Strict review rounds 1 and 2
+ran and their findings are fixed (PLAN); round 3 is next, over everything.
 The maintainer's machine still runs Tracery's prototype, the no-plugin
 "Motion playground" (`docs/research/playground/`), which Tracery replaces
 at A8.
@@ -147,7 +148,9 @@ Generator.js         settings -> the one Lua chunk for `hyprctl eval` (pure)
 Looks.js             the shipped looks, wear/next/undo (pure)
 MenuRow.js           the Omarchy menu row: add/remove byte for byte (pure)
 tests/run            every test that needs no Hyprland (node + offscreen QML)
-tests/*.test.js      node tests (the Lua runs in lua5.5 against tests/lua/)
+tests/*.test.js      node tests (the Lua runs in lua5.5 against tests/lua/):
+                     settings, generator, decoration, looks, profiles,
+                     panelmodel, menurow, startupline
 tests/lua/           a stand-in for Hyprland's `hl` API (its options list is
                      generated from Hyprland's source), and its runner
 tests/service.test.sh  the real service offscreen, a stand-in hyprctl
@@ -334,8 +337,33 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   the reload: no eval (config errors stay listed), no flash of Omarchy's
   look, and Omarchy's toggles load after it.
 - **The panel and the widget** edit `tracery.json` only through the
-  service (`setSetting`, `wearLook`, `setIcon`, `setMenuRow`), so every
-  change gets the same checks as a hand edit or the command line.
+  service (`setSetting`, `wearLook`, `wearProfile`, `saveProfile`,
+  `setIcon`, `setMenuRow`), so every change gets the same checks as a hand
+  edit or the command line.
+- **Looks and profiles:** a shipped look (`Looks.js`) or one of the user's
+  profiles (`tracery.json` `profiles`, up to 20, each a name plus the
+  motion/tiled/floating settings as set) replaces those three sections and
+  keeps the apps and everything else. A profile in the file is checked
+  against the same schema as the settings (a bad one is a problem, never
+  worn). Before a look or profile replaces settings of the user's own (no
+  `look` or `profile` worn as it is), they're kept as the profile "My own
+  settings" (one slot, replaced each time), so a click never loses hand
+  tuning. Any change to motion, tiled or floating drops the worn `look` or
+  `profile` name. Export and import go through the clipboard (`wl-copy`;
+  `wl-paste` under a 2 s deadline and a 64 KB limit) as JSON marked
+  `"tracery-profile": 1`, checked like the file.
+- **Try it** (C3): the panel steps aside, the service maximizes the
+  focused window and puts it back (`hl.dispatch(hl.dsp.window.fullscreen(
+  { mode = "maximized", action = "toggle", window = "address:..." }))`,
+  the address checked to be hex), then reopens the panel. Never a
+  fullscreen window; nothing without a focused one.
+- **Commands** (`omarchy-shell tracery <fn>`): `status`, `apply`, `open`,
+  `look <id>`, `nextLook`, `undo`, `looks`, `set <path> <json>`,
+  `profiles`, `saveProfile <name>`, `profile <name>`, `deleteProfile
+  <name>`, `exportProfile <name>`, `importProfile`, `profileText <name>`,
+  `importText <text>`, `tryMotion`, `icon show|hide|state`, `menu
+  add|remove|state`, `line add|remove|state`. (`qs ipc` reads the words
+  `show` and `hide` as its own, so no command takes them as its name.)
 
 ## Platform facts this depends on (re-check after updates)
 

@@ -202,6 +202,17 @@ floaty=$(h clients -j | jq -r '.[] | select(.title == "floaty") | .address')
 check "...the floating window has Omarchy's tag" "$(h clients -j | jq -r '.[] | select(.title == "floaty") | .tags | index("omarchy-floating-workspace") != null')" "true"
 check "...and Tracery's floating border: 1 px" "$(h getprop "address:$floaty" border_size 2>/dev/null | tr -d '\n')" "1"
 
+# Try it (C3) on a real window: the focused one is maximized, then put back.
+h dispatch "hl.dsp.focus({ window = \"address:$floaty\" })" >/dev/null
+fs() { h clients -j | jq -r --arg a "$floaty" '.[] | select(.address == $a) | .fullscreen'; }
+maxed() { [ "$(fs)" = 1 ]; }
+unmaxed() { [ "$(fs)" = 0 ]; }
+check "try it" "$(qs ipc -p "$dir/cfg" call tracery tryMotion 2>/dev/null)" "trying"
+wait_for 3 maxed
+check "...the focused window is maximized" "$(fs)" "1"
+wait_for 4 unmaxed
+check "...and put back" "$(fs)" "0"
+
 # An app of its own (B6): never dims. The class has a dot and a dash, so a
 # real RE2 (Hyprland's) checks the escaping: it matches itself only.
 "$nested" window a.b 1 >/dev/null; "$nested" window aXb 1 >/dev/null

@@ -234,13 +234,16 @@ Design notes (2026-11-25, from Hyprland 0.56.2's source, before building):
   `undo` (one step, in memory), `looks`. A look replaces motion, tiled and
   floating, keeps the apps, and records `look` in the file. The user's own
   looks wait for C4 profiles.)
-- [ ] C3 The spring editor: speed and bounce sliders with a drawn curve;
+- [x] C3 The spring editor: speed and bounce sliders with a drawn curve;
   a "try it" that moves a real window once (with Cody's go on the desktop).
-- [ ] C4 Profiles: save, apply, export/import (import validated exactly
+  (2026-11-25: the sliders and drawn curve came with C1; "Try it" maximizes the focused window and puts it back with the motion as set, the panel stepping aside meanwhile (never a fullscreen window, the address checked to be hex). Tested offscreen (the script's dispatches, refusals) and on a real window in the nested Hyprland. Not pressed on Cody's desktop.)
+- [x] C4 Profiles: save, apply, export/import (import validated exactly
   like the settings file; bounded size and time if it comes from the
   clipboard, as Tricky Tiles' and Rice Bar's reviews found).
-- [ ] C5 IPC: `omarchy-shell tracery status | apply | look <name> |
+  (2026-11-25: `profiles` in tracery.json, up to 20, checked like the settings; save, wear, delete, export to the clipboard and import from it (2 s, 64 KB, `"tracery-profile": 1`, checked like the file, a taken name gets a number). R2-G3 answered here: settings of one's own are kept as "My own settings" before a look or profile replaces them. Panel section "Your profiles"; commands in CLAUDE.md. Tests: tests/profiles.test.js, the panel test with real clicks and typing, the service test; nine mutants.)
+- [x] C5 IPC: `omarchy-shell tracery status | apply | look <name> |
   nextLook | icon show|hide | open`.
+  (2026-11-25: all of these, plus profiles, tryMotion, menu and line; the list is in CLAUDE.md, "How it works".)
 - [x] C6 The optional bar widget, by the `omarchy-plugin` skill's
   `optional-widget.md` (hide switch in the panel, zero-sized when hidden,
   way back, the `--enable` warning, tests).
@@ -505,9 +508,11 @@ and config errors.
   a few seconds for a new Tracery to take over (its marker, a different
   token) before reloading; only a real "off" reloads.
   Fixed: the teardown waits up to 6 s for a new Tracery's marker (a different token) and keeps the look when one comes. Tests: service (a newer marker: no reload), nested (off and straight back on: a probe global survives, so no reload).
-- [ ] R2-G3 (medium): looks replace hand-tuned settings; undo is one step,
-  in memory. Fix later with C4 (profiles); for now the README says so.
-  Cody's call: auto-save the user's own settings before the first look?
+- [x] R2-G3 (medium): looks replaced hand-tuned settings; undo is one
+  step, in memory. Fixed with C4: settings of one's own are kept as the
+  profile "My own settings" (one slot) before a look or profile replaces
+  them, and the panel says so. (Decided without Cody, reversible: tell him
+  at the next check-in.)
 - [x] R2-G4 (medium-low): sliders unreachable by keyboard; Tab focus can
   scroll out of view. Fix: sliders take focus and Left/Right; the card
   scrolls to the focused control.

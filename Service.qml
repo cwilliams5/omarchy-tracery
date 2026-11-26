@@ -231,19 +231,149 @@ Item {
   function setSetting(path, value) {
     return root.change(function(data) {
       var r = Settings.withChange(data, path, value)
-      if (r.ok && /^(motion|tiled|floating)\./.test(String(path)) && r.data.look !== undefined) delete r.data.look
+      if (r.ok && /^(motion|tiled|floating)\./.test(String(path))) {
+        delete r.data.look
+        delete r.data.profile
+      }
       return r
     }, "set " + path + " = " + JSON.stringify(value))
   }
 
   // Wears a look (Looks.js): motion and decoration replaced, the apps kept.
   // The settings before it are kept in memory for undo().
+  // The user's own settings (set by hand, not a look or profile as worn)
+  // are kept first as the profile "My own settings" (Looks.keepOwn), so a
+  // click never loses them (R2-G3); lastKept says it happened.
   property var beforeLook: null
+  property bool lastKept: false
   function wearLook(id) {
+    return root.wearWith(function(data) { return Looks.wear(data, id) }, "look " + id)
+  }
+  function wearProfile(name) {
+    return root.wearWith(function(data) { return Looks.wearProfile(data, name) }, "profile " + name)
+  }
+  function wearWith(wear, what) {
     var before = root.settingsData ? Looks.sections(root.settingsData) : null
-    var result = root.change(function(data) { return Looks.wear(data, id) }, "look " + id)
+    var kept = false
+    var result = root.change(function(data) {
+      var k = Looks.keepOwn(data)
+      kept = k.kept
+      return wear(k.data)
+    }, what)
+    root.lastKept = result === "saved" && kept
     if (result === "saved") root.beforeLook = before
     return result
+  }
+
+  // --- profiles (C4): the user's own looks, in tracery.json ----------------
+  function saveProfile(name) {
+    return root.change(function(data) { return Looks.saveProfile(data, name) }, "profile saved")
+  }
+  function deleteProfile(name) {
+    return root.change(function(data) { return Looks.deleteProfile(data, name) }, "profile deleted")
+  }
+  function profileNames() {
+    return root.settings ? root.settings.profiles.map(function(p) { return p.name }) : []
+  }
+  // A profile as shareable text, or "" when there's none by that name.
+  function profileText(name) {
+    root.refreshFromDisk()
+    var r = Looks.exportText(root.settingsData || {}, name)
+    return r.ok ? r.text : ""
+  }
+  // Adds a shared profile (profileText's form), checked like the file.
+  // Returns "imported as <name>" or "not saved: <why>".
+  function importProfileText(text) {
+    var name = ""
+    var result = root.change(function(data) {
+      var r = Looks.importText(data, text, Settings.readProfile)
+      if (r.ok) name = r.name
+      return r
+    }, "profile imported")
+    return result === "saved" ? "imported as " + name : result
+  }
+  // The clipboard: a profile copied out, or one pasted in. wl-copy and
+  // wl-paste work without the shell's keyboard focus; the paste is read
+  // under a deadline and a size limit (a clipboard holds anything).
+  Process { id: copyProc }
+  function exportProfile(name) {
+    var text = root.profileText(name)
+    if (text === "") return "there's no profile called \"" + name + "\""
+    copyProc.command = ["wl-copy", "--type", "text/plain", "--", text]
+    copyProc.running = true
+    return "copied"
+  }
+  property string importMessage: ""
+  Process {
+    id: pasteProc
+    command: ["sh", "-c", "timeout 2 wl-paste --no-newline --type text 2>/dev/null | head -c " + (Looks.MAX_IMPORT + 1)]
+    stdout: StdioCollector { id: pasteOut }
+    onExited: {
+      var text = String(pasteOut.text || "")
+      root.importMessage = root.importProfileText(text)
+      console.log("tracery: import from the clipboard: " + root.importMessage)
+      if (root.importMessage.indexOf("imported") === 0) root.notify("Profile imported", "Tracery " + root.importMessage + ".")
+      else root.notify("Profile not imported", "The clipboard's text wasn't imported: " + root.importMessage.replace(/^not saved: /, ""))
+    }
+  }
+  function importProfile() {
+    if (pasteProc.running) return "already reading the clipboard"
+    root.importMessage = ""
+    pasteProc.running = true
+    return "reading the clipboard"
+  }
+
+  // --- try it (C3) -----------------------------------------------------------
+  // Maximizes the focused window and puts it back, so the motion can be seen
+  // on a real window: never a fullscreen one, and only the window that was
+  // focused when asked (its address, checked to be hex, is the only thing
+  // from Hyprland that reaches the Lua). The panel closes first and opens
+  // again after.
+  readonly property string tryScript:
+    "w=$(timeout 2 hyprctl -j activewindow 2>/dev/null); "
+    + "a=$(printf '%s' \"$w\" | jq -r '.address // empty' 2>/dev/null); "
+    + "f=$(printf '%s' \"$w\" | jq -r '.fullscreen // 0' 2>/dev/null); "
+    + "case \"$a\" in 0x*) ;; *) echo 'no window'; exit 0 ;; esac; "
+    + "case \"${a#0x}\" in ''|*[!0-9a-f]*) echo 'no window'; exit 0 ;; esac; "
+    + "[ \"$f\" = 0 ] || { echo 'fullscreen'; exit 0; }; "
+    + "c=\"hl.dispatch(hl.dsp.window.fullscreen({ mode = \\\"maximized\\\", action = \\\"toggle\\\", window = \\\"address:$a\\\" }))\"; "
+    + "r=$(timeout 3 hyprctl eval \"$c\" 2>&1); [ \"$r\" = ok ] || { echo \"refused: $r\"; exit 0; }; "
+    + "sleep \"$1\"; timeout 3 hyprctl eval \"$c\" >/dev/null 2>&1; sleep \"$1\"; echo tried"
+  property string tryResult: ""
+  property bool reopenAfterTry: false
+  Timer {
+    id: tryLater
+    // Long enough for a change the panel just flushed to be applied.
+    interval: 600
+    onTriggered: {
+      var spring = root.settings && root.settings.motion.moves === "spring"
+      // Out, settle, back: a spring settles in its duration; Omarchy's curve
+      // in about half a second.
+      var hold = spring ? Math.min(2, root.settings.motion.duration * 1.6 + 0.15) : 0.7
+      tryProc.command = ["sh", "-c", root.tryScript, "sh", hold.toFixed(2)]
+      tryProc.running = true
+    }
+  }
+  Process {
+    id: tryProc
+    stdout: StdioCollector { id: tryOut }
+    onExited: {
+      var out = String(tryOut.text || "").trim()
+      root.tryResult = out
+      console.log("tracery: try it: " + out)
+      if (out === "no window") root.notify("Nothing to try the motion on", "Focus a window first: trying the motion maximizes it and puts it back.")
+      else if (out === "fullscreen") root.notify("Nothing to try the motion on", "The focused window is full screen; try it on another one.")
+      else if (out !== "tried") root.notify("Hyprland didn't move the window", out || "no answer")
+      if (root.reopenAfterTry) root.openPanel()
+      root.reopenAfterTry = false
+    }
+  }
+  function tryMotion(reopen) {
+    if (tryProc.running || tryLater.running) return "already trying"
+    root.tryResult = ""
+    root.reopenAfterTry = reopen === true
+    tryLater.restart()
+    return "trying"
   }
 
   function nextLook() {
@@ -927,13 +1057,36 @@ Item {
 
     // Wears a look: `omarchy-shell tracery look spring` (omarchy, spring,
     // glide, lively, calm).
-    function look(id: string): string { return root.wearLook(id) }
+    function look(id: string): string {
+      var r = root.wearLook(id)
+      return r + (root.lastKept ? " (your own settings are kept as the profile \"" + Looks.KEPT + "\")" : "")
+    }
 
     // The next look in that list, for a key that cycles.
     function nextLook(): string { return root.nextLook() }
 
     // Back to the settings before the last look.
     function undo(): string { return root.undoLook() }
+
+    // Profiles, the user's own looks (in tracery.json): profiles (a JSON list
+    // of names), saveProfile <name> (the settings in use), profile <name>
+    // (wear it), deleteProfile <name>, exportProfile <name> (to the
+    // clipboard), importProfile (from the clipboard), profileText <name>
+    // (as text, for a file) and importText <text>.
+    function profiles(): string { root.refreshFromDisk(); return JSON.stringify(root.profileNames()) }
+    function saveProfile(name: string): string { return root.saveProfile(name) }
+    function profile(name: string): string {
+      var r = root.wearProfile(name)
+      return r + (root.lastKept ? " (your own settings are kept as the profile \"" + Looks.KEPT + "\")" : "")
+    }
+    function deleteProfile(name: string): string { return root.deleteProfile(name) }
+    function exportProfile(name: string): string { return root.exportProfile(name) }
+    function importProfile(): string { return root.importProfile() }
+    function profileText(name: string): string { return root.profileText(name) || ("there's no profile called \"" + name + "\"") }
+    function importText(text: string): string { return root.importProfileText(text) }
+
+    // Shows the motion on the focused window: maximized and back.
+    function tryMotion(): string { return root.tryMotion(false) }
 
     // Tracery's top-bar icon: icon show, icon hide, or icon state
     // ("shown", "hidden"; ", off the bar" when no copy is on a bar).

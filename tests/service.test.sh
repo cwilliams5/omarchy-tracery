@@ -43,6 +43,7 @@ cat > "$dir/bin/hyprctl" <<EOF
 #!/bin/sh
 case "\$1" in
   -j)
+    if [ "\$2" = activewindow ]; then cat "$dir/active-window" 2>/dev/null; exit 0; fi
     if [ "\$2" = getoption ] && [ "\$3" = misc:disable_autoreload ]; then
       echo "hyprctl getoption \$3" >> "$dir/calls.txt"
       [ -e "$dir/getoption-fails" ] && exit 1
@@ -55,7 +56,9 @@ case "\$1" in
     [ -e "$dir/slow" ] && sleep 1
     reply=\$(cat "$dir/reply-eval" 2>/dev/null || echo ok)
     [ "\$reply" = ok ] && [ -e "$dir/reply-status" ] && mkdir -p "$dir/run/tracery" && cp "$dir/reply-status" "$dir/run/tracery/status"
-    # Otherwise "applied <steps>", as the real chunk writes it.
+    # A dispatch (try it) writes no status. Otherwise "applied <steps>", as
+    # the real chunk writes it.
+    case "\$2" in hl.dispatch*) printf '%s\n' "\$2" >> "$dir/dispatches.txt"; echo ok; exit 0 ;; esac
     if [ "\$reply" = ok ] && [ ! -e "$dir/reply-status" ]; then
       mkdir -p "$dir/run/tracery"; echo "applied \$(printf '%s' "\$2" | grep -o '{ key = "' | wc -l)" > "$dir/run/tracery/status"
     fi
@@ -341,8 +344,9 @@ printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 0.9
 # Looks: worn through the command, cycled, undone once; the apps stay.
 ipc() { XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" call tracery "$@" 2>/dev/null; }
 printf '{"motion": {"open": "grow"}, "apps": [{"class": "mpv", "dim": false}], "_mine": 1}\n' > "$cfg"; settle 0.9
-check "a look is worn" "$(ipc look lively)" "saved"
+check "a look is worn (over settings of one's own: those are kept as a profile, and that's said)" "$(ipc look lively)" 'saved (your own settings are kept as the profile "My own settings")'
 settle 0.4
+check "...the kept profile holds them" "$(file '.profiles[0].name'),$(file '.profiles[0].motion.open')" '"My own settings","grow"'
 check "...its settings replace motion and decoration; the apps and unknown keys stay" \
   "$(file .look),$(file .motion.open),$(file .tiled.glow.enabled),$(file '.apps[0].class'),$(file ._mine)" '"lively","springpop",true,"mpv",1'
 check "...and it's applied" "$(last_eval | grep -c 'popin 87%'),$(last_eval | grep -c 'leaf = "glowangle"')" "1,1"
@@ -351,6 +355,42 @@ check "undo goes back to before the last look (lively)" "$(ipc undo),$(file .loo
 check "...once" "$(ipc undo)" "nothing to undo"
 check "an unknown look is refused" "$(ipc look sparkly | cut -c1-9)" "not saved"
 check "the looks are listed" "$(ipc looks | jq -r '[.[].id] | join(",")')" "omarchy,spring,glide,lively,calm"
+
+# Profiles (C4) through the command line.
+pr() { file "[.profiles[] | select(.name == \"$1\")][0]$2"; }
+ipc look omarchy >/dev/null; settle 0.4
+check "saveProfile saves the settings in use" "$(ipc saveProfile Evening),$(pr Evening .name),$(file .profile)" 'saved,"Evening","Evening"'
+check "profiles lists them (the one kept when the first look was worn, then this)" "$(ipc profiles)" '["My own settings","Evening"]'
+check "a bad name is refused" "$(ipc saveProfile ' x' | cut -c1-9)" "not saved"
+text=$(ipc profileText Evening)
+check "profileText gives it as text marked as Tracery's" "$(printf '%s' "$text" | jq -r '."tracery-profile",.name' | tr '\n' ,)" "1,Evening,"
+check "importText adds it back under a free name" "$(ipc importText "$text")" "imported as Evening 2"
+check "...and refuses text that isn't a profile" "$(ipc importText '{"name": "x"}' | cut -c1-9),$(file '.profiles | length')" "not saved,3"
+check "profile wears one" "$(ipc profile 'Evening 2'),$(file .profile)" 'saved,"Evening 2"'
+check "deleteProfile deletes one" "$(ipc deleteProfile Evening),$(ipc profiles)" 'saved,["My own settings","Evening 2"]'
+ipc deleteProfile 'Evening 2' >/dev/null; ipc deleteProfile 'My own settings' >/dev/null
+# Wearing a look over one's own settings keeps them first, and says so.
+ipc set motion.open '"fade"' >/dev/null
+check "a look over one's own settings: kept as a profile, and the command says so" \
+  "$(ipc look calm),$(file '.profiles[0].name'),$(file '.profiles[0].motion.open')" 'saved (your own settings are kept as the profile "My own settings"),"My own settings","fade"'
+ipc deleteProfile 'My own settings' >/dev/null; settle 0.4
+
+# Try it (C3): the focused window, maximized and back, by address; never a
+# fullscreen window; an address that isn't hex never reaches the Lua.
+echo '{"address": "0x55d0e8c1a2b0", "fullscreen": 0}' > "$dir/active-window"; rm -f "$dir/dispatches.txt"
+check "tryMotion" "$(ipc tryMotion)" "trying"
+settle 2.4
+check "...the focused window is maximized and put back, by its address" \
+  "$(grep -c 'hl.dispatch(hl.dsp.window.fullscreen({ mode = "maximized", action = "toggle", window = "address:0x55d0e8c1a2b0" }))' "$dir/dispatches.txt" 2>/dev/null)" "2"
+echo '{"address": "0x55d0e8c1a2b0", "fullscreen": 2}' > "$dir/active-window"; rm -f "$dir/dispatches.txt"
+ipc tryMotion >/dev/null; settle 1.2
+check "...never a fullscreen window" "$(cat "$dir/dispatches.txt" 2>/dev/null | wc -l),$(grep -c 'full screen' "$dir/calls.txt")" "0,1"
+echo '{"address": "0x55d0\" }) hl.exec_cmd(\"x\") --", "fullscreen": 0}' > "$dir/active-window"
+ipc tryMotion >/dev/null; settle 1.2
+check "...an address that isn't hex: nothing sent" "$(cat "$dir/dispatches.txt" 2>/dev/null | wc -l)" "0"
+rm -f "$dir/active-window"; n=$(grep -c 'Focus a window first' "$dir/calls.txt")
+ipc tryMotion >/dev/null; settle 1.2
+check "...no focused window: nothing sent, and said" "$(cat "$dir/dispatches.txt" 2>/dev/null | wc -l),$(( $(grep -c 'Focus a window first' "$dir/calls.txt") - n ))" "0,1"
 
 # A Hyprland without windowsMove (a rename): left out, and said once.
 printf '[[{"name":"global"},{"name":"windows"},{"name":"workspaces"}],[]]\n' > "$dir/reply-animations"

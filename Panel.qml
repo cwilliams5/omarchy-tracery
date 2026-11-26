@@ -121,8 +121,61 @@ Item {
 
   function look(id) {
     if (!root.service) return
+    root.flush()
     var result = root.service.wearLook(id)
-    root.message = result.indexOf("not saved") === 0 ? result : ""
+    root.message = result.indexOf("not saved") === 0 ? result : root.keptNote()
+  }
+
+  // --- profiles ---
+  readonly property var profileList: root.s ? root.s.profiles.map(function(p) { return p.name }) : []
+  function keptNote() {
+    return root.service && root.service.lastKept ? "Your own settings are kept as the profile \u201c" + Looks.KEPT + "\u201d." : ""
+  }
+  function wearProfile(name) {
+    if (!root.service) return
+    root.flush()
+    var result = root.service.wearProfile(name)
+    root.message = result.indexOf("not saved") === 0 ? result : root.keptNote()
+  }
+  function saveProfile(name) {
+    if (!root.service) return
+    root.flush()
+    var trimmed = String(name).replace(/^\s+|\s+$/g, "")
+    var result = root.service.saveProfile(trimmed)
+    root.message = result.indexOf("not saved") === 0 ? result : "Saved as \u201c" + trimmed + "\u201d."
+    if (result.indexOf("not saved") !== 0) profileName.text = ""
+  }
+  function deleteProfile(name) {
+    if (!root.service) return
+    var result = root.service.deleteProfile(name)
+    root.message = result.indexOf("not saved") === 0 ? result : "Deleted \u201c" + name + "\u201d."
+  }
+  function copyProfile(name) {
+    if (!root.service) return
+    var result = root.service.exportProfile(name)
+    root.message = result === "copied" ? "\u201c" + name + "\u201d is on the clipboard." : result
+  }
+  function pasteProfile() {
+    if (!root.service) return
+    root.service.importProfile()
+    root.message = "Reading the clipboard..."
+  }
+  Connections {
+    target: root.service
+    function onImportMessageChanged() {
+      var m = root.service.importMessage
+      if (m !== "") root.message = m.indexOf("imported") === 0 ? "Profile " + m + "." : "Not imported: " + m.replace(/^not saved: /, "")
+    }
+  }
+
+  // Try it: saves what's waiting, steps aside, and the service brings the
+  // panel back once the window is back in place.
+  function tryIt() {
+    if (!root.service) return
+    root.flush()
+    var r = root.service.tryMotion(true)
+    if (r === "trying") root.dismiss()
+    else root.message = r
   }
 
   function setApps(list) { root.set("apps", list) }
@@ -428,6 +481,79 @@ Item {
               }
             }
 
+            // --- profiles (C4): the user's own looks ---
+            PanelSectionHeader { text: "Your profiles"; foreground: root.fg; Layout.fillWidth: true }
+            Note {
+              visible: root.profileList.length === 0
+              text: "Save the settings you have as a profile to come back to them, or paste one someone shared."
+            }
+            ButtonGroup {
+              id: profileGroup
+              objectName: "profiles"
+              Layout.fillWidth: true
+              visible: root.profileList.length > 0
+              options: root.profileList.map(function(n) { return { value: n, label: n } })
+              value: root.s ? root.s.profile : ""
+              foreground: root.fg
+              onChanged: function(v) {
+                root.wearProfile(v)
+                profileGroup.value = Qt.binding(function() { return root.s ? root.s.profile : "" })
+              }
+            }
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: root.gap
+              TextField {
+                id: profileName
+                objectName: "profile-name"
+                Layout.fillWidth: true
+                placeholderText: "Name"
+                maximumLength: 40
+                foreground: root.fg
+                onAccepted: root.saveProfile(profileName.text)
+              }
+              Button {
+                objectName: "profile-save"
+                text: "Save"
+                bordered: true
+                focusable: true
+                foreground: root.fg
+                onClicked: root.saveProfile(profileName.text)
+              }
+              Button {
+                objectName: "profile-paste"
+                text: "Paste"
+                tooltipText: "Add a profile copied from someone (Copy puts one on the clipboard)"
+                bordered: true
+                focusable: true
+                foreground: root.fg
+                onClicked: root.pasteProfile()
+              }
+            }
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: root.gap
+              visible: !!root.s && root.s.profile !== "" && root.profileList.indexOf(root.s.profile) >= 0
+              Label { text: root.s ? "Wearing " + root.s.profile : ""; Layout.fillWidth: true }
+              Button {
+                objectName: "profile-copy"
+                text: "Copy"
+                tooltipText: "Put this profile on the clipboard to share it"
+                bordered: true
+                focusable: true
+                foreground: root.fg
+                onClicked: root.copyProfile(root.s.profile)
+              }
+              Button {
+                objectName: "profile-delete"
+                text: "Delete"
+                bordered: true
+                focusable: true
+                foreground: root.fg
+                onClicked: root.deleteProfile(root.s.profile)
+              }
+            }
+
             // --- motion ---
             PanelSectionHeader { text: "Motion"; foreground: root.fg; Layout.fillWidth: true }
             Toggle {
@@ -488,6 +614,21 @@ Item {
                   if (i === 0) ctx.moveTo(px, y(points[i].x)); else ctx.lineTo(px, y(points[i].x))
                 }
                 ctx.stroke()
+              }
+            }
+            // Try it (C3): the panel steps aside, the focused window is
+            // maximized and put back with the motion as set, the panel returns.
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: root.gap
+              Note { text: "See it on a real window: the focused one is maximized and put back." }
+              Button {
+                objectName: "try"
+                text: "Try it"
+                bordered: true
+                focusable: true
+                foreground: root.fg
+                onClicked: root.tryIt()
               }
             }
             ChoiceRow { panel: root;

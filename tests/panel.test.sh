@@ -49,6 +49,9 @@ case "\$1" in
 esac
 EOF
 printf '#!/bin/sh\necho "notify-send $*" >> "%s/calls.txt"\n' "$dir" > "$dir/bin/notify-send"
+# The clipboard: wl-copy keeps its last argument, wl-paste gives it back.
+printf '#!/bin/sh\nfor a; do last=$a; done\nprintf "%%s" "$last" > "%s/clipboard"\n' "$dir" > "$dir/bin/wl-copy"
+printf '#!/bin/sh\ncat "%s/clipboard" 2>/dev/null\n' "$dir" > "$dir/bin/wl-paste"
 chmod +x "$dir/bin/"*
 
 cat > "$dir/cfg/shell.qml" <<EOF
@@ -112,23 +115,29 @@ ShellRoot {
       c.value = value; c.changed(value); return String(c.value)
     }
     function slide(name: string, value: real): string { var c = find(panel, name); if (!c) return "none"; c.moved(value); c.released(value); return "ok" }
+    function text(name: string): string { var c = find(panel, name); return c ? String(c.text) : "none" }
     function value(name: string): string { var c = find(panel, name); return c ? String(c.value !== undefined ? c.value : c.checked) : "none" }
     function open(): string { return String(svc.openPanel()) }
     function esc(): string { panel.dismiss(); return "ok" }
     // Real events (R2-G1, R2-G4).
-    function show(name: string): string { var c = find(panel, name); if (!c) return "none"; panel.ensureVisible(c); return "ok" }
+    function reveal(name: string): string { var c = find(panel, name); if (!c) return "none"; panel.ensureVisible(c); return "ok" }
     function wheel(name: string, dx: int, dy: int): string {
       var c = find(panel, name); if (!c) return "none"
       var at = centre(c); tc.mouseWheel(win.contentItem, at.x, at.y, dx, dy); return "ok"
     }
     function scrollY(): string { return String(Math.round(panel.flickItem.contentY)) }
+    // A real click at a control's centre (scrolled into view first), and
+    // real typing into whatever has focus.
+    function tap(name: string): string {
+      var c = find(panel, name); if (!c) return "none"
+      panel.ensureVisible(c)
+      // The pointer moves there first, as a hand would (so the last
+      // control's hover and tooltip end), then clicks.
+      var at = centre(c); tc.mouseMove(win.contentItem, at.x, at.y); tc.wait(150); tc.mouseClick(win.contentItem, at.x, at.y); return "ok"
+    }
+    function type(text: string): string { for (var i = 0; i < text.length; i++) tc.keyClick(text.charAt(i)); return "ok" }
     function scrollTo(y: int): string { panel.flickItem.contentY = y; return "ok" }
     function scrolls(): string { return String(panel.scrolls) }
-    function geom(): string {
-      var f = panel.flickItem, c = find(panel, "card")
-      return JSON.stringify({ win: [win.width, win.height], panel: [panel.width, panel.height], card: c ? [c.width, c.height, c.visible] : null,
-        flick: [f.width, f.height, f.contentHeight, f.contentY], screen: [Screen.width, Screen.height] })
-    }
     function tall(h: int): string { win.height = h; return String(panel.scrolls) }
     function tab(): string { tc.keyClick(Qt.Key_Tab); var f = win.activeFocusItem; return f ? String(f.objectName) : "" }
     function key(k: string): string { tc.keyClick(k === "right" ? Qt.Key_Right : k === "left" ? Qt.Key_Left : k); return "ok" }
@@ -194,12 +203,13 @@ check "the always-sweeping choice says it uses battery, and saves" "$(file .tile
 # changes the setting (R2-G1). Real wheel events, through Qt's delivery.
 pt open >/dev/null; sleep 0.4
 check "at 1200x800 the card scrolls" "$(pt scrolls)" "true"
-pt scrollTo 0 >/dev/null; pt show slider:tiled.glow.range >/dev/null; sleep 0.1
+pt scrollTo 0 >/dev/null; pt reveal slider:tiled.glow.range >/dev/null; sleep 0.1
 y0=$(pt scrollY); range0=$(file .tiled.glow.range); sets0=$(grep -c 'tracery: set ' "$dir/log.txt")
-pt wheel slider:tiled.glow.range 0 -120 >/dev/null; pt wheel slider:tiled.glow.range 0 -120 >/dev/null; sleep 0.5
+# (Up: the card has just scrolled down to show the slider.)
+pt wheel slider:tiled.glow.range 0 120 >/dev/null; pt wheel slider:tiled.glow.range 0 120 >/dev/null; sleep 0.5
 check "the wheel over a slider scrolls the card, the setting unchanged and nothing saved" \
-  "$([ "$(pt scrollY)" -gt "$y0" ] && echo scrolled),$(file .tiled.glow.range),$(( $(grep -c 'tracery: set ' "$dir/log.txt") - sets0 ))" "scrolled,$range0,0"
-pt show slider:tiled.glow.range >/dev/null; sleep 0.1
+  "$([ "$(pt scrollY)" -lt "$y0" ] && echo scrolled),$(file .tiled.glow.range),$(( $(grep -c 'tracery: set ' "$dir/log.txt") - sets0 ))" "scrolled,$range0,0"
+pt reveal slider:tiled.glow.range >/dev/null; sleep 0.1
 pt wheel slider:tiled.glow.range -120 0 >/dev/null; sleep 0.5
 check "a sideways swipe over a slider changes nothing" "$(file .tiled.glow.range),$(pt value slider:tiled.glow.range | cut -c1-4)" "$range0,$(pt value slider:tiled.glow.range | cut -c1-4)"
 check "...still nothing saved" "$(( $(grep -c 'tracery: set ' "$dir/log.txt") - sets0 ))" "0"
@@ -242,6 +252,40 @@ pt pick choice:tiled.glow.colors red >/dev/null; sleep 0.4
 check "a look changed afterwards loses its name (it isn't that look any more)" "$(file .look),$(file .tiled.glow.colors)" 'null,["red"]'
 pt click undo >/dev/null; sleep 0.4
 check "...and undo still goes back to before the look" "$(file .tiled.glow.colors)" '["accent"]'
+
+# Profiles (C4), with real clicks and typing.
+pt open >/dev/null; sleep 0.3
+pt tap profile-name >/dev/null; pt type "Evening" >/dev/null; pt tap profile-save >/dev/null; sleep 0.5
+ev() { file "[.profiles[] | select(.name == \"$1\")][0]$2"; }
+# (The look worn earlier kept the settings of one's own as "My own settings".)
+check "a profile is saved from the panel, its name typed, Save clicked" "$(file '[.profiles[].name] | join(",")'),$(file .profile),$(ev Evening .tiled.glow.colors)" '"My own settings,Evening","Evening",["accent"]'
+check "...and the name field is cleared" "$(pt text profile-name)" ""
+pt pick looks calm >/dev/null; sleep 0.4
+check "a look over a worn profile keeps no copy (nothing of one's own to keep)" "$(file '.profiles | length'),$(file .look),$(file .profile)" '2,"calm",null'
+pt pick profiles Evening >/dev/null; sleep 0.4
+check "its chip wears the profile again" "$(file .profile),$(file .look),$(file .tiled.glow.colors)" '"Evening",null,["accent"]'
+pt pick choice:tiled.glow.colors red >/dev/null; sleep 0.4
+check "a change afterwards drops the profile's name" "$(file .profile)" "null"
+pt pick looks calm >/dev/null; sleep 0.4
+check "a look over settings of one's own keeps them as a profile first (replacing the last kept), and says so" \
+  "$(file '.profiles | length'),$(ev 'My own settings' .tiled.glow.colors),$(st .message)" '2,["red"],Your own settings are kept as the profile “My own settings”.'
+pt pick profiles Evening >/dev/null; sleep 0.4
+pt tap profile-copy >/dev/null; sleep 0.4
+check "Copy puts the worn profile on the clipboard, marked as Tracery's" "$(jq -r '."tracery-profile"' "$dir/clipboard"),$(jq -r .name "$dir/clipboard")" "1,Evening"
+pt tap profile-paste >/dev/null; sleep 0.8
+check "Paste adds it back under a free name" "$(ev 'Evening 2' .name),$(st .message)" '"Evening 2",Profile imported as Evening 2.'
+echo 'not a profile' > "$dir/clipboard"; pt tap profile-paste >/dev/null; sleep 0.8
+check "...and refuses text that isn't a profile, changing nothing" "$(file '.profiles | length'),$(st .message | cut -c1-12)" "3,Not imported"
+pt tap profile-delete >/dev/null; sleep 0.4
+check "Delete takes the worn profile off the list" "$(file '[.profiles[].name] | join(",")'),$(file .profile)" '"My own settings,Evening 2",null'
+
+# Try it (C3): the panel steps aside and comes back; with no focused window
+# (this stand-in Hyprland has none) it says so.
+hides0=$(st .hides); summons0=$(st .summons)
+pt tap try >/dev/null; sleep 0.3
+check "Try it steps the panel aside" "$(( $(st .hides) - hides0 )),$(st .opened)" "1,false"
+sleep 1.5
+check "...with no focused window, says so and comes back" "$(grep -c 'Focus a window first' "$dir/calls.txt"),$(( $(st .summons) - summons0 )),$(st .opened)" "1,1,true"
 
 printf '%s\n' "$(jq '.apps = [{"class": "mpv", "dim": true}]' "$cfg")" > "$cfg"; sleep 0.8
 pt click app-dim:0 >/dev/null; sleep 0.4

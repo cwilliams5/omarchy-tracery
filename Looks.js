@@ -81,6 +81,7 @@ function wear(data, id) {
     else delete out[section]
   }
   out.look = look.id
+  delete out.profile
   return { ok: true, data: out }
 }
 
@@ -101,13 +102,14 @@ function sections(data) {
     if (own(source, SECTIONS[i])) out[SECTIONS[i]] = copy(source[SECTIONS[i]])
   }
   if (own(source, "look")) out.look = source.look
+  if (own(source, "profile")) out.profile = source.profile
   return out
 }
 
 // data with saved (from sections()) put back in place of the look sections.
 function restore(data, saved) {
   var out = data !== null && typeof data === "object" && !Array.isArray(data) ? copy(data) : {}
-  var keys = SECTIONS.concat(["look"])
+  var keys = SECTIONS.concat(["look", "profile"])
   for (var i = 0; i < keys.length; i++) {
     if (saved && own(saved, keys[i])) out[keys[i]] = copy(saved[keys[i]])
     else delete out[keys[i]]
@@ -115,6 +117,158 @@ function restore(data, saved) {
   return out
 }
 
+// --- profiles: the user's own looks (tracery.json "profiles") -------------
+
+// Most profiles a file keeps, and the longest name (Settings.js's schema).
+var MAX_PROFILES = 20
+var MAX_NAME = 40
+// Where the user's own settings are kept when a look replaces them.
+var KEPT = "My own settings"
+
+function profilesOf(data) {
+  return data !== null && typeof data === "object" && Array.isArray(data.profiles) ? data.profiles : []
+}
+
+function profileIndex(data, name) {
+  var list = profilesOf(data)
+  for (var i = 0; i < list.length; i++) if (list[i] && list[i].name === name) return i
+  return -1
+}
+
+function goodName(name) {
+  return typeof name === "string" && name.length >= 1 && name.length <= MAX_NAME
+    && !/[\u0000-\u001f\u007f]/.test(name) && name === name.replace(/^\s+|\s+$/g, "")
+}
+
+// The look sections of data, as a profile called name.
+function asProfile(data, name) {
+  var out = { name: name }
+  var source = data !== null && typeof data === "object" && !Array.isArray(data) ? data : {}
+  for (var i = 0; i < SECTIONS.length; i++) {
+    if (own(source, SECTIONS[i])) out[SECTIONS[i]] = copy(source[SECTIONS[i]])
+  }
+  return out
+}
+
+// data with profile put in its list: in place of one with the same name, or
+// at the end. Refused when the list is full.
+function putProfile(data, profile) {
+  var out = data !== null && typeof data === "object" && !Array.isArray(data) ? copy(data) : {}
+  var list = profilesOf(out).slice()
+  var at = profileIndex(out, profile.name)
+  if (at >= 0) list[at] = profile
+  else if (list.length >= MAX_PROFILES) return { ok: false, why: "there are already " + MAX_PROFILES + " profiles; delete one first" }
+  else list.push(profile)
+  out.profiles = list
+  return { ok: true, data: out }
+}
+
+// Saves the settings in use as a profile (replacing one of the same name),
+// and marks it worn.
+function saveProfile(data, name) {
+  if (!goodName(name)) return { ok: false, why: "a profile's name is 1 to " + MAX_NAME + " characters on one line, with no spaces at either end" }
+  var r = putProfile(data, asProfile(data, name))
+  if (!r.ok) return r
+  delete r.data.look
+  r.data.profile = name
+  return r
+}
+
+function deleteProfile(data, name) {
+  var at = profileIndex(data, name)
+  if (at < 0) return { ok: false, why: "there's no profile called \"" + String(name) + "\"" }
+  var out = copy(data)
+  out.profiles.splice(at, 1)
+  if (out.profiles.length === 0) delete out.profiles
+  if (out.profile === name) delete out.profile
+  return { ok: true, data: out }
+}
+
+// Whether data's look sections are the user's own (set by hand, not a look
+// or profile worn as it is), and hold anything.
+function ownSettings(data) {
+  if (data === null || typeof data !== "object" || Array.isArray(data)) return false
+  if (typeof data.look === "string" && data.look !== "") return false
+  if (typeof data.profile === "string" && data.profile !== "") return false
+  for (var i = 0; i < SECTIONS.length; i++) {
+    var section = data[SECTIONS[i]]
+    if (section !== null && typeof section === "object" && Object.keys(section).length > 0) return true
+  }
+  return false
+}
+
+// Before a look or profile replaces the user's own settings, they're kept as
+// the profile KEPT (replacing the last one kept), so nothing tuned by hand is
+// lost to a click. Returns { data, kept } (kept: false when there was
+// nothing to keep or no room).
+function keepOwn(data) {
+  if (!ownSettings(data)) return { data: data, kept: false }
+  var r = putProfile(data, asProfile(data, KEPT))
+  return r.ok ? { data: r.data, kept: true } : { data: data, kept: false }
+}
+
+function wearProfile(data, name) {
+  var at = profileIndex(data, name)
+  if (at < 0) return { ok: false, why: "there's no profile called \"" + String(name) + "\"" }
+  var profile = profilesOf(data)[at]
+  var out = copy(data)
+  for (var i = 0; i < SECTIONS.length; i++) {
+    if (own(profile, SECTIONS[i])) out[SECTIONS[i]] = copy(profile[SECTIONS[i]])
+    else delete out[SECTIONS[i]]
+  }
+  delete out.look
+  out.profile = name
+  return { ok: true, data: out }
+}
+
+// A profile as text to share (the clipboard, a file): marked as Tracery's.
+function exportText(data, name) {
+  var at = profileIndex(data, name)
+  if (at < 0) return { ok: false, why: "there's no profile called \"" + String(name) + "\"" }
+  var profile = profilesOf(data)[at]
+  var out = { "tracery-profile": 1, name: profile.name }
+  for (var i = 0; i < SECTIONS.length; i++) if (own(profile, SECTIONS[i])) out[SECTIONS[i]] = profile[SECTIONS[i]]
+  return { ok: true, text: JSON.stringify(out, null, 2) + "\n" }
+}
+
+// The largest shared profile read (a profile is a few hundred bytes).
+var MAX_IMPORT = 65536
+
+// A shared profile (exportText's form) added to data, after the same checks
+// as the settings file (check: Settings.readProfile). A name already taken
+// gets a number. Returns { ok, data, name } or { ok: false, why }.
+function importText(data, text, check) {
+  if (typeof text !== "string" || text.trim() === "") return { ok: false, why: "there's nothing to import" }
+  if (text.length > MAX_IMPORT) return { ok: false, why: "that's too long to be a Tracery profile" }
+  var parsed
+  try {
+    parsed = JSON.parse(text)
+  } catch (error) {
+    return { ok: false, why: "that isn't a Tracery profile (not JSON)" }
+  }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed) || parsed["tracery-profile"] !== 1) {
+    return { ok: false, why: "that isn't a Tracery profile (no \"tracery-profile\": 1)" }
+  }
+  var given = {}
+  for (var key in parsed) if (own(parsed, key) && key !== "tracery-profile") given[key] = parsed[key]
+  var r = check({ name: MAX_NAME }, given, "the profile", [])
+  if (!r.ok) return { ok: false, why: r.problems[0] }
+  var profile = r.profile
+  var base = profile.name
+  for (var n = 2; profileIndex(data, profile.name) >= 0; n++) {
+    var suffix = " " + n
+    profile.name = base.slice(0, MAX_NAME - suffix.length).replace(/\s+$/, "") + suffix
+  }
+  var put = putProfile(data, profile)
+  if (!put.ok) return put
+  return { ok: true, data: put.data, name: profile.name }
+}
+
 if (typeof module !== "undefined") {
-  module.exports = { LOOKS: LOOKS, SECTIONS: SECTIONS, byId: byId, wear: wear, next: next, sections: sections, restore: restore }
+  module.exports = {
+    LOOKS: LOOKS, SECTIONS: SECTIONS, KEPT: KEPT, MAX_PROFILES: MAX_PROFILES, MAX_IMPORT: MAX_IMPORT,
+    byId: byId, wear: wear, next: next, sections: sections, restore: restore,
+    saveProfile: saveProfile, deleteProfile: deleteProfile, wearProfile: wearProfile, keepOwn: keepOwn,
+    ownSettings: ownSettings, exportText: exportText, importText: importText
+  }
 }
