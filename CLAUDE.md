@@ -17,9 +17,10 @@ colours, dim, floating overrides, shadow style, per-app rules, missing
 options), C1 (the panel), C2 (shipped looks), C3 (the spring editor and
 "Try it"), C4 (profiles, with clipboard export and import), C5 (the
 commands), C6 (the optional top-bar widget), C7 (the opt-in menu row and
-its marker), D (the optional startup line). Strict review rounds 1 to 4
-ran and their findings are fixed (PLAN, "Strict review, round N"); the
-loop runs until a round finds no critical or high issue. Go-public is
+its marker), D (the optional startup line). Strict review rounds 1 to 5
+ran and their findings are fixed (PLAN, "Strict review, round N"); rounds
+4 and 5 found no critical or high issue. A confirming round 6 waits for
+the maintainer's go. Go-public is
 later, with Cody (LICENSE, README, the commits' author address).
 The maintainer's machine still runs Tracery's prototype, the no-plugin
 "Motion playground" (`docs/research/playground/`), which Tracery replaces

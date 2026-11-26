@@ -915,3 +915,12 @@ Fit (every rice-review class holds; no critical or high):
   entries, scratch HOME; not Cody's shell). Cody's own shell restarted at
   about 14:04, not by anything this session ran. Next: the mutation check
   on the fixes, then round 2 over everything; A8 with Cody.
+- 2026-11-25/26 (overnight, Cody's order: review rounds until one has no
+  critical or high and the reviewer is comfortable stopping): rounds 2-5
+  run and fixed; C3 (Try it), C4 (profiles), C5 (commands) built and
+  front-loaded before round 3. Rounds 4 and 5 had no critical or high.
+  Mutation checks: 81, 91, 113, 127 of the same counts killed after rounds
+  2-4; the check after round 5 (142 mutants, `tests/sash.test.sh` added to
+  `--all`) was running at the handoff. Round 6 (a confirming round) waits
+  for Cody's go. Decided with Cody: the startup line stays optional, added
+  on his machine at A8.
