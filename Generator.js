@@ -530,9 +530,6 @@ var PRELUDE = [
   "  end"
 ].join("\n")
 
-// A short fingerprint of what a look sets (its plan and Tracery's version),
-// the same whether the service or the startup line applies it, so the
-// service can tell the line already loaded the current look.
 // A 53-bit hash of text, as 14 hex digits (cyrb53, public domain): a
 // window rule's fingerprint, so a changed rule can be told from an
 // unchanged one without writing the rule a second time (R3-L2).
@@ -554,8 +551,9 @@ function hash(text) {
 // (50 apps of up to 128 characters); a bigger one is refused, not sent.
 var MAX_CHUNK = 120000
 
-// The chunk for `hyprctl eval`. meta.version: Tracery's version; meta.leaves:
-// the animation leaves this Hyprland has (null: assume all).
+// A short fingerprint of what a look sets (its plan and Tracery's version),
+// the same whether the service or the startup line applies it, so the
+// service can tell the line already loaded the current look.
 function lookSig(settings, meta) {
   var p = plan(settings, { leaves: meta && meta.leaves })
   var text = (meta && typeof meta.version === "string" ? meta.version : "0") + "\n" + JSON.stringify(p)
@@ -568,6 +566,8 @@ function lookSig(settings, meta) {
 // body of the startup line's file (meta.loadedBy "line": run while Hyprland
 // loads its config, where a raised error would stop the rest of
 // hyprland.lua, so it never raises: failures go to the status file).
+// meta.version: Tracery's version; meta.leaves: the animation leaves this
+// Hyprland has (null: assume all).
 function chunk(settings, meta) {
   var p = plan(settings, { leaves: meta && meta.leaves })
   var version = meta && typeof meta.version === "string" ? meta.version : "0"
@@ -716,8 +716,8 @@ function lookFile(settings, meta) {
   m.loadedBy = "line"
   return [
     "-- Tracery's look, written by Tracery from ~/.config/omarchy/tracery.json for",
-    "-- the startup line in looknfeel.lua (Tracery's README). Tracery writes it",
-    "-- again on every change; edits here are lost.",
+    "-- the startup line in looknfeel.lua (Tracery's panel: Load with Hyprland). It's",
+    "-- written again on every change; edits here are lost.",
     "do",
     "  local run = os.getenv(\"XDG_RUNTIME_DIR\")",
     // An earlier load's note goes first: a load that stops short leaves none.

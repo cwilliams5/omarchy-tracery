@@ -11,7 +11,7 @@
 // touched. looknfeel.lua loads before Omarchy's toggles, so the toggles still
 // win.
 
-var BLOCK = "\n-- >>> tracery: load Tracery's look with Hyprland itself (Tracery's README) >>>\n"
+var BLOCK = "\n-- >>> tracery: load Tracery's look with Hyprland itself (take it out from Tracery's panel) >>>\n"
   + "do local ok, err = pcall(function() local s = os.getenv(\"XDG_STATE_HOME\"); if s == nil or s == \"\" then s = (os.getenv(\"HOME\") or \"\") .. \"/.local/state\" end;"
   + " local f = s .. \"/tracery/look.lua\"; local h = io.open(f, \"r\"); if h then h:close(); dofile(f) end end);"
   + " if not ok then print(\"tracery: \" .. tostring(err)) end end\n"
@@ -42,7 +42,8 @@ function state(text) {
 // line being a return, or any unindented line starting with one (a
 // multi-line `return {` ... `}`: R4-M1). A `return` inside a function is
 // indented in any file a person wrote; one that isn't makes this refuse,
-// which is safe: the README says how to add the lines by hand.
+// which is safe: `omarchy-shell tracery line text` prints the lines to add
+// by hand.
 function endsInReturn(text) {
   var lines = String(text).split("\n")
   for (var j = 0; j < lines.length; j++) {
@@ -61,7 +62,7 @@ function add(text) {
   if (now === "ours") return { ok: true, changed: false, text: String(text) }
   if (now === "theirs") return { ok: false, why: "it has a Tracery block that was changed since; leaving it alone" }
   if (text !== null && text !== undefined && endsInReturn(text)) {
-    return { ok: false, why: "it ends with a return; add Tracery's lines by hand just before it (Tracery's README)" }
+    return { ok: false, why: "it ends with a return; add Tracery's lines by hand just before it (omarchy-shell tracery line text prints them)" }
   }
   return { ok: true, changed: true, text: (text === null || text === undefined ? "" : String(text)) + BLOCK }
 }

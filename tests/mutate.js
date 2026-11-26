@@ -5,7 +5,8 @@
 // (Transom's tests/mutate.js, for Tracery's suites.)
 //
 //   node tests/mutate.js            node tests and the offscreen service test
-//   node tests/mutate.js --all      also the nested Hyprland test (~10 s each;
+//   node tests/mutate.js --all      also the nested Hyprland tests (nested, and
+//                                   Sash's when Sash is on this machine; each
 //                                   runs its own nested Hyprland per mutant)
 //   node tests/mutate.js <name>...  only these mutants
 //   --full                          every suite for every mutant (slower)
@@ -50,7 +51,7 @@ function runSuite(dir) {
     ["bash", ["tests/panel.test.sh"]],
     ["bash", ["tests/widget.test.sh"]]
   ]
-  if (all) commands.push(["bash", ["tests/nested.test.sh"]])
+  if (all) commands.push(["bash", ["tests/nested.test.sh"]], ["bash", ["tests/sash.test.sh"]])
   const failures = []
   for (const [command, commandArgs] of commands) {
     const run = spawnSync(command, commandArgs, {

@@ -236,9 +236,9 @@ Item {
   }
 
   // Changes one setting ("motion.moves", "spring") and saves it. Returns
-  // what happened, in words: "saved", or "not saved: <why>".
-  // A change to the look itself (motion, tiled, floating) means it's no
-  // longer the look it was worn as: its name goes (R2-G5).
+  // what happened, in words: "saved", or "not saved: <why>". A change to
+  // the look itself (motion, tiled, floating) means it's no longer the look
+  // or profile it was worn as: its name goes (R2-G5).
   function setSetting(path, value) {
     return root.change(function(data) {
       var r = Settings.withChange(data, path, value)
@@ -250,8 +250,6 @@ Item {
     }, "set " + path + " = " + JSON.stringify(value))
   }
 
-  // Wears a look (Looks.js): motion and decoration replaced, the apps kept.
-  // The settings before it are kept in memory for undo().
   // The look and profile the settings really are (a name in the file that
   // doesn't match them shows as none: R4-F8).
   readonly property string wornLook: Looks.wornLook(root.settingsData)
@@ -268,6 +266,8 @@ Item {
   // click never loses them (R2-G3); lastKept says it happened.
   property var beforeLook: null
   property bool lastKept: false
+  // Wears a look (Looks.js): motion and decoration replaced, the apps kept.
+  // The settings before it are kept in memory for undo().
   function wearLook(id) {
     return root.wearWith(function(data) { return Looks.wearKeeping(data, id) }, "look " + id)
   }
@@ -412,7 +412,7 @@ Item {
     root.trying = false
     root.tryResult = out
     console.log("tracery: try it: " + out)
-    if (out === "no window") root.notify("Nothing to try the motion on", "Focus a window first: trying the motion maximizes it and puts it back.")
+    if (out === "no window") root.notify("Nothing to try the motion on", "Focus a window first: trying the motion moves it and puts it back.")
     else if (out === "fullscreen") root.notify("Nothing to try the motion on", "The focused window is full screen; try it on another one.")
     else if (out === "maximized") root.notify("Nothing to try the motion on", "The focused window is maximized; try it on another one.")
     else if (out.indexOf("not put back") === 0) root.notify("The window may still be maximized", "Hyprland didn't put it back (" + out.slice(14) + "): Super + Alt + F puts it back.")
@@ -436,6 +436,9 @@ Item {
       try { w = JSON.parse(String(tryQueryOut.text || "")) } catch (error) { w = null }
       var address = w !== null && typeof w === "object" && typeof w.address === "string" ? w.address : ""
       if (!/^0x[0-9a-f]{1,16}$/.test(address)) return root.tryDone("no window")
+      // Hyprland's maximized (1) is a maximize, its fullscreen (2) full
+      // screen: each said as what it is.
+      if (w.fullscreen === 1) return root.tryDone("maximized")
       if (w.fullscreen !== 0) return root.tryDone("fullscreen")
       // Maximized by Sash (its tag): moving it is Sash's drag-to-restore,
       // which un-maximizes it (R5-M2). Not tried.
@@ -628,7 +631,9 @@ Item {
 
   // The line itself, in looknfeel.lua (StartupLine.js): added or removed
   // only on the user's request, as one marked block, byte for byte.
-  readonly property string looknfeelPath: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/hypr/looknfeel.lua"
+  // Where Omarchy loads it from (default/hypr/bootstrap.lua: ~/.config,
+  // whatever XDG_CONFIG_HOME says: R5 fit F5).
+  readonly property string looknfeelPath: Quickshell.env("HOME") + "/.config/hypr/looknfeel.lua"
   FileView {
     id: looknfeelFile
     blockAllReads: true
@@ -682,7 +687,7 @@ Item {
     if (looknfeelFile.readError !== -1) return looknfeelFile.readError === FileViewError.FileNotFound ? null : undefined
     return text
   }
-  // "ours", "theirs" or "none".
+  // "ours", "theirs", "none", or "unreadable".
   function startupLineState() {
     var text = root.readLooknfeel()
     return text === undefined ? "unreadable" : StartupLine.state(text)
@@ -709,8 +714,8 @@ Item {
     return on ? "added" : "removed"
   }
 
-  // Which look the startup line loaded at the last reload ("line <sig>"),
-  // from the file the line writes; emptied once read.
+  // Which look the startup line loaded ("line <sig> <time> <nonce>"), from
+  // the file the line writes; kept, not emptied (configReloaded says why).
   FileView {
     id: loadedFile
     path: root.runDir + "/loaded"
@@ -1278,7 +1283,7 @@ Item {
     return text
   }
 
-  // "ours", "theirs" or "none" (MenuRow.state).
+  // "ours", "theirs", "none" (MenuRow.state), or "unreadable".
   function menuRowState() {
     var text = root.readMenu()
     return text === undefined ? "unreadable" : MenuRow.state(text)
@@ -1293,7 +1298,7 @@ Item {
     var result = on ? MenuRow.add(text) : MenuRow.remove(text)
     if (!result.ok) return "not changed: " + root.menuPath + ": " + result.why
     if (!result.changed) return on ? "already there" : "not there"
-    // A copy of the file as it was, next to it, before the first change.
+    // A copy of the file as it was goes to ~/.local/state/tracery/backups/.
     menuFile.pendingWhat = on ? "added Appearance > Tracery" : "removed Appearance > Tracery"
     if (text === null) {
       root.menuPending = result.text
@@ -1457,7 +1462,10 @@ Item {
       if (what === "add") return root.setStartupLine(true)
       if (what === "remove") return root.setStartupLine(false)
       if (what === "state") return root.startupLineState()
-      return "line add, line remove or line state"
+      // The lines themselves, to add by hand (a looknfeel.lua with a
+      // top-level return can't take them at its end).
+      if (what === "text") return StartupLine.BLOCK
+      return "line add, line remove, line state or line text"
     }
 
     // The looks there are, as JSON.

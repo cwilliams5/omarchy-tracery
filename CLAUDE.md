@@ -31,10 +31,11 @@ An Omarchy shell plugin that brings out the window animation and decoration
 settings Hyprland already has. Omarchy exposes only a few of them (gaps,
 corners, window opacity, animations on or off). Tracery adds:
 
-- **Motion:** spring curves with a chosen speed and bounce (or bezier
-  curves) for window moves and resizes, workspace switches and windows
-  opening and closing, with Hyprland's styles for each (slide, slide-fade,
-  fade, pop-in, grow...).
+- **Motion:** a spring with a chosen settle time and bounce for window
+  moves and resizes (or Omarchy's own curve), and Hyprland's styles for
+  workspace switches and for windows opening and closing (slide,
+  slide-fade, fade, pop-in, grow...), on Omarchy's curves or the spring.
+  No curve editor beyond that, and no layer animations (yet).
 - **Decoration:** the border, the inner glow on the focused window, a
   coloured shadow or halo, and dimming of unfocused windows, in theme
   colours.
@@ -51,9 +52,10 @@ Written with Cody on 2026-11-24, after reading every marketplace plugin in
 this space (`docs/research/landscape.md`). Keep it true; the README's
 justification is built from it.
 
-1. **Tight scope: windows' animation and decoration only.** Motion (springs
-   and curves per animation, styles for workspace switches, open/close and
-   layers) and decoration (border, glow, shadow/halo, dim). No input, layout
+1. **Tight scope: windows' animation and decoration only.** Motion (a
+   spring for moves, styles for workspace switches and open/close; layers
+   are a possible later addition) and decoration (border, glow,
+   shadow/halo, dim). No input, layout
    or performance settings: Hyprforge exposes all ~350 options, including
    one that froze a test machine.
 2. **Tiled and floating styled apart,** using Omarchy's floating-workspace
@@ -162,6 +164,8 @@ tests/panel.test.sh  the real panel and service offscreen
 tests/widget.test.sh the real top-bar widget and service offscreen
 tests/nested.sh      a private nested Hyprland with Omarchy's look
 tests/nested.test.sh the real service against it, end to end
+tests/sash.test.sh   Try it in a nested Hyprland with Sash loaded (skipped
+                     without Sash)
 tests/panel.shot.sh  screenshots of the panel, drawn in the nested Hyprland
 tests/mutate.js      the mutation check (tests/mutations.json)
 README.md, CLAUDE.md, icon.svg (the app tile)
@@ -212,7 +216,8 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
     reload: only on the button.
   - **What can be left behind:** Omarchy gives plugins no uninstall hook,
     so removing Tracery without pressing "Remove" leaves one hidden line in
-    the user's menu file (harmless, invisible). The README says so. If the
+    the user's menu file (harmless, invisible); the README is to say so
+    (go-public). If the
     shell crashes and Tracery is removed before it restarts, the marker can
     survive until the next reboot (the row shows but does nothing).
   - The clean fix would be Omarchy letting a plugin's manifest declare menu
@@ -357,7 +362,8 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   fingerprint and the load's time in `$XDG_RUNTIME_DIR/tracery/loaded`
   (deleting the last load's note first); when that's fresh (5 s) and the
   current look, the service sends nothing after the reload: no eval
-  (config errors stay listed), no flash of Omarchy's look, and Omarchy's
+  (config errors stay listed across reloads; a shell start, a plugin
+  reload, a settings change or Try it still sends one), no flash of Omarchy's look, and Omarchy's
   toggles load after it. (All of this when the line ran in that reload:
   the note is trusted for 5 s, and each load's note carries a nonce the
   service takes once, again only within 1.5 s for the same load's second
@@ -399,6 +405,14 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   `"tracery-profile": 1`, checked like the file, keeping only what Tracery
   knows; a copy is reported once wl-copy answers. The name is typed into
   `NameField.qml` (no paste: rule 9).
+- **Omarchy's timings are written in:** when Tracery sets a workspace or
+  open style without the spring, it uses Omarchy 4.5's speeds and curve
+  (`Generator.js`: 3.79/4.1/1.49, easeOutQuint), since Lua can't read an
+  animation leaf back. Omarchy's `main` retunes every duration: re-check at
+  each Omarchy update (PLAN E2; R1-L4, R5 fit F7).
+- **Three ways back** overlap on purpose: Undo (one step, this session),
+  the profile "Before the last look" (the last settings of one's own a look
+  replaced, kept in the file), and profiles saved by name.
 - **Try it** (C3): the panel steps aside, the service moves the focused
   window and puts it back, then reopens the panel where it was (tab and
   scroll, handed to the service: Omarchy destroys a hidden panel). A tiled
@@ -440,7 +454,8 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   `profiles`, `saveProfile <name>`, `profile <name>`, `deleteProfile
   <name>`, `exportProfile <name>`, `importProfile`, `profileText <name>`,
   `importText <text>`, `tryMotion`, `icon show|hide|state`, `menu
-  add|remove|state`, `line add|remove|state`. (`qs ipc` reads the words
+  add|remove|state`, `line add|remove|state|text` (`text` prints the
+  lines, for a looknfeel.lua that can't take them at its end). (`qs ipc` reads the words
   `show` and `hide` as its own, so no command takes them as its name.)
 
 ## Platform facts this depends on (re-check after updates)
@@ -588,10 +603,18 @@ Qt 6.12, 2026-11-24.
   (Unix socket paths stop at 107 characters), and `qs ipc` must be given
   the same `WAYLAND_DISPLAY` the instance was started with.
 - **Real input in the panel test:** the panel sits in a real offscreen
-  `Window` and QtTest's `TestCase` helpers (`mouseWheel`, `keyClick`, with
-  `when: false`) send wheel and key events through Qt's own delivery. A
-  hook that calls a handler directly proves nothing about what a user's
-  wheel or keyboard reaches (round 2 found the wheel changing sliders).
+  `Window` (built when summoned, asynchronously, and destroyed when hidden,
+  as Omarchy's host does) and QtTest's `TestCase` helpers (`mouseWheel`,
+  `keyClick`, `mouseClick`, a press-move-release drag; `when: false`) send
+  wheel, key, click and drag events through Qt's own delivery. A hook that
+  calls a handler directly proves nothing about what a user's wheel,
+  keyboard or drag reaches (round 2 found the wheel changing sliders,
+  round 5 a drag the scrolling card stole). Switches, dropdowns and the
+  looks row are still driven by their signals (their delivery is
+  Omarchy's own kit).
+- **Sash** (`tests/sash.test.sh`): Try it in a nested Hyprland with Sash
+  loaded (from `~/Work/omarchy-sash/sash.lua`, or `TRACERY_SASH`; skipped
+  when there's none). `node tests/mutate.js --all` runs it too.
 - **The nested Hyprland** (`tests/nested.sh start|run|eval|window|shot|
   toggle|stop`) is started by the desktop's Hyprland onto a hidden special
   workspace and switches its own window off at once (output WAYLAND-1

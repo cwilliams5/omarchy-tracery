@@ -77,7 +77,14 @@ ShellRoot {
     property var bar: ({ barHidden: false })
     property int summons: 0
     property int hides: 0
-    function summon(id, payload) { summons++; panelLoader.active = true; panelLoader.item.open(payload); return true }
+    property var pendingPayload: null
+    function summon(id, payload) {
+      summons++
+      pendingPayload = payload
+      if (panelLoader.item) panelLoader.item.open(payload)
+      else panelLoader.active = true
+      return true
+    }
     function hide(id) { hides++; if (panelLoader.item) panelLoader.item.close(); panelLoader.active = false; return true }
   }
   T.Service { id: svc; shell: fakeShell; manifest: ({ id: "io.github.cwilliams5.tracery" }) }
@@ -90,10 +97,13 @@ ShellRoot {
     height: 800
     // As Omarchy's panel host: made when summoned, destroyed when hidden
     // (R4-F6: a stand-in that kept it alive hid what a reopened panel loses).
+    // Asynchronous, as Omarchy's (shell.qml): the panel opens once built.
     Loader {
       id: panelLoader
       anchors.fill: parent
       active: false
+      asynchronous: true
+      onLoaded: item.open(fakeShell.pendingPayload)
       sourceComponent: Component {
         T.Panel { anchors.fill: parent; service: svc; shell: fakeShell; manifest: ({ id: "io.github.cwilliams5.tracery" }) }
       }
@@ -167,6 +177,15 @@ ShellRoot {
       return String(p.x >= 0 && p.x + c.width <= card.width + 0.5)
     }
     function lines(name: string): string { var c = find(panel, name); return c ? String(c.lineCount) : "none" }
+    // A real drag across a slider, drifting up as a hand on a touchpad does.
+    function drag(name: string, fraction: real, drift: int): string {
+      var c = find(panel, name); if (!c) return "none"
+      panel.ensureVisible(c)
+      var a = c.mapToItem(win.contentItem, c.width * 0.1, c.height / 2), b = c.mapToItem(win.contentItem, c.width * fraction, c.height / 2)
+      tc.mouseMove(win.contentItem, a.x, a.y); tc.wait(50); tc.mousePress(win.contentItem, a.x, a.y)
+      for (var i = 1; i <= 10; i++) { tc.mouseMove(win.contentItem, a.x + (b.x - a.x) * i / 10, a.y - drift * i / 10); tc.wait(16) }
+      tc.mouseRelease(win.contentItem, b.x, b.y - drift); return "ok"
+    }
     function type(text: string): string { for (var i = 0; i < text.length; i++) tc.keyClick(text.charAt(i)); return "ok" }
     function scrollTo(y: int): string { panel.flickItem.contentY = y; return "ok" }
     function scrolls(): string { return String(panel.scrolls) }
@@ -205,7 +224,7 @@ for _ in $(seq 1 60); do [ "$(st .card 2>/dev/null)" = "true" ] && break; sleep 
 sleep 0.6
 
 check "no panel until it's summoned (Omarchy makes it then)" "$(st .card)" "false"
-check "omarchy-shell tracery open summons it through Omarchy's shell" "$(pt open),$(st .opened),$(st .summons),$(st .card)" "true,true,1,true"
+check "omarchy-shell tracery open summons it through Omarchy's shell" "$(pt open),$(sleep 0.3; st .opened),$(st .summons),$(st .card)" "true,true,1,true"
 sleep 0.3
 check "opened, the keyboard is the panel's (Esc works at once)" "$(pt focused)" "keys"
 pt key esc >/dev/null; sleep 0.2
@@ -254,9 +273,9 @@ y0=$(pt scrollY); range0=$(file .tiled.glow.range); sets0=$(grep -c 'tracery: se
 pt wheel slider:tiled.glow.range 0 120 >/dev/null; pt wheel slider:tiled.glow.range 0 120 >/dev/null; sleep 0.5
 check "the wheel over a slider scrolls the card, the setting unchanged and nothing saved" \
   "$([ "$(pt scrollY)" -lt "$y0" ] && echo scrolled),$(file .tiled.glow.range),$(( $(grep -c 'tracery: set ' "$dir/log.txt") - sets0 ))" "scrolled,$range0,0"
-pt reveal slider:tiled.glow.range >/dev/null; sleep 0.1
+pt reveal slider:tiled.glow.range >/dev/null; sleep 0.1; shown0=$(pt value slider:tiled.glow.range)
 pt wheel slider:tiled.glow.range -120 0 >/dev/null; sleep 0.5
-check "a sideways swipe over a slider changes nothing" "$(file .tiled.glow.range),$(pt value slider:tiled.glow.range | cut -c1-4)" "$range0,$(pt value slider:tiled.glow.range | cut -c1-4)"
+check "a sideways swipe over a slider changes nothing, on screen or in the file" "$(file .tiled.glow.range),$(pt value slider:tiled.glow.range)" "$range0,$shown0"
 check "...still nothing saved" "$(( $(grep -c 'tracery: set ' "$dir/log.txt") - sets0 ))" "0"
 # Keyboard: Tab reaches the sliders, Left/Right move them, the card follows.
 # Every control Tab reaches is in view, down to the bottom of the card
@@ -277,6 +296,12 @@ check "Right moves it up two steps, saved once the keys stop" \
   "$(file .tiled.glow.opacity)" "$(node -e "console.log(Math.round((+process.argv[1] + 0.02) * 100) / 100)" "$before")"
 pt key left >/dev/null; sleep 0.8
 check "Left moves it back a step" "$(file .tiled.glow.opacity)" "$(node -e "console.log(Math.round((+process.argv[1] + 0.01) * 100) / 100)" "$before")"
+pt key h >/dev/null; sleep 0.8
+check "h moves it back a step too" "$(file .tiled.glow.opacity)" "$before"
+# A real drag that drifts 20 px up on the way: the slider keeps it, the
+# card doesn't scroll, and the value is saved (R5 fit F1).
+y1=$(pt scrollY); pt drag slider:tiled.glow.range 0.8 20 >/dev/null; sleep 0.6
+check "a slider dragged with the pointer drifting up: saved, the card not scrolled" "$([ "$(file .tiled.glow.range)" -gt 20 ] && echo saved),$(pt scrollY)" "saved,$y1"
 # A card with room for everything: the wheel is the slider's again.
 pt tall 3000 >/dev/null; sleep 0.3
 check "a window tall enough: the card doesn't scroll" "$(pt scrolls)" "false"
@@ -326,6 +351,8 @@ pt tap profile-paste >/dev/null; sleep 0.8
 check "Paste adds it back under a free name" "$(ev 'Evening 2' .name),$(st .message)" '"Evening 2",Profile imported as Evening 2.'
 echo 'not a profile' > "$dir/clipboard"; pt tap profile-paste >/dev/null; sleep 0.8
 check "...and refuses text that isn't a profile, changing nothing" "$(file '.profiles | length'),$(st .message | cut -c1-12)" "3,Not imported"
+pt tap profile-delete >/dev/null; sleep 0.3
+check "Delete asks first (R5 fit F3)" "$(st .message | cut -c1-19),$(ev Evening .name)" 'Delete the profile ,"Evening"'
 pt tap profile-delete >/dev/null; sleep 0.4
 check "Delete takes the worn profile off the list" "$(file '[.profiles[].name] | join(",")'),$(file .profile)" '"Before the last look,Evening 2",null'
 # Picking a profile wears nothing; Delete and Copy act on the one picked,
@@ -337,7 +364,7 @@ pt slide slider:motion.duration 0.7 >/dev/null; pt esc >/dev/null; sleep 0.4; pt
 mine=$(jq -c '[.motion, .tiled, .floating]' "$cfg"); kept=$(ev 'Before the last look' '')
 pt pick choice:profiles Spare >/dev/null; sleep 0.4
 check "picking a profile wears nothing" "$(jq -c '[.motion, .tiled, .floating]' "$cfg"),$(file .profile)" "$mine,null"
-pt tap profile-delete >/dev/null; sleep 0.4
+pt tap profile-delete >/dev/null; sleep 0.2; pt tap profile-delete >/dev/null; sleep 0.4
 check "...Delete on it, not worn: gone, and the settings in use and the kept slot untouched" \
   "$(ev Spare .name),$(jq -c '[.motion, .tiled, .floating]' "$cfg"),$([ "$(ev 'Before the last look' '')" = "$kept" ] && echo kept)" "null,$mine,kept"
 # The kept slot's name can't be typed; a taken name needs Save pressed twice.
@@ -363,10 +390,17 @@ pt message "" >/dev/null
 # it in a few words (R4-F3).
 pt serviceState waiting "Hyprland's reloads are paused (an Omarchy update?); the change finishes at Hyprland's next reload" >/dev/null; sleep 0.2
 check "waiting: the header says so in a few words, the reason wraps inside the card" "$(st .status),$(pt insideCard message),$([ "$(pt lines message)" -gt 1 ] && echo wraps)" "Waiting for a reload,true,wraps"
+pt serviceState applied "applied 2, stood down: anim:windowsMove (no-animations)" >/dev/null; sleep 0.1
+check "Animations Off: the header says so in a word, the note says what stands down" "$(st .status),$(pt text message | grep -c "Animations Off is on: motion and the glow stand down")" "Animations off,1"
 pt serviceState applied "applied 4" >/dev/null
 # A name typed with spaces round it is saved without them.
 pt tap profile-name >/dev/null; pt type "  Spaced  " >/dev/null; pt tap profile-save >/dev/null; sleep 0.4
 check "a typed name is saved without the spaces round it" "$(ev Spaced .name)" '"Spaced"'
+pt tap profile-name >/dev/null; pt key clear >/dev/null; pt type "$(printf 'x%.0s' $(seq 1 45))" >/dev/null
+check "the name field takes 40 characters, no more" "$(pt text profile-name | wc -c)" "41"
+pt key clear >/dev/null; pt key esc >/dev/null; sleep 0.2
+check "...and Esc in it closes the panel" "$(st .opened)" "false"
+pt open >/dev/null; sleep 0.3
 # Twenty profiles of 40 characters: the dropdown still fits the card (R3-G4).
 cp "$cfg" "$dir/before-many.json"
 jq '.profiles = [range(20) | {name: ("A long profile name, forty characters" + (. | tostring) | .[0:40]), motion: {moves: "spring"}}]' "$cfg" > "$dir/t.json" && cat "$dir/t.json" > "$cfg"; sleep 0.8
@@ -417,6 +451,13 @@ pt click switch:icon >/dev/null; sleep 0.4
 check "...and switching it on puts the widget back" "$(grep -c 'omarchy-shell shell putBarWidget io.github.cwilliams5.tracery' "$dir/calls.txt"),$(jq -c .icon "$cfg")" "1,true"
 pt widgets 1 >/dev/null
 
+# Someone else's appearance.tracery row: no Add button beside it.
+mkdir -p "$home/.config/omarchy/extensions"
+printf '{\n  "appearance.tracery": { "label": "Mine", "action": "true" }\n}\n' > "$home/.config/omarchy/extensions/omarchy-menu.jsonc"
+pt esc >/dev/null; sleep 0.3; pt open >/dev/null; sleep 0.4
+check "a menu row Tracery didn't write: no Add or Remove beside it" "$(st .menu),$(pt visible menu)" "theirs,"
+rm -f "$home/.config/omarchy/extensions/omarchy-menu.jsonc"
+pt esc >/dev/null; sleep 0.3; pt open >/dev/null; sleep 0.4
 check "the menu row: added from the panel" "$(pt click menu),$(sleep 0.5; st .menu)" "ok,ours"
 check "...and the file has it" "$(grep -c 'appearance.tracery' "$home/.config/omarchy/extensions/omarchy-menu.jsonc")" "1"
 pt click menu >/dev/null; sleep 0.4

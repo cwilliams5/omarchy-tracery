@@ -317,6 +317,10 @@ Design notes (2026-11-25, from Hyprland 0.56.2's source, before building):
 
 - [ ] E1 Strict review (the `strict-review` skill), fixes with regression
   tests, mutation check.
+- [ ] E2a At each Omarchy update: Tracery writes Omarchy 4.5's speeds and
+  curve in (`Generator.js`, used when a style is set without the spring);
+  Omarchy's `main` retunes every duration. Compare and update (R1-L4, R5
+  fit F7).
 - [ ] E2 Re-check on Hyprland 0.57 when Omarchy moves to it (option names,
   `no_glow`, the glow geometry), and on the next Omarchy release (toggles,
   floating mode, menu file).
@@ -822,6 +826,49 @@ Safety (every rice-review class holds; no critical or high):
   the error list after the teardown; three failures in a row tested only
   consecutively (a counter-reset mutant survived).
   Done: two saves in one tick, a Sash-maximized window, the repl count around the teardown's reload, failures an answer interrupts (two, an answer, two: nothing said).
+
+Fit (every rice-review class holds; no critical or high):
+
+- [x] R5-F1 (medium, verified with real mouse events): a slider dragged with
+  a few pixels of vertical drift: the scrolling card took the drag, the
+  number changed on screen, nothing was saved, not even on close. Fixed:
+  the card doesn't take drags while a slider is held, and moved values are
+  saved too (debounced). Test: a real press-move-release drag drifting
+  20 px: saved, the card not scrolled; two mutants.
+- [x] R5-F2 = R5-L3 (fixed above).
+- [x] R5-F3 (low-medium): Delete removed a profile at once; Save's
+  "press again" stayed armed. Fixed: Delete asks too; both questions lapse
+  when the name or the pick changes. Tests: panel; mutant.
+- [x] R5-F4 (low, verified): duplicate profile names checked with a plain
+  object (two `__proto__` both kept). Fixed: no prototype. Test: node;
+  mutant.
+- [x] R5-F5 (low): "Load with Hyprland" followed XDG_CONFIG_HOME; Omarchy
+  loads looknfeel.lua from `$HOME/.config`. Fixed. Test: the service test
+  now runs with an XDG_CONFIG_HOME of its own (tracery.json follows it,
+  Omarchy's files don't); mutant.
+- [x] R5-F6 (low): spring controls shown with the spring off; "Speed" is a
+  settle time; "Bounce 15%" overshoots 0.6%. Fixed: shown only with the
+  spring, "Settle time", Bounce shown as how far a window swings past its
+  place. Tests: node (labels, agreeing with the drawn curve); mutant.
+- [x] R5-F7 (low): Try it's words (a maximized window called full screen;
+  "maximizes it" for a floating one). Fixed. Tests: service (fullscreen 1,
+  a window near the left edge steps right).
+- [x] R5-F8 (low): the fixed 3 s takeover: documented trade-off (and the
+  held case now waits 15 s more: R5-L5).
+- [x] R5-F9 (design): three ways back: documented in CLAUDE.md.
+- [x] R5-F claims: hand tuning (R5-L3); the line's error list (only across
+  reloads); README references (go-public; the refusal text no longer
+  points at it); R1-L4 (now in CLAUDE.md and PLAN E2a); layers and bezier
+  (CLAUDE.md says what exists); real input (CLAUDE.md says what's real);
+  stale comments fixed.
+- [x] R5-F tests: an asynchronous loader in the panel test, as Omarchy's
+  (the scroll restore runs against it); a separate XDG_CONFIG_HOME in the
+  service test; the floating side's switches (No Gaps, Animations Off) in
+  node; Try it on a maximized window and near the left edge; the name
+  field's 40 characters and its Esc; the h key; the Animations Off header;
+  no button beside someone else's menu row; the held notice after the
+  hold ended; the self-comparing check fixed; `tests/sash.test.sh` runs
+  Try it with Sash loaded (and `mutate.js --all` runs it).
 
 ## Findings to decide with Cody
 

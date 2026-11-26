@@ -369,3 +369,13 @@ test("a look that styles the shadow records it as Hyprland has it; one that does
   assert.strictEqual(fs.existsSync(path.join(rt, "tracery/shadow")), false)
   fs.rmSync(rt, { recursive: true })
 })
+
+test("Omarchy's switches win on the floating side too: No Gaps takes the floating border down, Animations Off the shadow style", () => {
+  const s = look({ "floating.border.same": false, "floating.border.width": 3, "floating.shadow.enabled": true, "floating.shadow.range": 30 })
+  const gaps = steps(s, { HOME: home(["window-no-gaps"]) })
+  assert.strictEqual(gaps.rules["tracery-floating-border"], undefined, "no floating border rule while No Gaps is on")
+  assert.match(gaps.tracery.status, /floating-border \(window-no-gaps\)/)
+  const still = steps(s, { HOME: home(["no-animations"]) })
+  assert.notStrictEqual(still.config["decoration.shadow.range"], 30, "no shadow style while Animations Off is on")
+  assert.match(still.tracery.status, /opt:decoration\.shadow \(no-animations\)/)
+})

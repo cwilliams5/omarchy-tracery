@@ -322,7 +322,7 @@ function importText(data, text, check) {
   if (!r.ok) return { ok: false, why: r.problems[0] }
   var profile = r.profile
   var base = profile.name
-  // "My own settings" is Tracery's slot: an import by that name gets a
+  // KEPT is Tracery's slot: an import by that name gets a
   // number too (R4 nit).
   for (var n = 2; profileIndex(data, profile.name) >= 0 || profile.name === KEPT; n++) {
     var suffix = " " + n

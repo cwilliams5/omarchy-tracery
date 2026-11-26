@@ -97,6 +97,20 @@ function springPoints(duration, bounce, span, count) {
   return points
 }
 
+// How far past its place a window swings with this bounce (the spring's
+// damping ratio is 1 - bounce), as a fraction: 0.15 is about 0.006, 0.6
+// about 0.25.
+function overshoot(bounce) {
+  var zeta = 1 - Math.max(0, Math.min(0.6, bounce))
+  if (zeta >= 1) return 0
+  return Math.exp(-Math.PI * zeta / Math.sqrt(1 - zeta * zeta))
+}
+function overshootLabel(bounce) {
+  var o = overshoot(bounce)
+  if (o < 0.0005) return "None"
+  return (o < 0.1 ? (Math.round(o * 1000) / 10) : Math.round(o * 100)) + "% past its place"
+}
+
 // The highest point a spring reaches (1 = no overshoot), for scaling the
 // drawing.
 function peak(points) {
@@ -108,6 +122,7 @@ function peak(points) {
 if (typeof module !== "undefined") {
   module.exports = {
     WORKSPACES: WORKSPACES, OPEN: OPEN, APP_OPEN: APP_OPEN, COLORS: COLORS, SWEEPS: SWEEPS, BORDER_SWEEPS: BORDER_SWEEPS,
-    colorValue: colorValue, colorOptions: colorOptions, ms: ms, percent: percent, springPoints: springPoints, peak: peak
+    colorValue: colorValue, colorOptions: colorOptions, ms: ms, percent: percent, springPoints: springPoints, peak: peak,
+    overshoot: overshoot, overshootLabel: overshootLabel
   }
 }

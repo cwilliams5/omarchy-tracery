@@ -65,3 +65,11 @@ test("the drawn spring: at rest, settles at the target; overshoots only with bou
   // Out-of-range input is clamped as tracery.json's is.
   assert.deepStrictEqual(M.springPoints(9, 9, 1, 4), M.springPoints(1.5, 0.6, 1, 4))
 })
+
+test("Bounce reads as how far a window swings past its place", () => {
+  assert.strictEqual(M.overshootLabel(0), "None")
+  assert.strictEqual(M.overshootLabel(0.15), "0.6% past its place")
+  assert.strictEqual(M.overshootLabel(0.4), "9.5% past its place")
+  assert.strictEqual(M.overshootLabel(0.6), "25% past its place")
+  assert.ok(Math.abs(M.overshoot(0.4) - (M.peak(M.springPoints(0.4, 0.4, 1.2, 600)) - 1)) < 0.002, "the drawn curve agrees")
+})

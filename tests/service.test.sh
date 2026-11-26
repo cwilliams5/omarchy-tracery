@@ -167,7 +167,11 @@ EOF
 
 export PATH="$dir/bin:$PATH"
 unset HYPRLAND_INSTANCE_SIGNATURE
-HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_STATE_HOME="$home/.local/state" \
+# XDG_CONFIG_HOME isn't HOME/.config here: Tracery's own file follows it,
+# while Omarchy's files (looknfeel.lua, the menu, shell.json) stay in
+# HOME/.config whatever it says, and a mix-up shows (R5 fit).
+mkdir -p "$home/xdg-config/omarchy"
+HOME="$home" XDG_CONFIG_HOME="$home/xdg-config" XDG_STATE_HOME="$home/.local/state" \
   XDG_CACHE_HOME="$home/.cache" XDG_DATA_HOME="$home/.local/share" XDG_RUNTIME_DIR="$dir/run" \
   OMARCHY_HYPRLAND_RELOAD_GUARD_STATE_DIR="$dir/guard" TRACERY_TAKEOVER_CHECKS=1 TRACERY_HELD_NOTICE_MS=1500 \
   QT_QPA_PLATFORM=offscreen qs -p "$dir/cfg" > "$dir/log.txt" 2>&1 &
@@ -182,7 +186,7 @@ for _ in $(seq 1 60); do [ "$(st .loaded 2>/dev/null)" = "true" ] && break; slee
 evals() { [ -e "$dir/evals.bin" ] || { echo 0; return; }; tr -cd '\0' < "$dir/evals.bin" | wc -c; }
 last_eval() { python3 -c 'import sys; d=open(sys.argv[1],"rb").read().split(b"\0"); print(d[-2].decode())' "$dir/evals.bin"; }
 calls() { grep -c "^$1" "$dir/calls.txt" 2>/dev/null || true; }
-cfg="$home/.config/omarchy/tracery.json"
+cfg="$home/xdg-config/omarchy/tracery.json"
 file() { jq -c "$1" "$cfg" 2>/dev/null; }
 settle() { sleep "${1:-0.6}"; }
 
@@ -357,6 +361,11 @@ printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 0.9
 check "a reload Tracery needs is held while Hyprland's auto-reload is off" "$(( $(calls 'hyprctl reload') - r )),$(st .state)" "0,waiting"
 settle 1.8
 check "...held that long (two minutes; 1.5 s here), it's said once" "$(grep -c 'Tracery is waiting for Hyprland to reload' "$dir/calls.txt")" "1"
+# Held, then a reload applies it before the notice is due: nothing said.
+echo 'error: tracery: reload needed' > "$dir/reply-eval"; : > "$dir/autoreload-off"; w0=$(grep -c 'Tracery is waiting for Hyprland to reload' "$dir/calls.txt")
+printf '{"motion": {"moves": "omarchy", "open": "fade"}}\n' > "$cfg"; settle 0.9
+rm -f "$dir/autoreload-off" "$dir/reply-eval"; tt reloaded >/dev/null; settle 1.8
+check "...held, then applied at a reload before the notice was due: nothing said" "$(( $(grep -c 'Tracery is waiting for Hyprland to reload' "$dir/calls.txt") - w0 )),$(st .state)" "0,applied"
 rm -f "$dir/autoreload-off" "$dir/reply-eval"
 tt reloaded >/dev/null; settle 0.4
 check "...and the look is applied at Hyprland's next reload" "$(st .state)" "applied"
@@ -470,6 +479,14 @@ rm -f "$dir/run/tracery/shadow"; echo '16|3|35000000 0deg' > "$dir/shadow-live";
 tt event openwindow >/dev/null; settle 0.9
 check "...no record (the shadow step stood down or is missing): nothing sent" "$(( $(evals) - n ))" "0"
 rm -f "$dir/shadow-live"
+# A window Hyprland maximized (fullscreen 1): not tried, called maximized.
+echo '{"address": "0x1a", "fullscreen": 1, "floating": false}' > "$dir/active-window"; rm -f "$dir/dispatches.txt"; m0=$(grep -c 'The focused window is maximized' "$dir/calls.txt")
+ipc tryMotion >/dev/null; settle 1.2
+check "a maximized window (Hyprland's own): not tried, and called maximized" "$(cat "$dir/dispatches.txt" 2>/dev/null | wc -l),$(( $(grep -c 'The focused window is maximized' "$dir/calls.txt") - m0 ))" "0,1"
+# A floating window near the left edge steps right, not off the screen.
+echo '{"address": "0x1b", "fullscreen": 0, "floating": true, "at": [40, 100]}' > "$dir/active-window"; rm -f "$dir/dispatches.txt"
+ipc tryMotion >/dev/null; settle 2.6
+check "a floating window near the left edge: moved right and back" "$(sed -n 's/.*move({ x = \(-*[0-9]*\),.*/\1/p' "$dir/dispatches.txt" | tr '\n' ,)" "80,-80,"
 # Try it when Hyprland misbehaves (R4-L4).
 echo '{"address": "0xbeef", "fullscreen": 0}' > "$dir/active-window"; rm -f "$dir/dispatches.txt"; : > "$dir/dispatch-set-hang"
 ipc tryMotion >/dev/null; settle 4.6; rm -f "$dir/dispatch-set-hang"

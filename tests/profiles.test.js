@@ -244,3 +244,9 @@ test("a class with a lone surrogate is refused (no character; invalid UTF-8 in a
   }
   assert.strictEqual(S.read(JSON.stringify({ apps: [{ class: "a\ud83d\ude00b" }] })).settings.apps.length, 1, "a real pair is fine")
 })
+
+test("two profiles named __proto__ are one too many (R5 fit F4)", () => {
+  const r = S.read('{"profiles": [{"name": "__proto__", "motion": {"moves": "spring"}}, {"name": "__proto__"}]}')
+  assert.strictEqual(r.settings.profiles.length, 1)
+  assert.match(r.problems[0], /a second profile called "__proto__"/)
+})

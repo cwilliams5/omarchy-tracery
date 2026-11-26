@@ -453,8 +453,8 @@
   {
     "name": "r2-panel-slider-no-tab",
     "file": "Panel.qml",
-    "find": "    activeFocusOnTab: true\n    onActiveFocusChanged",
-    "replace": "    activeFocusOnTab: false\n    onActiveFocusChanged",
+    "find": "    activeFocusOnTab: true\n    function nudge(steps) {",
+    "replace": "    activeFocusOnTab: false\n    function nudge(steps) {",
     "why": "a slider can't be reached by keyboard (R2-G4)"
   },
   {
@@ -607,7 +607,7 @@
   {
     "name": "c4-profile-dup-names",
     "file": "Settings.js",
-    "find": "    if (own(names, r.profile.name)) {",
+    "find": "    if (names[r.profile.name] === true) {",
     "replace": "    if (false) {",
     "why": "two profiles with one name"
   },
@@ -947,5 +947,54 @@
     "find": "    + \"[ -n \\\"$t\\\" ] && [ \\\"$t\\\" != \\\"$2\\\" ] && exit 0; sleep 0.25; n=$((n + 1)); done; \"\n    + \"notify-send",
     "replace": "    + \"sleep 0.25; n=$((n + 1)); done; \"\n    + \"notify-send",
     "why": "a shell restarted slowly while reloads are held is told Tracery is off (R5-L5)"
+  },
+  {
+    "name": "r5f-slider-stolen",
+    "file": "Panel.qml",
+    "find": "          interactive: !root.sliderHeld\n",
+    "replace": "",
+    "why": "a slider dragged with a little vertical drift lets the card take the drag (R5 fit F1)"
+  },
+  {
+    "name": "r5f-moved-unsaved",
+    "file": "Panel.qml",
+    "find": "      onMoved: function(v) { row.live = v; if (row.panel) row.panel.setSoon(row.path, v) }\n",
+    "replace": "      onMoved: function(v) { row.live = v }\n",
+    "why": "a drag cut short shows a value it never saves (R5 fit F1)"
+  },
+  {
+    "name": "r5f-delete-unasked",
+    "file": "Panel.qml",
+    "find": "    if (root.deleteAsked !== name) {\n",
+    "replace": "    if (false) {\n",
+    "why": "Delete removes a profile at once (R5 fit F3)"
+  },
+  {
+    "name": "r5f-proto-names",
+    "file": "Settings.js",
+    "find": "  var names = Object.create(null)\n",
+    "replace": "  var names = {}\n",
+    "why": "two profiles named __proto__ are both kept (R5 fit F4)"
+  },
+  {
+    "name": "r5f-looknfeel-xdg",
+    "file": "Service.qml",
+    "find": "  readonly property string looknfeelPath: Quickshell.env(\"HOME\") + \"/.config/hypr/looknfeel.lua\"",
+    "replace": "  readonly property string looknfeelPath: (Quickshell.env(\"XDG_CONFIG_HOME\") || (Quickshell.env(\"HOME\") + \"/.config\")) + \"/hypr/looknfeel.lua\"",
+    "why": "the line goes into a looknfeel.lua Omarchy doesn't load (R5 fit F5)"
+  },
+  {
+    "name": "r5f-maximized-as-fullscreen",
+    "file": "Service.qml",
+    "find": "      if (w.fullscreen === 1) return root.tryDone(\"maximized\")\n",
+    "replace": "",
+    "why": "a maximized window is called full screen"
+  },
+  {
+    "name": "r5f-overshoot-as-bounce",
+    "file": "PanelModel.js",
+    "find": "  return (o < 0.1 ? (Math.round(o * 1000) / 10) : Math.round(o * 100)) + \"% past its place\"",
+    "replace": "  return Math.round(bounce * 100) + \"% past its place\"",
+    "why": "Bounce shows a number that isn't the swing (R5 fit F6)"
   }
 ]

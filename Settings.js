@@ -3,7 +3,8 @@
 //
 // The file is meant to be hand-editable, and every key is optional: a missing
 // key is Omarchy's own look. Reading never throws. It returns the values to
-// use, the problems found (each one keeps that key's default, and pauses
+// use, the problems found (each one keeps that key's last good value, or
+// its default at start-up, and pauses
 // saving so a click can't overwrite what the user typed), and notes (keys
 // Tracery doesn't know: kept as they are on save, so a newer version's
 // settings or a dotfiles comment survive).
@@ -407,7 +408,8 @@ function readProfiles(field, value, where, problems, notes) {
     problems.push(where + ": should be a list like [{\"name\": ...}], not " + describe(value) + "; using none")
     return out
   }
-  var names = {}
+  // No prototype: a profile could be called "__proto__" (R5 fit F4).
+  var names = Object.create(null)
   for (var i = 0; i < value.length; i++) {
     var at = where + "[" + i + "]"
     if (out.length >= field.max) {
@@ -419,7 +421,7 @@ function readProfiles(field, value, where, problems, notes) {
       for (var j = 0; j < r.problems.length; j++) problems.push(r.problems[j] + "; left out")
       continue
     }
-    if (own(names, r.profile.name)) {
+    if (names[r.profile.name] === true) {
       problems.push(at + ".name: a second profile called " + describe(r.profile.name) + "; left out")
       continue
     }

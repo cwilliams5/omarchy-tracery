@@ -10,7 +10,8 @@ import qs.Ui
 import "PanelModel.js" as Model
 import "Looks.js" as Looks
 
-// Tracery's panel: a card over a scrim, centred, in Omarchy's own kit.
+// Tracery's panel: a card at the right of the screen (nothing dimmed, so the
+// windows being styled stay in sight), in Omarchy's own kit.
 // Opened by `omarchy-shell tracery open` (or Omarchy's `shell summon`, the
 // opt-in menu row, the optional bar icon); Esc or a click outside closes it.
 //
@@ -145,8 +146,12 @@ Item {
   readonly property string pickedName: root.profileList.indexOf(root.picked) >= 0 ? root.picked
     : root.service && root.service.wornProfile !== "" ? root.service.wornProfile
     : (root.profileList.length > 0 ? root.profileList[0] : "")
-  // A name already taken: Save asks to be pressed again (R4-F2).
+  // A name already taken: Save asks to be pressed again (R4-F2); Delete
+  // asks the same (R5 fit F3). Either question lapses once the name or the
+  // pick changes.
   property string overwriteAsked: ""
+  property string deleteAsked: ""
+  onPickedNameChanged: root.deleteAsked = ""
   function keptNote() {
     return root.service && root.service.lastKept ? "Your own settings are kept as the profile \u201c" + Looks.KEPT + "\u201d." : ""
   }
@@ -172,6 +177,12 @@ Item {
   }
   function deleteProfile(name) {
     if (!root.service) return
+    if (root.deleteAsked !== name) {
+      root.deleteAsked = name
+      root.message = "Delete the profile \u201c" + name + "\u201d? Press Delete again."
+      return
+    }
+    root.deleteAsked = ""
     var result = root.service.deleteProfile(name)
     root.message = result.indexOf("not saved") === 0 ? result : "Deleted \u201c" + name + "\u201d."
   }
@@ -200,6 +211,7 @@ Item {
 
   // Try it: saves what's waiting, steps aside, and the service brings the
   // panel back once the window is back in place.
+  property bool sliderHeld: false
   property real restoreY: -1
   function applyRestore() {
     if (root.restoreY < 0) return
@@ -349,7 +361,6 @@ Item {
     spacing: Style.spacing.xs
     Layout.fillWidth: true
     activeFocusOnTab: true
-    onActiveFocusChanged: if (activeFocus && row.panel) row.panel.ensureVisible(row)
     function nudge(steps) {
       var next = Math.max(row.minimum, Math.min(row.maximum, row.live + steps * row.step))
       if (row.integer) next = Math.round(next)
@@ -379,8 +390,12 @@ Item {
       trackColor: Style.selectedFillFor(Commons.Color.popups.text, Commons.Color.accent)
       fillColor: Commons.Color.accent
       knobColor: Commons.Color.popups.text
-      onMoved: function(v) { row.live = v }
+      // Moved values are saved too (debounced), and while a slider is held
+      // the card doesn't take the drag: a few pixels of drift up or down
+      // let it steal the drag, and nothing was saved (R5 fit F1).
+      onMoved: function(v) { row.live = v; if (row.panel) row.panel.setSoon(row.path, v) }
       onReleased: function(v) { row.live = v; if (row.panel) row.panel.setSoon(row.path, v) }
+      onDraggingChanged: if (row.panel) row.panel.sliderHeld = dragging
       // Over the slider, before it: the wheel scrolls the card when the card
       // scrolls; a sideways swipe does nothing; otherwise the slider has it.
       MouseArea {
@@ -481,6 +496,7 @@ Item {
         Flickable {
           id: flick
           objectName: "flick"
+          interactive: !root.sliderHeld
           onContentHeightChanged: root.applyRestore()
           onHeightChanged: root.applyRestore()
           anchors.fill: parent
@@ -622,6 +638,7 @@ Item {
                 foreground: root.fg
                 onAccepted: root.saveProfile(profileName.text)
                 onEscaped: root.dismiss()
+                onTextChanged: root.overwriteAsked = ""
               }
               Button {
                 objectName: "profile-save"
@@ -653,24 +670,30 @@ Item {
               onClicked: root.set("motion.moves", checked ? "omarchy" : "spring")
             }
             SliderRow { panel: root;
-              label: "Speed"
+              // The spring's settle time (longer is slower), shown only while
+              // the spring is on (R5 fit F6).
+              visible: !!root.s && root.s.motion.moves === "spring"
+              label: "Settle time"
               path: "motion.duration"
               value: root.s ? root.s.motion.duration : 0.29
               minimum: 0.1; maximum: 1.5; step: 0.01
               format: function(v) { return Model.ms(v) }
             }
             SliderRow { panel: root;
+              visible: !!root.s && root.s.motion.moves === "spring"
               label: "Bounce"
               path: "motion.bounce"
               value: root.s ? root.s.motion.bounce : 0.15
               minimum: 0; maximum: 0.6; step: 0.01
-              format: function(v) { return v === 0 ? "None" : Model.percent(v) }
+              // What the eye sees: how far past its place a window swings.
+              format: function(v) { return Model.overshootLabel(v) }
             }
             // The spring, drawn: where a window is over time on its way to
             // its new place (the line across is where it ends up).
             Canvas {
               id: curve
               objectName: "curve"
+              visible: !!root.s && root.s.motion.moves === "spring"
               Layout.fillWidth: true
               Layout.preferredHeight: Style.space(64)
               property real duration: root.s ? root.s.motion.duration : 0.29
@@ -709,7 +732,7 @@ Item {
             RowLayout {
               Layout.fillWidth: true
               spacing: root.gap
-              Note { text: "See it on a real window: the focused one moves (maximized, or a step aside if it floats) and goes back." }
+              Note { text: "See it on a real window: the focused one moves (maximized, or a step aside if it floats), goes back, and this panel returns." }
               Button {
                 objectName: "try"
                 text: "Try it"
@@ -945,9 +968,9 @@ Item {
               Layout.fillWidth: true
               spacing: root.gap
               Note {
-                text: root.lineState === "ours" ? "Hyprland loads your look itself, before Omarchy's switches: no flash of Omarchy's look after a reload, and Hyprland's config errors stay listed. Remove takes the three lines out of looknfeel.lua again."
+                text: root.lineState === "ours" ? "Hyprland loads your look itself, before Omarchy's switches: no flash of Omarchy's look after a reload, and Hyprland's config errors stay listed across reloads. Remove takes the three lines out of looknfeel.lua again."
                   : root.lineState === "theirs" ? "looknfeel.lua has a Tracery block that was changed since; it's left alone."
-                  : "Optional: three lines at the end of ~/.config/hypr/looknfeel.lua make Hyprland load your look itself. No flash of Omarchy's look after a reload, and Hyprland's config errors stay listed for whoever checks."
+                  : "Optional: three lines at the end of ~/.config/hypr/looknfeel.lua make Hyprland load your look itself. No flash of Omarchy's look after a reload, and Hyprland's config errors stay listed across reloads for whoever checks."
               }
               Button {
                 objectName: "line"
