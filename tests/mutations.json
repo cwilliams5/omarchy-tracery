@@ -241,8 +241,8 @@
   {
     "name": "r1-empty-look-evals",
     "file": "Service.qml",
-    "find": "    if (reason === \"config reloaded\" && root.lastAppliedEmpty && empty) {",
-    "replace": "    if (false) {",
+    "find": "    if (empty && (root.lastAppliedEmpty || root.nothingInHyprland())) {",
+    "replace": "    if (empty && root.nothingInHyprland() && false) {",
     "why": "an empty look still evals after every reload, emptying config errors (R1-M2)",
     "nested": true
   },
@@ -383,8 +383,8 @@
   {
     "name": "r2-look-before-answer",
     "file": "Service.qml",
-    "find": "      root.writeLookFile(root.lastGoodLook)\n",
-    "replace": "",
+    "find": "      root.lastGoodLook = request.look || \"\"\n      root.writeLookFile(root.lastGoodLook)\n",
+    "replace": "      root.lastGoodLook = request.look || \"\"\n",
     "why": "the line's file isn't the look Hyprland took (R2-F1)"
   },
   {
@@ -547,5 +547,26 @@
     "find": "  when: \"[ -e \\\"$XDG_RUNTIME_DIR/tracery/running\\\" ]\",",
     "replace": "  when: \"true\",",
     "why": "the menu row shows while Tracery isn't running"
+  },
+  {
+    "name": "r2-empty-start-evals",
+    "file": "Service.qml",
+    "find": "    return text === \"\" || /^applied 0(,|$)/.test(text)\n",
+    "replace": "    return false\n",
+    "why": "with nothing set, every shell start evals and empties Hyprland's config errors (R2 fit F6)"
+  },
+  {
+    "name": "r2-empty-stop-repls",
+    "file": "Service.qml",
+    "find": "    + \"s=; read -r s < \\\"$1/status\\\" 2>/dev/null; case \\\"$s\\\" in \\\"\\\"|\\\"applied 0\\\"|\\\"applied 0,\\\"*) exit 0 ;; esac; \"",
+    "replace": "    + \"\"",
+    "why": "with nothing set, every shell stop runs a repl and empties Hyprland's config errors (R2 fit F6)"
+  },
+  {
+    "name": "r2-empty-skip-no-lookfile",
+    "file": "Service.qml",
+    "find": "      root.writeLookFile(root.lastGoodLook)\n      return\n",
+    "replace": "      return\n",
+    "why": "a skipped empty look leaves an earlier session's look.lua for the line to load"
   }
 ]

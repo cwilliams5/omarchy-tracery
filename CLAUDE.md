@@ -291,10 +291,12 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   missing one skipped (rule 7); a request that would be a multiple of 1023
   bytes gets a space.
 - **`Service.qml`** sends one hyprctl at a time (latest wins, under
-  `timeout 5`): the chunk on start, on every `configreloaded` (skipped when
-  the look is empty and so was the last one: no eval, so Hyprland's config
-  errors stay listed), and when `tracery.json` settles (250 ms after a
-  change). "ok" means applied (it then reads the status file, not a
+  `timeout 5`): the chunk on start, on every `configreloaded`, and when
+  `tracery.json` settles (250 ms after a change). An empty look is never
+  sent when nothing of Tracery's is in Hyprland (the last look applied was
+  empty, or the status file is missing or says `applied 0`: the runtime
+  folder is new at each login), so with nothing set Tracery never evals and
+  Hyprland's config errors stay listed. "ok" means applied (it then reads the status file, not a
   `repl`, which would empty `hyprctl configerrors`); "reload needed" means
   a reload, and the `configreloaded` that follows applies the smaller look
   (one "reload needed" straight after Tracery's own reload stops instead of
@@ -305,9 +307,11 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   (held, state "waiting", while `misc:disable_autoreload` is on or the
   guard's state file exists). Three unanswered requests in a row, or a
   reload that fails, are notified once. On destruction (plugin off or
-  removed, shell restart) it waits 200 ms (an apply in flight), then
-  reloads Hyprland only if the `tracery` global sets something, and not
-  past the guard.
+  removed, shell restart) it waits 200 ms (an apply in flight), then up to
+  6 s for a new copy's marker (a shell restart or plugin update: the new
+  copy keeps the look, no reload, no flash), then, unless the status file
+  says nothing is applied, reloads Hyprland only if the `tracery` global
+  sets something, and not past the guard.
 - **Undo is a config reload**, measured 2026-11-25 in nested Hyprland: a
   reload takes 12-19 ms there (a near-empty config: a lower bound) and
   restores Omarchy's values exactly, including each leaf's "inherits from
@@ -519,8 +523,8 @@ Hyprland and re-applies them after every reload, so `omarchy plugin add
 optional line, documented in the README (as Transom does for Super+M),
 makes Hyprland load the settings itself on every reload once the shell is
 up, in the right order (before Omarchy's toggles), without the brief gap
-after each reload and without emptying `hyprctl configerrors`. (Every
-shell start and stop still evals once.)
+after each reload and without emptying `hyprctl configerrors`. (With a
+look set, each shell start still evals once and each stop runs one repl.)
 Rejected: a clone-and-`install.sh` project (no marketplace, as Sash), and a
 required config line (as Latch and Kumiko): the effects should work from a
 plain install. The marketplace's security baseline has no capability for

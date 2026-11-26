@@ -401,12 +401,21 @@ Item {
     }
     var empty = Generator.plan(root.settings, { leaves: root.leaves }).steps.length === 0
     var code = Generator.chunk(root.settings, { version: root.version, leaves: root.leaves })
-    // An empty look (no tracery.json, or nothing set) after a reload has
-    // nothing to put back: skip the eval, which would only empty Hyprland's
-    // list of config errors (R1-M2). It still runs once at start, to take off
-    // anything an earlier copy left.
-    if (reason === "config reloaded" && root.lastAppliedEmpty && empty) {
-      console.log("tracery: nothing to apply (config reloaded)")
+    // An empty look (no tracery.json, or nothing set) when nothing of
+    // Tracery's is in Hyprland: skip the eval, which would only empty
+    // Hyprland's list of config errors (R1-M2, R2 fit F6). Nothing is there
+    // when the last look applied was empty, or when the status file says no
+    // Tracery set anything in this session (none, or "applied 0"). When an
+    // earlier copy left a look, the file says so and the eval takes it off.
+    if (empty && (root.lastAppliedEmpty || root.nothingInHyprland())) {
+      console.log("tracery: nothing to apply (" + reason + ")")
+      root.applyState = "applied"
+      root.statusText = "nothing to apply"
+      root.lastAppliedEmpty = true
+      // The line's file says the same, so it never loads a look from an
+      // earlier session (R2-F1).
+      root.lastGoodLook = Generator.lookFile(root.settings, { version: root.version, leaves: root.leaves })
+      root.writeLookFile(root.lastGoodLook)
       return
     }
     var standIn = false
@@ -472,6 +481,14 @@ Item {
     path: root.runDir + "/status"
     blockAllReads: true
     printErrors: false
+  }
+  // True when the status file says nothing of Tracery's was applied in this
+  // session: there's none (the runtime folder is new at each login), or the
+  // last look set nothing ("applied 0", maybe with "stood down: ...").
+  function nothingInHyprland() {
+    statusFile.reload()
+    var text = String(statusFile.text() || "").trim()
+    return text === "" || /^applied 0(,|$)/.test(text)
   }
 
   Process {
@@ -857,6 +874,9 @@ Item {
     // look (R2-G2). Only when none comes is Tracery really off.
     + "n=0; while [ \"$n\" -lt \"$4\" ]; do t=; read -r t p < \"$1/running\" 2>/dev/null; "
     + "[ -n \"$t\" ] && [ \"$t\" != \"$2\" ] && exit 0; sleep 0.25; n=$((n + 1)); done; "
+    // Nothing of Tracery's in Hyprland by its status file: no repl at all,
+    // which would empty Hyprland's config errors (R2 fit F6).
+    + "s=; read -r s < \"$1/status\" 2>/dev/null; case \"$s\" in \"\"|\"applied 0\"|\"applied 0,\"*) exit 0 ;; esac; "
     + "q='type(rawget(_G, \"tracery\")) == \"table\" and (tracery.loaded_by == \"plugin\" or tracery.loaded_by == \"line\") and #tracery.keys > 0'; "
     + "r=$(timeout 3 hyprctl repl \"$q\" 2>/dev/null); "
     + "[ \"$r\" = true ] || exit 0; "

@@ -55,6 +55,10 @@ case "\$1" in
     [ -e "$dir/slow" ] && sleep 1
     reply=\$(cat "$dir/reply-eval" 2>/dev/null || echo ok)
     [ "\$reply" = ok ] && [ -e "$dir/reply-status" ] && mkdir -p "$dir/run/tracery" && cp "$dir/reply-status" "$dir/run/tracery/status"
+    # Otherwise "applied <steps>", as the real chunk writes it.
+    if [ "\$reply" = ok ] && [ ! -e "$dir/reply-status" ]; then
+      mkdir -p "$dir/run/tracery"; echo "applied \$(printf '%s' "\$2" | grep -o '{ key = "' | wc -l)" > "$dir/run/tracery/status"
+    fi
     echo "\$reply" ;;
   repl)
     echo "hyprctl repl \$2" >> "$dir/calls.txt"
@@ -134,7 +138,7 @@ st() { tt state | jq -r "$1"; }
 check() { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "not ok - $1"; echo "    got:  $2"; echo "    want: $3"; fail=1; fi; }
 for _ in $(seq 1 60); do [ "$(st .loaded 2>/dev/null)" = "true" ] && break; sleep 0.25; done
 
-evals() { tr -cd '\0' < "$dir/evals.bin" 2>/dev/null | wc -c; }
+evals() { [ -e "$dir/evals.bin" ] || { echo 0; return; }; tr -cd '\0' < "$dir/evals.bin" | wc -c; }
 last_eval() { python3 -c 'import sys; d=open(sys.argv[1],"rb").read().split(b"\0"); print(d[-2].decode())' "$dir/evals.bin"; }
 calls() { grep -c "^$1" "$dir/calls.txt" 2>/dev/null || true; }
 cfg="$home/.config/omarchy/tracery.json"
@@ -145,29 +149,29 @@ check "the service loads" "$(st .loaded)" "true"
 check "...and says it started, with its version" "$(grep -c 'tracery: started 0.1.0' "$dir/log.txt")" "1"
 check "the version matches manifest.json" "$(st .version)" "$(jq -r .version "$repo/manifest.json")"
 
-# No tracery.json: Omarchy's look, sent once (an empty look, which takes off
-# anything an earlier copy left).
+# No tracery.json, and no Tracery has set anything in this session (no
+# status file): nothing sent at all, so Hyprland's config errors stay
+# listed (R2 fit F6).
 settle
-check "no settings file: the defaults are applied once" "$(evals),$(st .moves),$(st .state)" "1,omarchy,applied"
-check "...and the empty look sets nothing" "$(last_eval | grep -c 'hl.animation')" "0"
-check "...and no repl after it (every repl empties Hyprland's config errors, R1-M2)" "$(calls 'hyprctl repl')" "0"
+check "no settings file, nothing applied before: no eval, no repl" "$(evals),$(calls 'hyprctl repl'),$(st .moves),$(st .state)" "0,0,omarchy,applied"
+check "...and the line's file holds the empty look (never an earlier session's)" "$(grep -c 'local steps = {' "$home/.local/state/tracery/look.lua" 2>/dev/null),$(grep -c '{ key = "' "$home/.local/state/tracery/look.lua" 2>/dev/null)" "1,0"
 
 # A settings file appears through the command: saved, watched, applied.
 check "set saves a change" "$(tt setting motion.moves '"spring"')" "saved"
 settle
 check "...the file has it, with the version" "$(file .motion.moves),$(file .version)" '"spring",1'
 check "...and reading it back notes nothing (version is Tracery's own)" "$(st .notes)" "0"
-check "...and it's applied" "$(evals),$(last_eval | grep -c 'leaf = "windowsMove"')" "2,1"
+check "...and it's applied" "$(evals),$(last_eval | grep -c 'leaf = "windowsMove"')" "1,1"
 
 # Edited by hand: applied once the file settles.
 printf '{"motion": {"moves": "spring", "workspaces": "slide"}, "tiled": {"glow": {"enabled": true}}, "_mine": 1}\n' > "$cfg"
 settle 0.9
-check "a hand edit is applied" "$(evals),$(last_eval | grep -c 'leaf = "workspaces"'),$(last_eval | grep -c 'decoration = { glow')" "3,1,1"
+check "a hand edit is applied" "$(evals),$(last_eval | grep -c 'leaf = "workspaces"'),$(last_eval | grep -c 'decoration = { glow')" "2,1,1"
 check "...an unknown key is a note, not a problem" "$(st .notes),$(st .problem)" "1,"
 
 # Every config reload starts Hyprland's Lua afresh: apply again.
 tt reloaded >/dev/null; settle 0.4
-check "a config reload applies the look again" "$(evals)" "4"
+check "a config reload applies the look again" "$(evals)" "3"
 
 # The new look sets less: Hyprland says reload; Tracery reloads, and applies
 # after it.

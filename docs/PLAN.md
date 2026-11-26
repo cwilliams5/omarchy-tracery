@@ -508,6 +508,13 @@ and config errors.
   tests/widget.test.sh; `next-look` documented, `nextLook` is the command;
   no i18n (later); PanelModel.js claimed node-tested (no test).
   Fixed: a change to motion/tiled/floating drops the look's name; the `--enable` warning reads `$HOME/.config/omarchy/shell.json`; a failed undo says why; the scratchpad path is gone; C5 says `nextLook`; PanelModel.js now has tests/panelmodel.test.js (which found the per-app list offering "Pop in on the spring", which tracery.json refuses: removed). "Add an open app" refreshes Hyprland's window list on open and falls back to the Wayland app id. Backups: the docs say "a backup" (the file before Tracery's change); i18n later.
+- [x] R2-G7 (medium, verified by the fit reviewer, its F6): even with
+  nothing set, every shell start (an eval) and stop (a repl) emptied
+  `hyprctl configerrors`. Fixed: the status file decides; an empty look is
+  never sent when it's missing or says `applied 0` (and the line's file is
+  still written, so it never holds an earlier session's look), and the
+  teardown skips its repl. Tests: service (no eval, no repl, the empty look
+  file); three mutants.
 - [x] R2-G6 (tests): the panel's wheel, keyboard and layout untested; the
   screenshot script can't scroll; no shipped look may loop (rule 6) but
   nothing checks; the widget's lookup timer never stopping survives; no
