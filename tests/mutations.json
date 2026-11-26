@@ -347,8 +347,8 @@
   {
     "name": "d-no-stand-aside",
     "file": "Service.qml",
-    "find": "    if (root.settings !== null && loaded === \"line \" + Generator.lookSig(",
-    "replace": "    if (false && loaded === \"line \" + Generator.lookSig(",
+    "find": "    if (root.settings !== null && fresh && loaded[1] === Generator.lookSig(",
+    "replace": "    if (false && fresh && loaded[1] === Generator.lookSig(",
     "why": "the service evals after every reload even with the line (config errors emptied)"
   },
   {
@@ -638,5 +638,41 @@
     "find": "  else if (list.length >= MAX_PROFILES) return { ok: false, why: \"there are already \" + MAX_PROFILES + \" profiles; delete one first\" }\n",
     "replace": "",
     "why": "more profiles saved than the file may hold (it then reads as a problem)"
+  },
+  {
+    "name": "r3-reload-keeps-old-look",
+    "file": "Service.qml",
+    "find": "      if (typeof request.lookText === \"string\") {",
+    "replace": "      if (false) {",
+    "why": "with the startup line, a change that takes something away never applies (R3-H1)",
+    "nested": true
+  },
+  {
+    "name": "r3-stale-note-trusted",
+    "file": "Service.qml",
+    "find": "    var fresh = !!loaded && Math.abs(Date.now() / 1000 - parseInt(loaded[2], 10)) <= 5\n",
+    "replace": "    var fresh = !!loaded\n",
+    "why": "a note from an earlier load makes the service stand aside when the line didn't load the look"
+  },
+  {
+    "name": "r3-old-note-kept",
+    "file": "Generator.js",
+    "find": "    \"  if run and run ~= \\\"\\\" then os.remove(run .. \\\"/tracery/loaded\\\") end\",\n",
+    "replace": "",
+    "why": "a line load that stops short leaves the earlier load's note"
+  },
+  {
+    "name": "r3-no-after-load",
+    "file": "Generator.js",
+    "find": "    if (step.afterLoad) fields.push(\"after_load = true\")\n",
+    "replace": "",
+    "why": "with the line, Omarchy's floating setup keeps its shadow over Tracery's (R3-M1)"
+  },
+  {
+    "name": "r3-sig-full-copy",
+    "file": "Generator.js",
+    "find": "fields.push(\"sig = \" + luaString(hash(JSON.stringify(step.args))))",
+    "replace": "fields.push(\"sig = \" + luaString(JSON.stringify(step.args)))",
+    "why": "each rule written twice: the largest looks don't fit one hyprctl argument (R3-L2)"
   }
 ]

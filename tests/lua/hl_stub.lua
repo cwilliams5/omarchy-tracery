@@ -210,6 +210,17 @@ function hl.get_config(key)
   return 0
 end
 
+-- hl.on(event, fn): Hyprland's Lua events (LuaEventHandler.cpp); run.lua's
+-- event:<name> fires them.
+M.events = {}
+function hl.on(name, fn)
+  if type(name) ~= "string" or type(fn) ~= "function" then err("hl.on: bad arguments"); return nil end
+  M.events[name] = M.events[name] or {}
+  local list = M.events[name]
+  list[#list + 1] = fn
+  return { event = name }
+end
+
 function hl.version()
   return M.version
 end

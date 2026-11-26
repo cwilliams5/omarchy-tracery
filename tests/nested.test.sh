@@ -263,6 +263,45 @@ import sys
 p = sys.argv[1]; s = open(p).read().replace('hl.config({ general = { not_an_option = 1 } })\n', ''); open(p, 'w').write(s)
 PY
 sleep 1
+# With the line, taking something away still applies (R3-H1): workspace
+# switches back to Omarchy's, then nothing set at all, then the whole look
+# back. (After each apply, a moment for the line's file to be written.)
+cp "$cfgfile" "$dir/full.json"
+reloads=$(grep -c "take off what the new look doesn't set" "$dir/log.txt")
+jq '.motion.workspaces = "omarchy"' "$dir/full.json" > "$dir/t.json" && cat "$dir/t.json" > "$cfgfile"
+fewer() { a=$(applied); [ "$a" != none ] && [ "$a" -lt 11 ]; }
+wait_for 6 fewer
+n=$(applied)
+check "with the line, taking a setting away applies (one reload, then the smaller look)" \
+  "$([ "$n" != none ] && [ "$n" -lt 11 ] && echo fewer),$(anim workspaces | jq -r .e),$(( $(grep -c "take off what the new look doesn't set" "$dir/log.txt") - reloads ))" "fewer,false,1"
+sleep 0.5; h reload >/dev/null; wait_for 5 by_line
+check "...and from the next reload the line loads that look" "$(loaded_by),$(applied)" "line,$n"
+echo '{}' > "$cfgfile"
+wait_for 6 is_applied 0
+check "...nothing set at all: Omarchy's look" "$(applied),$(anim windowsMove)" "0,$OMARCHY_MOVE"
+cat "$dir/full.json" > "$cfgfile"
+wait_for 10 is_applied 11
+check "...and the whole look back" "$(applied)" "11"
+sleep 0.5; h reload >/dev/null; wait_for 5 by_line
+check "...the line loads it again" "$(loaded_by),$(applied)" "line,11"
+
+# A workspace saved as floating: Omarchy's floating setup runs after the
+# line while the config loads and sets its own shadow; the line styles it
+# again once the config has loaded (R3-M1).
+jq '.floating.shadow = {"enabled": true, "range": 33, "colors": ["red"], "opacity": 0.5}' "$cfgfile" > "$dir/t.json" && cat "$dir/t.json" > "$cfgfile"
+sleep 1.2; h reload >/dev/null; wait_for 5 by_line
+check "...a look with a shadow style: the line loads it" "$(loaded_by)" "line"
+# Saved as Omarchy's layout toggle saves it: a file its config loads. An
+# empty workspace, so no window changes its floating state at the load (that
+# would make Tracery apply again by eval and hide what the line does).
+mkdir -p "$home/.local/state/omarchy/workspace-layouts"
+printf 'o.workspace_mode({ workspace = "7", mode = "floating" })\n' > "$home/.local/state/omarchy/workspace-layouts/7.lua"
+h reload >/dev/null; sleep 0.5; wait_for 5 by_line
+check "with the line and a saved floating workspace, Tracery's shadow style survives the reload" "$(loaded_by),$(opt decoration:shadow:range .int),$(opt decoration:shadow:enabled .bool)" "line,33,true"
+rm -f "$home/.local/state/omarchy/workspace-layouts/7.lua"
+cat "$dir/full.json" > "$cfgfile"
+wait_for 10 is_applied 11; h reload >/dev/null; sleep 0.5; wait_for 5 by_line
+
 # The shell crashes with the line in place: its marker stays, but the
 # line sees its shell is gone and loads nothing at the next reload (R2-F2).
 kill -9 "$qs_pid"; qs_pid=""; sleep 0.3

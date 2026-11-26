@@ -544,6 +544,55 @@ and config errors.
   mutants for Panel.qml, MenuRow.js, Looks.js, PanelModel.js.
   Done: real wheel/keyboard/layout checks; screenshots scroll; a test that no shipped look loops; the widget says when it stops looking; mutants for Panel.qml, BarWidget.qml, PanelModel.js, Looks.js, MenuRow.js (20 new).
 
+## Strict review, round 3 (2026-11-26)
+
+Reports: `~/Work/tracery-review/tracery-review3-safety.md`,
+`tracery-review3-fit.md`. Reviewed tree: da6a946 (after C3-C5).
+
+Safety (passes the rice review's failure classes; one high in the line):
+
+- [ ] R3-H1 (high, verified by the reviewer in nested Hyprland, confirmed
+  by reading `Service.qml` handleReply): with the startup line, a change
+  that takes something away never applies. "reload needed" reloads while
+  `look.lua` still holds the previous look (written only after an "ok"),
+  the line loads it back, the next "reload needed" is stopped as a loop;
+  stuck across shell restarts, and every later reload gets an extra
+  reload and eval. Fix: the reload for "reload needed" first writes the
+  empty look to `look.lua` (in the same shell command, before the
+  reload), so the line loads nothing and the new look is applied by eval
+  on a clean state, then written on its "ok".
+- [ ] R3-M1 (medium, verified): with the line and a workspace saved as
+  floating, Omarchy's `set_up_floating` (run during config load, after
+  `looknfeel.lua`) replaces Tracery's shadow style at every reload, and
+  Tracery reports "applied". Fix: the line's chunk re-runs the shadow step
+  on Hyprland's `config.reloaded` Lua event (`hl.on`), after the whole
+  config has loaded.
+- [ ] R3-L1 (low, verified): Try it cut short by a plugin reload leaves the
+  window maximized; toggling twice goes wrong if the window changes
+  during the hold. Fix: `set` then `unset`, the address kept by the
+  service, an `unset` on teardown.
+- [ ] R3-L2 (low, verified): the chunk is one argv item; over 128 KiB
+  (about 40 apps with long non-Latin classes) the command can't start, with
+  no watchdog and "applied" shown. Fix: a start watchdog that reports it;
+  rule signatures as hashes, not a second copy; a size check in the
+  generator.
+- [ ] R3-L3 (low, verified): with 20 profiles saved, wearing a look drops
+  hand-tuned settings silently. Fix: "My own settings" doesn't count
+  toward the 20.
+- [ ] R3-L4 (low): the teardown gives up silently when the guard holds or
+  Hyprland doesn't answer. Fix: say so.
+- [ ] R3-L5 (low): the status file keeps "applied N" after a rollback (fails
+  safe: one more check); two services at once can remove each other's
+  marker (not a supported setup). Accepted, documented.
+- [ ] R3 nits: `HOME` outside the `pcall` in the line; the `~/.cache`
+  fallback for the runtime folder; `looknfeel.lua.tracery-backup` left in
+  `~/.config/hypr` (backups move to `~/.local/state/tracery/`); imported
+  profiles keep unknown keys (pruned on import).
+- [ ] R3-T: the service test fakes the line; the nested test uses the line
+  only with an unchanged look and never a saved floating mode at reload;
+  Try it only on the happy path; the panel never presses "Load with
+  Hyprland". Add each.
+
 ## Findings to decide with Cody
 
 - **Decided with Cody, 2026-11-26:** the startup line stays optional for

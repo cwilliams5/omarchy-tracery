@@ -581,6 +581,16 @@ Item {
     if (request.kind === "apply") argv = argv.concat(["eval", request.code])
     else if (request.kind === "reload") {
       argv = ["sh", "-c", root.guardedReload, "sh"]
+      // A reload to take things off: the startup line's file is emptied
+      // first, in the same command, so the line can't load the old look
+      // back (R3-H1); the new look then goes in by eval on a clean state,
+      // and into the file on its "ok".
+      if (typeof request.lookText === "string") {
+        argv = ["sh", "-c", "mkdir -p \"${1%/*}\" && printf '%s' \"$2\" > \"$1.new\" && mv -f \"$1.new\" \"$1\"; " + root.guardedReload,
+          "sh", root.lookPath, request.lookText]
+        root.lookWritten = request.lookText
+        root.lastGoodLook = request.lookText
+      }
       root.reloadPending = true
     }
     else if (request.kind === "leaves") argv = argv.concat(["animations", "-j"])
@@ -688,7 +698,8 @@ Item {
         return
       }
       root.reloadedForApply = true
-      root.send({ kind: "reload", label: "reloading Hyprland to take off what the new look doesn't set" })
+      root.send({ kind: "reload", label: "reloading Hyprland to take off what the new look doesn't set",
+        lookText: Generator.lookFile(Settings.defaults(), { version: root.version, leaves: root.leaves }) })
       return
     }
     if (reply.indexOf("error:") !== 0) {
@@ -809,14 +820,17 @@ Item {
     else root.reloadedForApply = false
     // The startup line already loaded the current look: nothing to send (no
     // eval, so Hyprland's list of config errors stays as it was).
+    // The line's note: "line <fingerprint> <unix time of the load>". Only a
+    // fresh one counts (a few seconds: this event follows the load), and it
+    // isn't cleared, so two events close together both see it.
     loadedFile.reload()
-    var loaded = String(loadedFile.text() || "").trim()
-    if (loaded !== "") loadedFile.setText("")
-    if (root.settings !== null && loaded === "line " + Generator.lookSig(root.settings, { version: root.version, leaves: root.leaves })) {
+    var loaded = /^line (\S+) (\d+)$/.exec(String(loadedFile.text() || "").trim())
+    var fresh = !!loaded && Math.abs(Date.now() / 1000 - parseInt(loaded[2], 10)) <= 5
+    if (root.settings !== null && fresh && loaded[1] === Generator.lookSig(root.settings, { version: root.version, leaves: root.leaves })) {
       console.log("tracery: the startup line loaded the look; nothing to send")
       root.applyState = "applied"
       root.reloadedForApply = false
-      root.lastAppliedEmpty = false
+      root.lastAppliedEmpty = Generator.plan(root.settings, { leaves: root.leaves }).steps.length === 0
       root.readStatus()
       return
     }

@@ -58,7 +58,10 @@ test("with Tracery running, it applies the look, as the line, and says which loo
   assert.deepStrictEqual(r.errors, [])
   assert.strictEqual(r.tracery.loaded_by, "line")
   assert.deepStrictEqual(r.tracery.keys, ["anim:windowsMove", "anim:workspaces", "opt:decoration.glow", "anim:glowangle"])
-  assert.strictEqual(fs.readFileSync(path.join(rt, "tracery/loaded"), "utf8"), "line " + G.lookSig(LOOK, META) + "\n")
+  const note = fs.readFileSync(path.join(rt, "tracery/loaded"), "utf8")
+  assert.match(note, /^line \S+ \d+\n$/)
+  assert.strictEqual(note.split(" ")[1], G.lookSig(LOOK, META))
+  assert.ok(Math.abs(Number(note.trim().split(" ")[2]) - Date.now() / 1000) < 5, "the time of the load")
   assert.strictEqual(fs.readFileSync(path.join(rt, "tracery/status"), "utf8"), "applied 4\n")
 })
 
@@ -157,4 +160,32 @@ test("a looknfeel.lua that ends in return is refused, and left alone (R2-F5)", (
     assert.match(r.why, /return/)
   }
   assert.strictEqual(L.add("x = { returns = 1 }\n").ok, true, "a word starting with return isn't one")
+})
+
+test("with the line, Omarchy's floating setup can't keep Tracery's shadow style: it's styled again once the config has loaded (R3-M1)", () => {
+  const styled = S.read('{"floating": {"shadow": {"enabled": true, "range": 33, "power": 2, "colors": ["red"], "opacity": 0.5}}}').settings
+  // The line loads the look, then Omarchy's set_up_floating (it runs later
+  // in the same config load) sets its own shadow, then Hyprland fires
+  // config.reloaded.
+  const omarchyFloating = "{ decoration = { shadow = { enabled = true, range = 16, render_power = 3, color = \"rgba(00000035)\" } } }"
+  const before = run(["dofile:" + OMARCHY_LOOK, "dofile:" + lookFile(styled), "config:" + omarchyFloating], { HOME: home(), XDG_RUNTIME_DIR: runtime(true) })
+  assert.strictEqual(before.config["decoration.shadow.range"], 16, "Omarchy's setup ran after the line")
+  const after = run(["dofile:" + OMARCHY_LOOK, "dofile:" + lookFile(styled), "config:" + omarchyFloating, "event:config.reloaded"], { HOME: home(), XDG_RUNTIME_DIR: runtime(true) })
+  assert.strictEqual(after.config["decoration.shadow.range"], 33)
+  assert.strictEqual(after.config["decoration.shadow.render_power"], 2)
+  assert.strictEqual(after.config["decoration.shadow.enabled"], true, "Omarchy's switch stays on: Tracery never sets it (rule 5)")
+  assert.deepStrictEqual(after.errors, [])
+  // Without a shadow style there's nothing to do after the load.
+  const plain = run(["dofile:" + OMARCHY_LOOK, "dofile:" + lookFile(LOOK), "config:" + omarchyFloating, "event:config.reloaded"], { HOME: home(), XDG_RUNTIME_DIR: runtime(true) })
+  assert.strictEqual(plain.config["decoration.shadow.range"], 16)
+})
+
+test("a line load that stops short leaves no note from an earlier load", () => {
+  const rt = runtime(true)
+  fs.writeFileSync(path.join(rt, "tracery/loaded"), "line old 1\n")
+  // Tracery isn't running for this load (its marker gone): nothing loads,
+  // and the earlier note is gone too.
+  fs.rmSync(path.join(rt, "tracery/running"))
+  run(["dofile:" + OMARCHY_LOOK, "dofile:" + lookFile(LOOK)], { HOME: home(), XDG_RUNTIME_DIR: rt })
+  assert.strictEqual(fs.existsSync(path.join(rt, "tracery/loaded")), false)
 })

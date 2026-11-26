@@ -322,6 +322,11 @@ function plan(settings, env) {
       key: "opt:decoration.shadow",
       unless: [TOGGLES.animationsOff],
       kind: "config",
+      // Omarchy's floating setup (workspace-modes.lua set_up_floating)
+      // runs after looknfeel.lua while the config loads, when a workspace
+      // is saved as floating, and sets its own shadow: the startup line
+      // styles it again once the whole config has loaded (R3-M1).
+      afterLoad: true,
       needs: ["decoration.shadow.range", "decoration.shadow.render_power", "decoration.shadow.color"],
       table: { decoration: { shadow: {
         range: int(fShadow.range, 1, 60, 16),
@@ -525,11 +530,32 @@ var PRELUDE = [
   "  end"
 ].join("\n")
 
-// The chunk for `hyprctl eval`. meta.version: Tracery's version; meta.leaves:
-// the animation leaves this Hyprland has (null: assume all).
 // A short fingerprint of what a look sets (its plan and Tracery's version),
 // the same whether the service or the startup line applies it, so the
 // service can tell the line already loaded the current look.
+// A 53-bit hash of text, as 14 hex digits (cyrb53, public domain): a
+// window rule's fingerprint, so a changed rule can be told from an
+// unchanged one without writing the rule a second time (R3-L2).
+function hash(text) {
+  var h1 = 0xdeadbeef, h2 = 0x41c6ce57
+  for (var i = 0; i < text.length; i++) {
+    var c = text.charCodeAt(i)
+    h1 = Math.imul(h1 ^ c, 2654435761)
+    h2 = Math.imul(h2 ^ c, 1597334677)
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909)
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909)
+  var n = 4294967296 * (2097151 & h2) + (h1 >>> 0)
+  return ("00000000000000" + n.toString(16)).slice(-14)
+}
+
+// The largest chunk sent: one argument to hyprctl, which Linux limits to
+// 128 KiB (MAX_ARG_STRLEN). Settings' own limits keep a look far below it
+// (50 apps of up to 128 characters); a bigger one is refused, not sent.
+var MAX_CHUNK = 120000
+
+// The chunk for `hyprctl eval`. meta.version: Tracery's version; meta.leaves:
+// the animation leaves this Hyprland has (null: assume all).
 function lookSig(settings, meta) {
   var p = plan(settings, { leaves: meta && meta.leaves })
   var text = (meta && typeof meta.version === "string" ? meta.version : "0") + "\n" + JSON.stringify(p)
@@ -562,7 +588,8 @@ function chunk(settings, meta) {
     if (step.needs) fields.push("needs = " + luaValue(step.needs))
     if (step.minVersion) fields.push("min_version = " + luaValue(step.minVersion))
     // A rule's content, to tell an unchanged rule from a changed one.
-    if (step.kind === "rule") fields.push("sig = " + luaString(JSON.stringify(step.args)))
+    if (step.kind === "rule") fields.push("sig = " + luaString(hash(JSON.stringify(step.args))))
+    if (step.afterLoad) fields.push("after_load = true")
     lines.push("    { " + fields.join(", ") + ", run = function()")
     lines.push("      " + stepBody(step))
     lines.push("    end },")
@@ -609,6 +636,17 @@ function chunk(settings, meta) {
   lines.push("      if not ok then failed[#failed + 1] = step.key .. \": \" .. tostring(err) end")
   lines.push("    end")
   lines.push("  end")
+  if (line) {
+    // Steps to run again once the whole config has loaded (R3-M1), on
+    // Hyprland's config.reloaded event; kept in `tracery` so the
+    // subscription lives as long as this Lua state.
+    lines.push("  local later = {}")
+    lines.push("  for _, step in ipairs(wanted) do if step.after_load then later[#later + 1] = step end end")
+    lines.push("  if #later > 0 and type(hl.on) == \"function\" then")
+    lines.push("    local ok_on, sub = pcall(hl.on, \"config.reloaded\", function() for _, step in ipairs(later) do pcall(step.run) end end)")
+    lines.push("    if ok_on then tracery.after_load = sub end")
+    lines.push("  end")
+  }
   lines.push("  tracery.status = \"applied \" .. #keys")
   lines.push("    .. (#skipped > 0 and (\", stood down: \" .. table.concat(skipped, \", \")) or \"\")")
   lines.push("    .. (#missing > 0 and (\", not in this Hyprland: \" .. table.concat(missing, \", \")) or \"\")")
@@ -622,7 +660,9 @@ function chunk(settings, meta) {
     // Which look the line loaded, for the service: it stands aside when
     // that's the current one (no eval after the reload).
     lines.push("    local loaded = io.open(run .. \"/tracery/loaded\", \"w\")")
-    lines.push("    if loaded then loaded:write(\"line \", look, \"\\n\") loaded:close() end")
+    // With the time of the load: the service trusts only a fresh note, and
+    // keeps it, so two config-reloaded events close together both see it.
+    lines.push("    if loaded then loaded:write(\"line \", look, \" \", tostring(os.time()), \"\\n\") loaded:close() end")
   }
   lines.push("  end")
   if (!line) lines.push("  if #failed > 0 then error(\"tracery: \" .. table.concat(failed, \"; \"), 0) end")
@@ -663,6 +703,8 @@ function lookFile(settings, meta) {
     "-- again on every change; edits here are lost.",
     "do",
     "  local run = os.getenv(\"XDG_RUNTIME_DIR\")",
+    // An earlier load's note goes first: a load that stops short leaves none.
+    "  if run and run ~= \"\" then os.remove(run .. \"/tracery/loaded\") end",
     "  local marker = run and run ~= \"\" and io.open(run .. \"/tracery/running\", \"r\")",
     "  if not marker then return end",
     "  local text = marker:read(\"l\") or \"\"",
@@ -684,6 +726,8 @@ function lookFile(settings, meta) {
 if (typeof module !== "undefined") {
   module.exports = {
     lookSig: lookSig,
+    hash: hash,
+    MAX_CHUNK: MAX_CHUNK,
     lookFile: lookFile,
     CURVES: CURVES,
     TOGGLES: TOGGLES,

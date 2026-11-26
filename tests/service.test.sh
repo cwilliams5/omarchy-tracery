@@ -439,13 +439,18 @@ printf '{"motion": {"moves": "spring", "workspaces": "slide"}}\n' > "$cfg"; sett
 lookfile="$home/.local/state/tracery/look.lua"
 sig=$(sed -n 's/^  local look = "\(.*\)"$/\1/p' "$lookfile" 2>/dev/null)
 check "the look file is written for the startup line, with the look's fingerprint" "$([ -s "$lookfile" ] && echo yes),$(grep -c 'loaded_by = "line"' "$lookfile"),$([ -n "$sig" ] && echo sig)" "yes,1,sig"
-n=$(evals); echo "line $sig" > "$dir/run/tracery/loaded"
+n=$(evals); echo "line $sig $(date +%s)" > "$dir/run/tracery/loaded"
 tt reloaded >/dev/null; settle 0.4
-check "after a reload the line loaded the current look: nothing sent (no eval)" "$(( $(evals) - n )),$(st .state),$(cat "$dir/run/tracery/loaded")" "0,applied,"
-echo "line 00000000-0" > "$dir/run/tracery/loaded"; n=$(evals)
+check "after a reload the line loaded the current look: nothing sent (no eval)" "$(( $(evals) - n )),$(st .state)" "0,applied"
+tt reloaded >/dev/null; settle 0.4
+check "...a second config-reloaded event straight after: still nothing sent" "$(( $(evals) - n ))" "0"
+echo "line $sig $(( $(date +%s) - 60 ))" > "$dir/run/tracery/loaded"; n=$(evals)
+tt reloaded >/dev/null; settle 0.4
+check "...a note from an earlier load (a minute old): Tracery applies" "$(( $(evals) - n ))" "1"
+echo "line 00000000-0 $(date +%s)" > "$dir/run/tracery/loaded"; n=$(evals)
 tt reloaded >/dev/null; settle 0.4
 check "...an older look from the line: Tracery applies the current one" "$(( $(evals) - n ))" "1"
-n=$(evals); tt reloaded >/dev/null; settle 0.4
+rm -f "$dir/run/tracery/loaded"; n=$(evals); tt reloaded >/dev/null; settle 0.4
 check "...no note from the line (it isn't there): applied as before" "$(( $(evals) - n ))" "1"
 mkdir -p "$home/.config/hypr"; cp /usr/share/omarchy/config/hypr/looknfeel.lua "$home/.config/hypr/looknfeel.lua"; cp "$home/.config/hypr/looknfeel.lua" "$dir/lnf-before"
 check "line add: the block goes at the end of looknfeel.lua, with a backup" "$(ipc line add),$(sleep 0.4; tail -1 "$home/.config/hypr/looknfeel.lua"),$(cmp -s "$dir/lnf-before" "$home/.config/hypr/looknfeel.lua.tracery-backup" && echo backup)" "added,-- <<< tracery <<<,backup"

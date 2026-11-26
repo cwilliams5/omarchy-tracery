@@ -341,3 +341,18 @@ test("a Hyprland whose version can't be read: steps that need a newer one are le
   assert.strictEqual(r.rules["tracery-floating-glow"], undefined)
   assert.match(r.tracery.status, /rule:floating-glow \(needs Hyprland 0\.57\.0\)/)
 })
+
+test("the largest look the settings allow stays well inside one hyprctl argument (R3-L2)", () => {
+  // 50 apps, each class 128 characters of three-byte UTF-8 (12 bytes of
+  // escapes per character), each with every per-app effect.
+  const s = JSON.parse(JSON.stringify(look({ "motion.moves": "spring", "tiled.glow.enabled": true, "tiled.border.enabled": true, "tiled.dim.enabled": true,
+    "floating.border.same": false, "floating.glow.same": false, "floating.dim.same": false, "floating.shadow.enabled": true })))
+  s.apps = []
+  for (let i = 0; i < 50; i++) s.apps.push({ class: String.fromCharCode(0x4e00 + i).repeat(128), open: "fade", animate: false, dim: false })
+  const text = G.chunk(s, { version: "0.1.0" })
+  assert.ok(text.length < G.MAX_CHUNK, String(text.length))
+  // Each rule is in it once: its fingerprint is a hash, not a second copy.
+  assert.strictEqual(text.split(G.luaString(s.apps[7].class)).length - 1, 1)
+  const r = run(["dofile:" + OMARCHY_LOOK, "eval:" + writeChunk(text)], { HOME: home() })
+  assert.deepStrictEqual(r.errors, [])
+})

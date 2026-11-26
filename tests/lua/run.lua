@@ -54,6 +54,14 @@ for _, a in ipairs(arg) do
     dofile(path)
   elseif kind == "eval" then
     replies[#replies + 1] = eval(read(path))
+  elseif kind == "event" then
+    -- Hyprland firing a Lua event (config.reloaded after a config load).
+    for _, fn in ipairs(stub.events[path] or {}) do fn() end
+  elseif kind == "config" then
+    -- Something else setting options (Omarchy's floating setup):
+    -- config:<lua table text>.
+    local fn = assert(load("return " .. path))
+    hl.config(fn())
   elseif a == "reload" then
     -- What a reload does to Tracery's view of things: a fresh Lua state.
     -- The stub's settings are reset too; the caller re-runs the config.
@@ -63,6 +71,7 @@ for _, a in ipairs(arg) do
     stub.errors = {}
     stub.rules = {}
     stub.rule_order = {}
+    stub.events = {}
   else
     error("unknown argument: " .. a)
   end
