@@ -204,3 +204,10 @@ test("no QML file has a native text input (Qt's reads the clipboard by itself; R
     assert.doesNotMatch(text, /\b(TextField|TextInput|TextEdit|TextArea)\s*\{/, file)
   }
 })
+
+test("an imported profile can't take the \"My own settings\" slot", () => {
+  const text = JSON.stringify({ "tracery-profile": 1, name: L.KEPT, motion: { moves: "spring" } })
+  const r = L.importText({}, text, S.readProfile)
+  assert.strictEqual(r.ok, true)
+  assert.strictEqual(r.name, L.KEPT + " 2")
+})

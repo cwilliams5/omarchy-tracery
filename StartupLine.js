@@ -36,10 +36,18 @@ function state(text) {
 
 // text: looknfeel.lua's contents, or null when there's none. Returns
 // { ok, changed, text } or { ok: false, why }.
-// Whether the file's last statement is a top-level `return` (a module
-// that returns a table): nothing may follow it.
+// Whether the file has a top-level `return` (a module that returns a
+// table): nothing may follow it, and a block appended after it stops the
+// whole file compiling (Hyprland then skips all of looknfeel.lua). Its last
+// line being a return, or any unindented line starting with one (a
+// multi-line `return {` ... `}`: R4-M1). A `return` inside a function is
+// indented in any file a person wrote; one that isn't makes this refuse,
+// which is safe: the README says how to add the lines by hand.
 function endsInReturn(text) {
   var lines = String(text).split("\n")
+  for (var j = 0; j < lines.length; j++) {
+    if (/^return\b/.test(lines[j])) return true
+  }
   for (var i = lines.length - 1; i >= 0; i--) {
     var line = lines[i].replace(/^\s+|\s+$/g, "")
     if (line === "" || line.indexOf("--") === 0) continue

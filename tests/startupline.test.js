@@ -195,3 +195,12 @@ test("the line never stops hyprland.lua, even with no HOME and no XDG_STATE_HOME
   const r = run(["dofile:" + config], { HOME: null, XDG_STATE_HOME: null, XDG_RUNTIME_DIR: runtime(true) })
   assert.ok(r.tree, "the run went on past the line")
 })
+
+test("a looknfeel.lua with a multi-line top-level return is refused too (R4-M1)", () => {
+  for (const text of ["local M = {}\nreturn {\n  a = 1,\n}\n", "return {\n  x = 1\n}\n-- end\n", "x = 1\nreturn M\n\n"]) {
+    const r = L.add(text)
+    assert.strictEqual(r.ok, false, JSON.stringify(text))
+  }
+  // A return inside a function (indented) is no top-level return.
+  assert.strictEqual(L.add("local function f()\n  return 1\nend\nhl.config({})\n").ok, true)
+})

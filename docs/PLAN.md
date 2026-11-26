@@ -654,6 +654,61 @@ Fit (passes the rice review's classes; the two newest features fail):
   Hyprland". Add each.
   Done: the line exercised with a shrinking look, a saved floating workspace and a restart in the nested test; Try it's failure paths in the service test.
 
+## Strict review, round 4 (2026-11-26)
+
+Reports: `~/Work/tracery-review/tracery-review4-safety.md`,
+`tracery-review4-fit.md`. Reviewed tree: 7a61180.
+
+Safety (passes every rice-review class; no critical or high):
+
+- [x] R4-M1 (medium, verified in nested): "line add" refuses a
+  looknfeel.lua whose last line is a `return`, but not one ending in a
+  multi-line `return { ... }`: the block lands after it, the file no longer
+  compiles, and Hyprland skips the whole of looknfeel.lua at every load
+  (and Tracery's eval then empties the error list). Fix: refuse any
+  top-level `return` (a line starting with it, unindented) as well as a
+  last line that is one.
+  Fixed (`StartupLine.endsInReturn`: any unindented `return` line, or a last line that is one). Test: node, three multi-line shapes refused, an indented return in a function allowed; mutant.
+- [x] R4-L1 (low-medium, verified): the line's note is trusted for 5 s, not
+  for one reload: the line removed by Tracery within 5 s of a load, the
+  next reload is skipped though the line no longer ran. Fix: removing the
+  line also removes the note; documented for hand edits.
+  Fixed: `line remove` clears the note (a blocking write, before the save that triggers the reload). Test: service. A hand removal within 5 s stays (documented in CLAUDE.md).
+- [x] R4-L2 (low, verified): R3-G8's check compares shadow size and power
+  only; a colour-only style (Tracery's defaults equal Omarchy's size and
+  power) is lost at the first Super+L. Fix: the chunk records the shadow
+  it set (size, power, colours, as Hyprland reads them back) and the check
+  compares all three; no record (the step stood down or is missing), no
+  check.
+  Fixed: the chunk writes `$XDG_RUNTIME_DIR/tracery/shadow` (size, power, colours as `hl.get_config` returns them: strings like `0x80FF0000`, checked in a nested Hyprland); the check compares all three with getoption's. Tests: node (the record, and none when not styled), service (colour-only replaced, as set, no record), nested (another window with the shadow intact sends nothing; a colour-only style comes back after Omarchy's set-up); mutant.
+- [x] R4-L3 (low, verified): with the line and tracery.json broken at
+  start-up, a reload loads an earlier session's look.lua while the notice
+  says Omarchy's look is shown. Fix: unreadable at start-up, the line's
+  file is emptied.
+  Fixed (`lineFileOmarchysIfNothingApplied`, from the unreadable branch). Test: service (started on a broken file: look.lua holds no look); mutant.
+- [x] R4-L4 (low): a `set` that times out is never undone; a failed `unset`
+  is reported as tried. Fix: unset after any set that may have landed; a
+  failed unset is said.
+  Fixed: a set with no answer is undone; a refused unset says "may still be maximized" (Super + Alt + F, Omarchy's maximize key); the watchdog's work is `tryTimeout()`. Tests: service (set hangs: set then unset; unset refused: said; the watchdog's put-back); three mutants.
+- [x] R4-L5 (low): look.lua has two writers (the file view after an "ok",
+  the reload's shell command) with nothing ordering them. Fix: one writer,
+  writes that block, so the empty file is in place before the reload goes.
+  Fixed: one writer, `blockWrites`; the reload's empty file goes through it.
+- [x] R4 nits: an imported profile could take the "My own settings" slot
+  (renamed now); the marker's read-then-remove races a new instance's
+  write in a plugin reload (both under `flock` now); the teardown blamed an
+  Omarchy update for auto-reload switched off by the user (reworded).
+  Fixed: imports named "My own settings" get a number (node test); the marker's write and the teardown's read-then-remove under `flock -w 2` on `$XDG_RUNTIME_DIR/tracery/lock`; the notice says "held (an Omarchy update, or auto-reload switched off)".
+- [x] R4 claims: "playing with a slider never reloads" (the floating
+  border's width and colours and the apps are window rules: a changed one
+  reloads once the slider stops); R2-F5, R3-G8 and the unreadable-file
+  sentence only partly true; the line's "no flash" holds when the line ran.
+  Fixed in CLAUDE.md: window-rule sliders reload once they stop; the line's guarantees hold when it ran (the 5 s note); R2-F5/R3-G8/the unreadable-file sentence now say what they do.
+- [x] R4-T: the shadow test sits outside L2's gap; the line removed right
+  after a load; multi-line returns; mutants that survived: the stood-down
+  shadow guard, Try it's watchdog put-back, the note's freshness widened.
+  Done: the colour-only shadow (service and nested), the line removed right after a load (service), multi-line returns (node), the reviewer's three survivors (the record replaces the stood-down guard: no record, no check, tested; the watchdog's put-back; the note's freshness, tested at 8 s).
+
 ## Findings to decide with Cody
 
 - **Decided with Cody, 2026-11-26:** the startup line stays optional for

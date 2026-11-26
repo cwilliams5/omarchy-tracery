@@ -220,15 +220,42 @@ check "...and put back" "$(fs)" "0"
 # the reload set floating up at load already.)
 h dispatch "hl.dsp.window.close({ window = \"address:$floaty\" })" >/dev/null; sleep 0.3
 h eval 'o.workspace_mode({ workspace = "1", mode = "dwindle" })' >/dev/null
-h reload >/dev/null; wait_for 5 shadow_back
+n=$(grep -c "applying (config reloaded)" "$dir/log.txt")
+reapplied() { [ "$(grep -c "applying (config reloaded)" "$dir/log.txt")" -gt "$n" ]; }
+h reload >/dev/null; wait_for 5 reapplied; wait_for 5 shadow_back
 h eval 'o.workspace_mode({ workspace = "8", mode = "floating" })' >/dev/null; sleep 0.3
 check "an empty workspace floated: Omarchy's set-up took the shadow over" "$(opt decoration:shadow:range .int)" "16"
 "$nested" window lonely 8 >/dev/null
 wait_for 3 shadow_back
 check "...a window opening there brings Tracery's shadow style back (R3-G8)" "$(opt decoration:shadow:range .int)" "33"
-lonely=$(h clients -j | jq -r '.[] | select(.title == "lonely") | .address')
-h dispatch "hl.dsp.window.close({ window = \"address:$lonely\" })" >/dev/null
+# Another window there, Tracery's shadow as it set it: nothing sent (the
+# chunk's record matches what getoption reads back, colours included).
+n=$(grep -c "replaced the shadow" "$dir/log.txt")
+"$nested" window lonely2 8 >/dev/null; sleep 1
+check "...another window there, the shadow as Tracery set it: nothing sent (R4-L2)" "$(( $(grep -c "replaced the shadow" "$dir/log.txt") - n ))" "0"
+for t in lonely lonely2; do
+  a=$(h clients -j | jq -r --arg t "$t" '.[] | select(.title == $t) | .address')
+  h dispatch "hl.dsp.window.close({ window = \"address:$a\" })" >/dev/null
+done
 h eval 'o.workspace_mode({ workspace = "8", mode = "dwindle" })' >/dev/null
+# A colour-only style (size and power as Omarchy's): still told apart (R4-L2).
+cp "$cfgfile" "$dir/before-colour.json"
+jq '.floating.shadow = {"enabled": true, "range": 16, "power": 3, "colors": ["#ff0000"], "opacity": 0.5}' "$cfgfile" > "$dir/t.json" && cat "$dir/t.json" > "$cfgfile"
+red() { opt decoration:shadow:color .gradient | grep -qi 'ff0000'; }
+wait_for 5 red
+# (hyprctl reload answers before the reload is done: wait for Tracery's
+# apply after it, so the float below lands in the fresh Lua state.)
+n=$(grep -c "applying (config reloaded)" "$dir/log.txt")
+h reload >/dev/null; wait_for 5 reapplied; wait_for 5 red
+h eval 'o.workspace_mode({ workspace = "9", mode = "floating" })' >/dev/null; sleep 0.3
+check "a colour-only shadow style: Omarchy's set-up took it over" "$(red && echo red || echo omarchy)" "omarchy"
+"$nested" window tinted 9 >/dev/null
+wait_for 3 red
+check "...a window opening there brings Tracery's colour back" "$(red && echo red || echo omarchy)" "red"
+a=$(h clients -j | jq -r '.[] | select(.title == "tinted") | .address')
+h dispatch "hl.dsp.window.close({ window = \"address:$a\" })" >/dev/null
+h eval 'o.workspace_mode({ workspace = "9", mode = "dwindle" })' >/dev/null
+cat "$dir/before-colour.json" > "$cfgfile"; wait_for 5 shadow_back
 
 # An app of its own (B6): never dims. The class has a dot and a dash, so a
 # real RE2 (Hyprland's) checks the escaping: it matches itself only.
@@ -256,7 +283,7 @@ h eval 'hl.config({ misc = { disable_autoreload = true }, debug = { suppress_err
 tt service false >/dev/null; sleep 1
 check "turned off while Omarchy's guard holds reloads: no reload, the guard's values kept" \
   "$(applied),$(opt misc:disable_autoreload .bool),$(opt debug:suppress_errors .bool)" "11,true,true"
-check "...and that's said (R3-L4)" "$(grep -c "holding Hyprland's reloads" "$dir/calls.txt")" "1"
+check "...and that's said (R3-L4)" "$(grep -c "Hyprland's reloads are held" "$dir/calls.txt")" "1"
 h reload >/dev/null; wait_for 5 is_applied none
 check "...the next reload takes the look off" "$(applied)" "none"
 tt service true >/dev/null
@@ -352,8 +379,8 @@ start_qs
 wait_for 10 is_applied 11
 check "the shell back: so is the look" "$(applied)" "11"
 
-grep -v "holding Hyprland's reloads" "$dir/calls.txt" | sed 's/^/# CALL /'
-check "no notifications along the way but the one turning off during an update gives (R3-L4)" "$(grep -vc "holding Hyprland's reloads" "$dir/calls.txt" 2>/dev/null)" "0"
+grep -v "Hyprland's reloads are held" "$dir/calls.txt" | sed 's/^/# CALL /'
+check "no notifications along the way but the one turning off during an update gives (R3-L4)" "$(grep -vc "Hyprland's reloads are held" "$dir/calls.txt" 2>/dev/null)" "0"
 if grep -E "ReferenceError|TypeError|is not defined|Cannot assign|Unable to assign|Failed to load" "$dir/log.txt" >/dev/null; then
   echo "not ok - QML errors in the log"; grep -E "ReferenceError|TypeError|is not defined|Cannot assign|Unable to assign|Failed to load" "$dir/log.txt" | head -10; fail=1
 fi

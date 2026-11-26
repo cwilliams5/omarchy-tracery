@@ -280,7 +280,8 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   reads it into a full set of values plus problems (a bad value keeps that
   key's last good value, or its default at start-up, and pauses saving)
   and notes (unknown keys, kept on save). An unreadable file gives nothing
-  to apply: the look in Hyprland stays as it was (Omarchy's, at start-up).
+  to apply: the look in Hyprland stays as it was (Omarchy's, at start-up,
+  when the startup line's file is emptied too, R4-L3).
 - **`Generator.js`** turns the values into a *plan* (curves, then steps:
   each an animation leaf or an option group, with the toggles that make it
   stand down) and the plan into one Lua chunk. Only "omarchy" choices add
@@ -331,8 +332,10 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   its parent" state, which no in-place reset can recreate (`hl.animation`
   always marks a leaf overridden, and Lua can't read animation leaves
   back). Re-applied 25 ms after a reload command. Settings changes that
-  only add or change values apply in place, so playing with a slider never
-  reloads. (Tracery's three curves stay defined after an undo: Lua config
+  only add or change values apply in place, so most sliders never reload;
+  one that changes a window rule (the floating border's width or colours,
+  an app's own style) reloads once it stops, since a re-made rule adds to
+  the old one. (Tracery's three curves stay defined after an undo: Lua config
   reloads never remove curves. Inert.)
 - **The startup line** (optional, PLAN D): three lines at the end of
   `looknfeel.lua` load `~/.local/state/tracery/look.lua` (all of it in
@@ -348,16 +351,22 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   (deleting the last load's note first); when that's fresh (5 s) and the
   current look, the service sends nothing after the reload: no eval
   (config errors stay listed), no flash of Omarchy's look, and Omarchy's
-  toggles load after it. A change that takes something away still costs
+  toggles load after it. (All of this when the line ran in that reload:
+  the note is trusted for 5 s, and removing the line through Tracery clears
+  it; a line taken out by hand within 5 s of a load is the one gap.) A
+  change that takes something away still costs
   one reload with Omarchy's look for a moment: that reload empties
   `look.lua` first (R3-H1: the line would load the old look back), and the
   new look goes in by eval, then into the file. Omarchy's floating set-up
   runs after `looknfeel.lua` when a workspace is saved as floating, and
   sets its own shadow: the line styles it again on Hyprland's
   `config.reloaded` Lua event (`hl.on`, R3-M1). A window that floats or
-  opens while Tracery styles the shadow makes the service read the two
-  shadow options (`getoption`, which leaves the error list alone) and
-  apply again only if Omarchy replaced them (R3-G8).
+  opens while Tracery styles the shadow makes the service read the shadow's
+  size, power and colours (`getoption`, which leaves the error list alone)
+  and compare them with the chunk's record of what it set
+  (`$XDG_RUNTIME_DIR/tracery/shadow`, as Hyprland read them back): it
+  applies again only when they differ (R3-G8, R4-L2). No record (the
+  shadow step stood down or is missing), no check.
 - **The panel and the widget** edit `tracery.json` only through the
   service (`setSetting`, `wearLook`, `wearProfile`, `saveProfile`,
   `setIcon`, `setMenuRow`), so every change gets the same checks as a hand
@@ -384,6 +393,11 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   teardown in between puts it back too), then reopens the panel. Never a
   fullscreen window; nothing without a focused one; a watchdog ends a try
   that hangs.
+- **`look.lua` has one writer** (a blocking file write, so the emptied file
+  is in place before the reload that follows it, R4-L5); the running
+  marker is written and removed under `flock` on the runtime folder's
+  lock, since a plugin reload runs the old copy's teardown and the new
+  copy's start at once.
 - **The panel** sits at the right, with nothing dimming the screen, so the
   windows being styled stay in sight (R3-G6); messages wrap under the
   header; profiles are a dropdown; every button is reachable by Tab, and

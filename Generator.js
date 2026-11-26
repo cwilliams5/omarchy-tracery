@@ -656,6 +656,23 @@ function chunk(settings, meta) {
   lines.push("  if run and run ~= \"\" then")
   lines.push("    local file = io.open(run .. \"/tracery/status\", \"w\")")
   lines.push("    if file then file:write(tracery.status .. (#failed > 0 and (\", failed: \" .. table.concat(failed, \"; \")) or \"\"), \"\\n\") file:close() end")
+  // The shadow as Hyprland now has it, when this look styles it (and the
+  // step wasn't stood down or missing): the service compares it with the
+  // live options after a window floats or opens, and applies again only if
+  // Omarchy's floating set-up replaced it (R3-G8, R4-L2). No file, no check.
+  lines.push("    local styled = false")
+  lines.push("    for _, step in ipairs(wanted) do if step.key == \"opt:decoration.shadow\" then styled = true end end")
+  lines.push("    if styled then")
+  lines.push("      local c = hl.get_config(\"decoration.shadow.color\")")
+  lines.push("      local cols = {}")
+  lines.push("      if type(c) == \"table\" and type(c.colors) == \"table\" then")
+  lines.push("        for _, x in ipairs(c.colors) do cols[#cols + 1] = (string.lower(tostring(x)):gsub(\"^0x\", \"\")) end")
+  lines.push("      end")
+  lines.push("      local shadow = io.open(run .. \"/tracery/shadow\", \"w\")")
+  lines.push("      if shadow then shadow:write(tostring(hl.get_config(\"decoration.shadow.range\")), \" \", tostring(hl.get_config(\"decoration.shadow.render_power\")), \" \", table.concat(cols, \",\"), \"\\n\") shadow:close() end")
+  lines.push("    else")
+  lines.push("      os.remove(run .. \"/tracery/shadow\")")
+  lines.push("    end")
   if (line) {
     // Which look the line loaded, for the service: it stands aside when
     // that's the current one (no eval after the reload).

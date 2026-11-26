@@ -285,7 +285,9 @@ function importText(data, text, check) {
   if (!r.ok) return { ok: false, why: r.problems[0] }
   var profile = r.profile
   var base = profile.name
-  for (var n = 2; profileIndex(data, profile.name) >= 0; n++) {
+  // "My own settings" is Tracery's slot: an import by that name gets a
+  // number too (R4 nit).
+  for (var n = 2; profileIndex(data, profile.name) >= 0 || profile.name === KEPT; n++) {
     var suffix = " " + n
     profile.name = base.slice(0, MAX_NAME - suffix.length).replace(/\s+$/, "") + suffix
   }

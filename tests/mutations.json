@@ -769,7 +769,7 @@
   {
     "name": "r3-shadow-check-skipped",
     "file": "Service.qml",
-    "find": "      if (now !== root.shadowWanted()) root.applyLook(\"Omarchy's floating set-up replaced the shadow\")\n",
+    "find": "      if (root.shadowReplaced(String(shadowOut.text || \"\"))) root.applyLook(\"Omarchy's floating set-up replaced the shadow\")\n",
     "replace": "",
     "why": "an empty workspace floated at runtime keeps Omarchy's shadow (R3-G8)"
   },
@@ -793,5 +793,54 @@
     "find": "\"timeout 2 wl-paste --no-newline",
     "replace": "\"timeout 60 wl-paste --no-newline",
     "why": "a clipboard that never answers holds the paste for a minute"
+  },
+  {
+    "name": "r4-shadow-colour-ignored",
+    "file": "Service.qml",
+    "find": "    return colors !== \"\" && colors !== rec[2]\n",
+    "replace": "    return false\n",
+    "why": "a colour-only shadow style is lost at the first Super+L (R4-L2)"
+  },
+  {
+    "name": "r4-try-timeout-left",
+    "file": "Service.qml",
+    "find": "        return root.tryPutBack()\n",
+    "replace": "        root.tryAddress = \"\"\n        return root.tryDone(\"no answer\")\n",
+    "why": "a set that timed out (it may have landed) is never undone (R4-L4)"
+  },
+  {
+    "name": "r4-try-unset-failure-hidden",
+    "file": "Service.qml",
+    "find": "      if (out !== \"ok\") {\n        // The window may still be maximized",
+    "replace": "      if (false) {\n        // The window may still be maximized",
+    "why": "a failed put-back is reported as tried (R4-L4)"
+  },
+  {
+    "name": "r4-try-watchdog-no-putback",
+    "file": "Service.qml",
+    "find": "  function tryTimeout() {\n    if (root.tryAddress !== \"\") Quickshell.execDetached",
+    "replace": "  function tryTimeout() {\n    if (false) Quickshell.execDetached",
+    "why": "a try that hangs leaves the window maximized"
+  },
+  {
+    "name": "r4-line-note-kept",
+    "file": "Service.qml",
+    "find": "      if (String(loadedFile.text() || \"\") !== \"\") loadedFile.setText(\"\")\n",
+    "replace": "",
+    "why": "the line removed right after a load, the next reload reads its note as fresh (R4-L1)"
+  },
+  {
+    "name": "r4-stale-line-file",
+    "file": "Service.qml",
+    "find": "    if (root.settings !== null || root.lastGoodLook !== \"\") return\n",
+    "replace": "    return\n",
+    "why": "a broken tracery.json at start-up lets the line load an earlier session's look (R4-L3)"
+  },
+  {
+    "name": "r4-return-multiline",
+    "file": "StartupLine.js",
+    "find": "    if (/^return\\b/.test(lines[j])) return true\n",
+    "replace": "",
+    "why": "a multi-line top-level return lets line add break looknfeel.lua (R4-M1)"
   }
 ]

@@ -356,3 +356,16 @@ test("the largest look the settings allow stays well inside one hyprctl argument
   const r = run(["dofile:" + OMARCHY_LOOK, "eval:" + writeChunk(text)], { HOME: home() })
   assert.deepStrictEqual(r.errors, [])
 })
+
+test("a look that styles the shadow records it as Hyprland has it; one that doesn't, or stands down, leaves no record (R4-L2)", () => {
+  const fs = require("node:fs")
+  const styled = look({ "floating.shadow.enabled": true, "floating.shadow.range": 16, "floating.shadow.power": 3, "floating.shadow.colors": ["#ff0000"], "floating.shadow.opacity": 0.5 })
+  const rt = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "tracery-shadow-"))
+  fs.mkdirSync(path.join(rt, "tracery"))
+  run(["dofile:" + OMARCHY_LOOK, "eval:" + writeChunk(G.chunk(styled, { version: "0.1.0" }))], { HOME: home(), XDG_RUNTIME_DIR: rt })
+  assert.strictEqual(fs.readFileSync(path.join(rt, "tracery/shadow"), "utf8"), "16 3 80ff0000\n")
+  // Not styled any more: the record goes.
+  run(["dofile:" + OMARCHY_LOOK, "eval:" + writeChunk(G.chunk(S.defaults(), { version: "0.1.0" }))], { HOME: home(), XDG_RUNTIME_DIR: rt })
+  assert.strictEqual(fs.existsSync(path.join(rt, "tracery/shadow")), false)
+  fs.rmSync(rt, { recursive: true })
+})

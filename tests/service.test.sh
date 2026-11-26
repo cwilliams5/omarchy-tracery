@@ -39,12 +39,24 @@ ln -s /usr/share/omarchy/shell/Ui "$dir/cfg/Ui"
 #                   syntax error: Hyprland refuses the reload, keeps its Lua)
 #   getoption-fails `getoption misc:disable_autoreload` answers nothing
 #   repl-silent     the undo condition's repl answers nothing (Hyprland busy)
+#   shadow-live     "range|power|gradient": what getoption answers for the shadow
+#   dispatch-set-hang / dispatch-unset-fails   Try it's dispatches misbehave
 # Omarchy's Style reads `hyprctl -j getoption` too, which is allowed.
 cat > "$dir/bin/hyprctl" <<EOF
 #!/bin/sh
 case "\$1" in
   -j)
     if [ "\$2" = activewindow ]; then cat "$dir/active-window" 2>/dev/null; exit 0; fi
+    # The live shadow: shadow-live holds "range|power|gradient".
+    if [ "\$2" = getoption ] && [ -e "$dir/shadow-live" ]; then
+      IFS='|' read -r sr sp sc < "$dir/shadow-live"
+      case "\$3" in
+        decoration:shadow:range) echo "{\"int\": \$sr}" ;;
+        decoration:shadow:render_power) echo "{\"int\": \$sp}" ;;
+        decoration:shadow:color) echo "{\"gradient\": \"\$sc\"}" ;;
+      esac
+      case "\$3" in decoration:shadow:*) echo "hyprctl getoption \$3" >> "$dir/calls.txt"; exit 0 ;; esac
+    fi
     if [ "\$2" = getoption ] && [ "\$3" = misc:disable_autoreload ]; then
       echo "hyprctl getoption \$3" >> "$dir/calls.txt"
       [ -e "$dir/getoption-fails" ] && exit 1
@@ -59,7 +71,12 @@ case "\$1" in
     [ "\$reply" = ok ] && [ -e "$dir/reply-status" ] && mkdir -p "$dir/run/tracery" && cp "$dir/reply-status" "$dir/run/tracery/status"
     # A dispatch (try it) writes no status. Otherwise "applied <steps>", as
     # the real chunk writes it.
-    case "\$2" in hl.dispatch*) printf '%s\n' "\$2" >> "$dir/dispatches.txt"; echo ok; exit 0 ;; esac
+    case "\$2" in hl.dispatch*)
+      printf '%s\n' "\$2" >> "$dir/dispatches.txt"
+      case "\$2" in *'"set"'*) [ -e "$dir/dispatch-set-hang" ] && sleep 30 ;; esac
+      case "\$2" in *'"unset"'*) [ -e "$dir/dispatch-unset-fails" ] && { echo "error: no such window"; exit 0; } ;; esac
+      echo ok; exit 0 ;;
+    esac
     if [ "\$reply" = ok ] && [ ! -e "$dir/reply-status" ]; then
       mkdir -p "$dir/run/tracery"; echo "applied \$(printf '%s' "\$2" | grep -o '{ key = "' | wc -l)" > "$dir/run/tracery/status"
     fi
@@ -116,6 +133,9 @@ ShellRoot {
     }
     function service(on: bool): string { svcLoader.active = on; return String(!!svc) }
     function reloaded(): string { svc.configReloaded(); return "ok" }
+    function event(name: string): string { svc.hyprEvent(name); return "ok" }
+    // A try that hung with its window maximized: the watchdog's work.
+    function tryHung(address: string): string { svc.trying = true; svc.tryAddress = address; svc.tryTimeout(); return "ok" }
     function setting(path: string, json: string): string { return svc.setSetting(path, JSON.parse(json)) }
     // Three applies in a row with different speeds, as fast as they come.
     function latest(): string {
@@ -404,6 +424,31 @@ rm -f "$dir/active-window"; n=$(grep -c 'Focus a window first' "$dir/calls.txt")
 ipc tryMotion >/dev/null; settle 1.2
 check "...no focused window: nothing sent, and said" "$(cat "$dir/dispatches.txt" 2>/dev/null | wc -l),$(( $(grep -c 'Focus a window first' "$dir/calls.txt") - n ))" "0,1"
 
+# The shadow after a window opens or floats (R3-G8, R4-L2): compared with
+# what the chunk recorded setting, all of it, the colour too.
+printf '{"floating": {"shadow": {"enabled": true, "range": 16, "power": 3, "colors": ["red"], "opacity": 0.5}}}\n' > "$cfg"; settle 0.9
+echo "16 3 80ff0000" > "$dir/run/tracery/shadow"
+echo '16|3|35000000 0deg' > "$dir/shadow-live"; n=$(evals)
+tt event openwindow >/dev/null; settle 0.9
+check "a window opened and Omarchy replaced only the shadow's colour: applied again" "$(( $(evals) - n ))" "1"
+echo '16|3|80ff0000 0deg' > "$dir/shadow-live"; n=$(evals)
+tt event changefloatingmode >/dev/null; settle 0.9
+check "...the shadow as Tracery set it: nothing sent" "$(( $(evals) - n ))" "0"
+rm -f "$dir/run/tracery/shadow"; echo '16|3|35000000 0deg' > "$dir/shadow-live"; n=$(evals)
+tt event openwindow >/dev/null; settle 0.9
+check "...no record (the shadow step stood down or is missing): nothing sent" "$(( $(evals) - n ))" "0"
+rm -f "$dir/shadow-live"
+# Try it when Hyprland misbehaves (R4-L4).
+echo '{"address": "0xbeef", "fullscreen": 0}' > "$dir/active-window"; rm -f "$dir/dispatches.txt"; : > "$dir/dispatch-set-hang"
+ipc tryMotion >/dev/null; settle 4.6; rm -f "$dir/dispatch-set-hang"
+check "a set that got no answer (it may have landed) is undone" "$(sed -n 's/.*action = "\([a-z]*\)".*/\1/p' "$dir/dispatches.txt" | tr '\n' ,)" "set,unset,"
+rm -f "$dir/dispatches.txt"; : > "$dir/dispatch-unset-fails"
+ipc tryMotion >/dev/null; settle 2.6; rm -f "$dir/dispatch-unset-fails"
+check "a put-back Hyprland refused is said, not passed off as tried" "$(grep -c 'may still be maximized' "$dir/calls.txt")" "1"
+rm -f "$dir/dispatches.txt"; tt tryHung 0xcafe >/dev/null; settle 0.5
+check "a try that hangs: the watchdog puts its window back" "$(grep -c 'action = "unset", window = "address:0xcafe"' "$dir/dispatches.txt")" "1"
+rm -f "$dir/active-window"
+
 # A hyprctl that can't start (no "exited" from Quickshell): the watchdog
 # counts it as a failed request, and the next request still goes (R3-L2).
 tt sendUnstartable >/dev/null; settle 7.6
@@ -463,9 +508,9 @@ tt reloaded >/dev/null; settle 0.4
 check "after a reload the line loaded the current look: nothing sent (no eval)" "$(( $(evals) - n )),$(st .state)" "0,applied"
 tt reloaded >/dev/null; settle 0.4
 check "...a second config-reloaded event straight after: still nothing sent" "$(( $(evals) - n ))" "0"
-echo "line $sig $(( $(date +%s) - 60 ))" > "$dir/run/tracery/loaded"; n=$(evals)
+echo "line $sig $(( $(date +%s) - 8 ))" > "$dir/run/tracery/loaded"; n=$(evals)
 tt reloaded >/dev/null; settle 0.4
-check "...a note from an earlier load (a minute old): Tracery applies" "$(( $(evals) - n ))" "1"
+check "...a note from an earlier load (8 s old): Tracery applies" "$(( $(evals) - n ))" "1"
 echo "line 00000000-0 $(date +%s)" > "$dir/run/tracery/loaded"; n=$(evals)
 tt reloaded >/dev/null; settle 0.4
 check "...an older look from the line: Tracery applies the current one" "$(( $(evals) - n ))" "1"
@@ -474,7 +519,9 @@ check "...no note from the line (it isn't there): applied as before" "$(( $(eval
 mkdir -p "$home/.config/hypr"; cp /usr/share/omarchy/config/hypr/looknfeel.lua "$home/.config/hypr/looknfeel.lua"; cp "$home/.config/hypr/looknfeel.lua" "$dir/lnf-before"
 check "line add: the block goes at the end of looknfeel.lua, with a backup" "$(ipc line add),$(sleep 0.4; tail -1 "$home/.config/hypr/looknfeel.lua"),$(cmp -s "$dir/lnf-before" "$home/.local/state/tracery/backups/looknfeel.lua" && echo backup),$(ls "$home/.config/hypr" | grep -c backup)" "added,-- <<< tracery <<<,backup,0"
 check "...line state says ours; adding again changes nothing" "$(ipc line state),$(ipc line add)" "ours,already there"
+echo "line $sig $(date +%s)" > "$dir/run/tracery/loaded"
 check "line remove: looknfeel.lua is byte for byte what it was" "$(ipc line remove),$(sleep 0.4; cmp -s "$dir/lnf-before" "$home/.config/hypr/looknfeel.lua" && echo same)" "removed,same"
+check "...and the line's last note goes with it (the next reload doesn't read it as fresh: R4-L1)" "$(cat "$dir/run/tracery/loaded")" ""
 
 # Round 2 regressions (docs/PLAN.md, R2).
 # A refused look never reaches the startup line's file (R2-F1).
@@ -517,7 +564,7 @@ tt service true >/dev/null; settle 1
 echo 4 > "$dir/hypr-keys"; mkdir -p "$dir/guard"; : > "$dir/guard/none"; r=$(calls 'hyprctl reload')
 tt service false >/dev/null; settle 0.8
 check "turned off during an Omarchy update (the reload guard's state file): no reload (R1-H1)" "$(( $(calls 'hyprctl reload') - r ))" "0"
-check "...and that's said: the look stays until the next reload (R3-L4)" "$(grep -c "holding Hyprland's reloads" "$dir/calls.txt")" "1"
+check "...and that's said: the look stays until the next reload (R3-L4)" "$(grep -c "Hyprland's reloads are held" "$dir/calls.txt")" "1"
 rm -f "$dir/guard/none"; tt service true >/dev/null; settle 1
 : > "$dir/autoreload-off"; r=$(calls 'hyprctl reload')
 tt service false >/dev/null; settle 0.8
@@ -556,6 +603,7 @@ rm -f "$dir/reload-refused" "$dir/hypr-keys"
 printf '{nope\n' > "$cfg"; n=$(evals)
 tt service true >/dev/null; settle 1.2
 check "started on a broken file: nothing is applied" "$(st .hasSettings),$(( $(evals) - n ))" "false,0"
+check "...and the line's file holds no look (not an earlier session's: R4-L3)" "$(grep -c 'local steps = {' "$home/.local/state/tracery/look.lua"),$(grep -c '{ key = "' "$home/.local/state/tracery/look.lua")" "1,0"
 tt reloaded >/dev/null; settle 0.4
 check "...not even after a config reload" "$(( $(evals) - n ))" "0"
 
