@@ -437,6 +437,26 @@ Mutation check after round 4 (2026-11-26, 27c1093): **127 of 127 killed**,
 nested-only mutants included. Round 5 runs on this tree, to confirm the
 round's fixes (round 4 had no critical or high, but its fixes were large).
 
+Mutation check after round 5 (2026-11-26, 74f1f82, `--all` with the Sash
+suite; about 4 hours): **138 of 142 killed**. Survivors, for the next
+session (each a test to add, or a guard to drop as redundant):
+- [ ] `r5-save-race` (the `writing` guard in `refreshFromDisk` removed):
+  `blockWrites` alone already closes the race, so the guard is a second
+  guard for one failure. Drop it (and the mutant), or find a case it
+  covers.
+- [ ] `r5-icon-before-save`: the service test reads the `putBarWidget`
+  count straight after `iconShow`, before the detached command has run:
+  settle first.
+- [ ] `r5-held-no-longer-wait`: no test has a new copy take over during the
+  longer held wait (the takeover then must say nothing).
+- [ ] `r5f-moved-unsaved` (moved values not saved): with the card not
+  taking drags, a released drag saves anyway; the backstop matters only
+  for a cancelled drag, which no test makes. Test one, or drop the
+  backstop.
+Also: the run is slow because each mutant runs node, service, panel and
+widget in that order until one fails; ordering by what kills most (the
+panel test earlier) would shorten it.
+
 Mutants dropped as equivalent (the skill's rule: say why): `r1-loop-flag-
 kept` (no clear of the loop flag after a successful apply). Since R1-L2 the
 flag also clears on any settings change and any reload Tracery didn't
