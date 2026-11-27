@@ -113,7 +113,7 @@ function sameSections(a, b) {
 }
 
 // The look data says it wears, if its settings are that look's; "" when
-// the name is stale or made up (a hand edit, R4-F8).
+// the name is stale or made up (a hand edit).
 function wornLook(data) {
   if (data === null || typeof data !== "object" || typeof data.look !== "string") return ""
   var look = byId(data.look)
@@ -156,7 +156,7 @@ function restore(data, saved) {
 var MAX_PROFILES = 20
 var MAX_NAME = 40
 // Where the user's own settings are kept when a look replaces them: a name
-// that says what it holds (R4-F2: "My own settings" sat next to a
+// that says what it holds ("My own settings" sat next to a
 // "Your own settings" entry that did nothing).
 var KEPT = "Before the last look"
 
@@ -187,7 +187,7 @@ function asProfile(data, name) {
 
 // data with profile put in its list: in place of one with the same name, or
 // at the end. Refused when the list is full; the kept settings (KEPT) don't
-// count, so they're always kept (R3-L3).
+// count, so they're always kept.
 function putProfile(data, profile) {
   var out = data !== null && typeof data === "object" && !Array.isArray(data) ? copy(data) : {}
   var list = profilesOf(out).slice()
@@ -227,7 +227,7 @@ function deleteProfile(data, name) {
 function ownSettings(data) {
   if (data === null || typeof data !== "object" || Array.isArray(data)) return false
   // By the checked names: a look or profile named in the file whose
-  // settings were edited since is the user's own now (R5-L3).
+  // settings were edited since is the user's own now.
   if (wornLook(data) !== "" || wornProfile(data) !== "") return false
   for (var i = 0; i < SECTIONS.length; i++) {
     var section = data[SECTIONS[i]]
@@ -263,7 +263,7 @@ function wearProfile(data, name) {
 // Wears a profile, keeping settings of one's own first (keepOwn). Wearing
 // the kept profile itself over settings of one's own swaps the two: the
 // kept settings are worn and the current ones kept in their place, so no
-// click loses either (R3-G2: it used to overwrite the kept ones first).
+// click loses either (it used to overwrite the kept ones first).
 // Returns { ok, data, kept } or { ok: false, why }.
 function wearProfileKeeping(data, name) {
   if (name === KEPT && ownSettings(data)) {
@@ -323,7 +323,7 @@ function importText(data, text, check) {
   var profile = r.profile
   var base = profile.name
   // KEPT is Tracery's slot: an import by that name gets a
-  // number too (R4 nit).
+  // number too.
   for (var n = 2; profileIndex(data, profile.name) >= 0 || profile.name === KEPT; n++) {
     var suffix = " " + n
     profile.name = base.slice(0, MAX_NAME - suffix.length).replace(/\s+$/, "") + suffix

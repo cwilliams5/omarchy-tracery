@@ -128,7 +128,7 @@ Panel {
     contentWidth: panel.fittedContentWidth(Commons.Style.space(420))
     contentHeight: panel.fittedContentHeight(panel.loadedContentHeight, Commons.Style.space(480))
 
-    // The keyboard, as Omarchy's own bar panels (R3-G7): the arrows move a
+    // The keyboard, as Omarchy's own bar panels: the arrows move a
     // cursor through the looks, "Open Tracery's panel" and the icon switch;
     // Enter or Space acts; Tab goes to the next bar panel; Esc closes.
     content: PanelKeyCatcher {

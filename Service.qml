@@ -102,7 +102,7 @@ Item {
     printErrors: false
     // Writes block (a small file): a second save straight after a first
     // re-reads the disk and must find the first there, not the text before
-    // it (R5-M1: two saves in one tick lost the first).
+    // it (two saves in one tick lost the first).
     blockWrites: true
     onFileChanged: reload()
     onLoaded: {
@@ -125,12 +125,10 @@ Item {
       root.readText("")
     }
     onSaved: {
-      root.writing = false
       root.diskText = root.memoryText
       root.saveError = ""
     }
     onSaveFailed: function(error) {
-      root.writing = false
       // Back to what's on disk (memory had already moved on), then say so.
       var disk = root.diskText
       root.readText(disk)
@@ -141,7 +139,7 @@ Item {
   function readText(text) {
     text = text === undefined || text === null ? "" : String(text)
     if (text === root.memoryText && root.settingsError === "" && root.settings !== null) return
-    // A bad value keeps the last good one (R1-M1): the look doesn't change
+    // A bad value keeps the last good one: the look doesn't change
     // under a typo, and the notice can say so.
     var read = Settings.read(text, root.settings)
     root.memoryText = text
@@ -200,12 +198,9 @@ Item {
 
   // Reads the file again right before a change is saved, so a change the
   // watcher missed (a symlinked file replaced: the watch stays on the old
-  // target) is never saved over.
-  // A save in flight: the disk may still have the text before it, which is
-  // no outside edit (R5-M1).
-  property bool writing: false
+  // target) is never saved over. (Saves block, so the disk already has the
+  // last one.)
   function refreshFromDisk() {
-    if (root.writing) return
     diskCheck.path = root.settingsPath
     diskCheck.reload()
     var text = diskCheck.text()
@@ -238,7 +233,7 @@ Item {
   // Changes one setting ("motion.moves", "spring") and saves it. Returns
   // what happened, in words: "saved", or "not saved: <why>". A change to
   // the look itself (motion, tiled, floating) means it's no longer the look
-  // or profile it was worn as: its name goes (R2-G5).
+  // or profile it was worn as: its name goes.
   function setSetting(path, value) {
     return root.change(function(data) {
       var r = Settings.withChange(data, path, value)
@@ -251,11 +246,11 @@ Item {
   }
 
   // The look and profile the settings really are (a name in the file that
-  // doesn't match them shows as none: R4-F8).
+  // doesn't match them shows as none).
   readonly property string wornLook: Looks.wornLook(root.settingsData)
   readonly property string wornProfile: Looks.wornProfile(root.settingsData)
   // The panel's place when it steps aside for Try it (Omarchy destroys a
-  // hidden panel): handed back when it opens again (R4-F6).
+  // hidden panel): handed back when it opens again.
   property var panelReturn: null
   // How long the last paste was when it reached Tracery (the helper cuts it
   // at 64 KB and a byte).
@@ -263,7 +258,7 @@ Item {
 
   // The user's own settings (set by hand, not a look or profile as worn)
   // are kept first as the profile "Before the last look" (Looks.keepOwn), so a
-  // click never loses them (R2-G3); lastKept says it happened.
+  // click never loses them; lastKept says it happened.
   property var beforeLook: null
   property bool lastKept: false
   // Wears a look (Looks.js): motion and decoration replaced, the apps kept.
@@ -317,7 +312,7 @@ Item {
   // The clipboard: a profile copied out, or one pasted in. wl-copy and
   // wl-paste work without the shell's keyboard focus; the paste is read
   // under a deadline and a size limit (a clipboard holds anything).
-  // What the last copy said, once wl-copy has answered (R3-G9: it was
+  // What the last copy said, once wl-copy has answered (it was
   // claimed before); a copy that never starts says so after 3 s.
   property string copyMessage: ""
   property string copyName: ""
@@ -371,11 +366,11 @@ Item {
   // not a toggle twice, which goes wrong if the window changes meanwhile);
   // a floating one is moved 80 px and back (relative), since on Omarchy's
   // floating workspaces Sash takes a maximize over and does it its own way,
-  // without motion (R4-F4). Never a fullscreen window, and only the window
+  // without motion. Never a fullscreen window, and only the window
   // that was focused when asked; its address (checked to be hex) and the
   // offset (a number Tracery picks) are all that reach the Lua. The service
   // keeps the command that puts it back until it's sent, so a teardown in
-  // between puts it back too (R3-L1). The panel steps aside first and comes
+  // between puts it back too. The panel steps aside first and comes
   // back after.
   property string tryResult: ""
   property bool reopenAfterTry: false
@@ -441,7 +436,7 @@ Item {
       if (w.fullscreen === 1) return root.tryDone("maximized")
       if (w.fullscreen !== 0) return root.tryDone("fullscreen")
       // Maximized by Sash (its tag): moving it is Sash's drag-to-restore,
-      // which un-maximizes it (R5-M2). Not tried.
+      // which un-maximizes it. Not tried.
       if (Array.isArray(w.tags) && w.tags.some(function(t) { return /maximized/.test(String(t)) })) return root.tryDone("maximized")
       var code
       if (w.floating === true) {
@@ -475,7 +470,7 @@ Item {
           return
         }
         // Refused: nothing changed. No answer: it may have landed, so the
-        // window is put back at once (R4-L4).
+        // window is put back at once.
         if (out.indexOf("error:") === 0) {
           root.tryUndo = ""
           return root.tryDone("refused: " + out)
@@ -553,7 +548,6 @@ Item {
     var disk = root.diskText
     root.readText(text)
     root.diskText = disk
-    root.writing = true
     settingsFile.setText(text)
     if (created) {
       root.fileExists = true
@@ -576,7 +570,7 @@ Item {
   property string lookWritten: ""
   property string lookPending: ""
   // The one writer of look.lua. Writes block (a small file), so a write is
-  // in place before anything that follows it, a reload above all (R4-L5).
+  // in place before anything that follows it, a reload above all.
   property bool lookFolderReady: false
   FileView {
     id: lookFileView
@@ -606,13 +600,13 @@ Item {
   property var reloadAfterFolder: null
   // Settings unreadable before anything was applied in this run: Hyprland
   // has Omarchy's look, so the line's file says the same (an earlier
-  // session's look.lua would load at the next reload: R4-L3).
+  // session's look.lua would load at the next reload).
   function lineFileOmarchysIfNothingApplied() {
     if (root.settings !== null || root.lastGoodLook !== "") return
     root.lastGoodLook = Generator.lookFile(Settings.defaults(), { version: root.version, leaves: root.leaves })
     root.writeLookFile(root.lastGoodLook)
   }
-  // The look file for the last look Hyprland took (R2-F1): written after an
+  // The look file for the last look Hyprland took: written after an
   // "ok", never before, so the line never reloads a look Hyprland refused.
   property string lastGoodLook: ""
   function writeLookFile(text) {
@@ -632,7 +626,7 @@ Item {
   // The line itself, in looknfeel.lua (StartupLine.js): added or removed
   // only on the user's request, as one marked block, byte for byte.
   // Where Omarchy loads it from (default/hypr/bootstrap.lua: ~/.config,
-  // whatever XDG_CONFIG_HOME says: R5 fit F5).
+  // whatever XDG_CONFIG_HOME says).
   readonly property string looknfeelPath: Quickshell.env("HOME") + "/.config/hypr/looknfeel.lua"
   FileView {
     id: looknfeelFile
@@ -704,7 +698,7 @@ Item {
     root.writeLookFile(root.lastGoodLook)
     root.backup("looknfeel.lua", text)
     // Taken out: its last note goes too, or the reload the save causes
-    // (with no line to run) would read it as fresh (R4-L1).
+    // (with no line to run) would read it as fresh.
     if (!on) {
       loadedFile.reload()
       if (String(loadedFile.text() || "") !== "") loadedFile.setText("")
@@ -741,7 +735,7 @@ Item {
     var code = Generator.chunk(root.settings, { version: root.version, leaves: root.leaves })
     // An empty look (no tracery.json, or nothing set) when nothing of
     // Tracery's is in Hyprland: skip the eval, which would only empty
-    // Hyprland's list of config errors (R1-M2, R2 fit F6). Nothing is there
+    // Hyprland's list of config errors. Nothing is there
     // when the last look applied was empty, or when the status file says no
     // Tracery set anything in this session (none, or "applied 0"). When an
     // earlier copy left a look, the file says so and the eval takes it off.
@@ -751,7 +745,7 @@ Item {
       root.statusText = "nothing to apply"
       root.lastAppliedEmpty = true
       // The line's file says the same, so it never loads a look from an
-      // earlier session (R2-F1).
+      // earlier session.
       root.lastGoodLook = Generator.lookFile(root.settings, { version: root.version, leaves: root.leaves })
       root.writeLookFile(root.lastGoodLook)
       return
@@ -770,7 +764,7 @@ Item {
     }
     // Sent as one argument, which Linux limits to 128 KiB: a look that big
     // (the settings' own limits keep looks far below it) is refused, not
-    // sent (R3-L2).
+    // sent.
     if (code.length > Generator.MAX_CHUNK) {
       root.applyState = "error"
       root.statusText = "the look is too big to send (" + Math.round(code.length / 1024) + " KB: fewer or shorter app classes)"
@@ -790,7 +784,7 @@ Item {
   property var queued: null
   function send(request) {
     // A reload that empties the line's file waits for this copy to have
-    // made that file's folder, so the line can't load the old look (R5-L4).
+    // made that file's folder, so the line can't load the old look.
     if (request.kind === "reload" && typeof request.lookText === "string" && !root.lookFolderReady) {
       root.reloadAfterFolder = request
       root.writeLookFile(request.lookText)
@@ -809,13 +803,13 @@ Item {
       argv = ["sh", "-c", root.guardedReload, "sh"]
       // A reload to take things off: the startup line's file is emptied
       // first (a blocking write, done before the reload goes), so the line
-      // can't load the old look back (R3-H1); the new look then goes in by
+      // can't load the old look back; the new look then goes in by
       // eval on a clean state, and into the file on its "ok".
       if (typeof request.lookText === "string") {
         root.writeLookFile(request.lookText)
         root.lastGoodLook = request.lookText
         // Hyprland has nothing of Tracery's after this reload: no earlier
-        // look stands in if the new one is refused (R5 nit).
+        // look stands in if the new one is refused.
         root.lastGoodCode = ""
       }
       root.reloadPending = true
@@ -827,7 +821,7 @@ Item {
   }
   // A hyprctl that couldn't start sends no "exited" (Quickshell): after the
   // deadline (timeout's 5 s, and some), it counts as a failed request, and
-  // the queue moves on (R3-L2).
+  // the queue moves on.
   Timer {
     id: sendWatchdog
     interval: 7000
@@ -861,7 +855,7 @@ Item {
   // What the chunk says it did ("applied 4, stood down: ..."), which it
   // writes to $XDG_RUNTIME_DIR/tracery/status: read from there rather than
   // asked with `hyprctl repl`, since every repl empties Hyprland's list of
-  // config errors (R1-M2).
+  // config errors.
   FileView {
     id: statusFile
     path: root.runDir + "/status"
@@ -1053,8 +1047,8 @@ Item {
   function hyprEvent(name) {
     if (name === "configreloaded") root.configReloaded()
     // A window floated, or opened (on a floating workspace it may be the
-    // first, and an empty workspace floated at runtime sends nothing:
-    // R3-G8): check the shadow once things settle.
+    // first, and an empty workspace floated at runtime sends nothing):
+    // check the shadow once things settle.
     else if ((name === "changefloatingmode" || name === "openwindow") && root.stylesShadow()) floatingChanged.restart()
   }
 
@@ -1073,7 +1067,7 @@ Item {
   }
   // The live shadow (getoption, which leaves Hyprland's config errors
   // alone) against the one the chunk recorded setting (size, power and
-  // colours, as Hyprland read them back: R4-L2). Applies again only when
+  // colours, as Hyprland read them back). Applies again only when
   // they differ: Omarchy's floating set-up replaced them. No record (the
   // look doesn't style the shadow, or that step stood down or is missing):
   // nothing to compare. No answer from Hyprland: nothing done.
@@ -1111,7 +1105,7 @@ Item {
   }
   Process {
     id: shadowCheck
-    // One hyprctl for all three (two processes per check: R4-F10). Its
+    // One hyprctl for all three (two processes per check). Its
     // answer: three JSON objects, apart by blank lines.
     command: ["timeout", "2", "hyprctl", "--batch",
       "j/getoption decoration:shadow:range;j/getoption decoration:shadow:render_power;j/getoption decoration:shadow:color"]
@@ -1137,7 +1131,7 @@ Item {
     // Each load's note has its own nonce: one already taken counts again
     // only within 1.5 s (the same load's second event), so a reload where
     // the line didn't run (looknfeel.lua failing before it) isn't read as
-    // the last one's (R5-L2).
+    // the last one's.
     var nonce = loaded && loaded[3] ? loaded[3] : ""
     var now = Date.now()
     if (fresh && nonce !== "" && nonce === root.lastNoteNonce && now - root.lastNoteAt > 1500) fresh = false
@@ -1179,7 +1173,7 @@ Item {
   function setIcon(on) {
     var result = root.setSetting("icon", on === true)
     // Back on the bar only once the setting is saved (a refused save would
-    // put back a widget that stays hidden: R5 nit).
+    // put back a widget that stays hidden).
     if (on && root.widgetCopies === 0 && result.indexOf("not saved") !== 0) {
       console.log("tracery: putting the widget back on the top bar")
       Quickshell.execDetached(["omarchy-shell", "shell", "putBarWidget", root.pluginId, "{}"])
@@ -1229,12 +1223,12 @@ Item {
   readonly property string runToken: String(Date.now()) + "-" + Math.floor(Math.random() * 1e9)
   // The marker holds the token and the shell's own pid ($PPID of this
   // child), so the startup line can tell a running shell from a marker a
-  // crashed one left (R2-F2).
+  // crashed one left.
   Process {
     id: markProc
     // Under the folder's lock, as the teardown's read-then-remove: in a
     // plugin reload the old copy's teardown and the new copy's start run
-    // together (R4 nit).
+    // together.
     command: ["sh", "-c", "mkdir -p \"$1\" && exec 9>\"$1/lock\" && flock -w 2 9; printf '%s %s\\n' \"$2\" \"$PPID\" > \"$1/running\"", "sh", root.runDir, root.runToken]
   }
   function markRunning() {
@@ -1316,7 +1310,7 @@ Item {
   // this instance's. Fire and forget; this object is ending.
   // Only when something is applied (not just the global: an empty look, or
   // everything stood down, sets nothing), and never past Omarchy's reload
-  // guard (R1-H1, R1-L3).
+  // guard.
   // (A moment first: an apply this instance sent just before may still be
   // landing, and the check must see it.)
   // How long a teardown waits for a new Tracery to take over, in quarter
@@ -1338,21 +1332,21 @@ Item {
     "exec 9>\"$1/lock\"; flock -w 2 9; t=; read -r t p < \"$1/running\" 2>/dev/null; [ \"$t\" = \"$2\" ] && rm -f \"$1/running\"; exec 9>&-; sleep 0.2; "
     // A new Tracery taking over (a shell restart, a plugin update: its own
     // marker, a new token) keeps the look: no reload, no flash of Omarchy's
-    // look (R2-G2). Only when none comes is Tracery really off.
+    // look. Only when none comes is Tracery really off.
     + "n=0; while [ \"$n\" -lt \"$4\" ]; do t=; read -r t p < \"$1/running\" 2>/dev/null; "
     + "[ -n \"$t\" ] && [ \"$t\" != \"$2\" ] && exit 0; sleep 0.25; n=$((n + 1)); done; "
     // Nothing of Tracery's in Hyprland by its status file: no repl at all,
-    // which would empty Hyprland's config errors (R2 fit F6).
+    // which would empty Hyprland's config errors.
     + "s=; read -r s < \"$1/status\" 2>/dev/null; case \"$s\" in \"\"|\"applied 0\"|\"applied 0,\"*) exit 0 ;; esac; "
     + "q='type(rawget(_G, \"tracery\")) == \"table\" and (tracery.loaded_by == \"plugin\" or tracery.loaded_by == \"line\") and #tracery.keys > 0'; "
     + "r=$(timeout 3 hyprctl repl \"$q\" 2>/dev/null); "
     // No answer, or reloads held by Omarchy's guard: the look stays until
-    // Hyprland's next reload, and that's said (R3-L4).
+    // Hyprland's next reload, and that's said.
     + "case \"$r\" in true) ;; false) exit 0 ;; *) notify-send -a Tracery \"Tracery couldn't take its look off\" "
     + "\"Hyprland didn't answer. The look goes at its next reload (save any file in ~/.config/hypr, or log out and in).\"; exit 0 ;; esac; "
     // Reloads held: no reload could happen anyway, so a new copy (a shell
     // restarted by an update) gets longer to take over before anything is
-    // said (R5-L5).
+    // said.
     + "sh -c \"$3\" && { n=0; while [ \"$n\" -lt $(($4 * 5)) ]; do t=; read -r t p < \"$1/running\" 2>/dev/null; "
     + "[ -n \"$t\" ] && [ \"$t\" != \"$2\" ] && exit 0; sleep 0.25; n=$((n + 1)); done; "
     + "notify-send -a Tracery \"Tracery is off; its look stays for now\" "
@@ -1360,8 +1354,8 @@ Item {
     + "timeout 3 hyprctl reload >/dev/null 2>&1; sleep 0.3; "
     // A reload Hyprland refused (a syntax error in its config) still
     // answers "ok" and keeps the old Lua state: said when the config has
-    // errors after it (R2-F6), read with `configerrors`, which leaves the
-    // list as it is (a repl would empty it: R5-L1).
+    // errors after it, read with `configerrors`, which leaves the
+    // list as it is (a repl would empty it).
     + "e=$(timeout 3 hyprctl -j configerrors 2>/dev/null | jq -r '.[]' 2>/dev/null | tr -d '[:space:]'); "
     + "[ -n \"$e\" ] && notify-send -a Tracery \"Tracery's look may still be on\" "
     + "\"Hyprland's config has errors (hyprctl configerrors): if it didn't reload, the look goes at its next reload that works.\"; exit 0",
@@ -1372,7 +1366,7 @@ Item {
     console.log("tracery: started " + root.version)
     Registry.service = root
     root.markRunning()
-    // look.lua's folder now, so its first write never waits on it (R5-L4).
+    // look.lua's folder now, so its first write never waits on it.
     if (!lookFolder.running) lookFolder.running = true
     root.send({ kind: "leaves" })
   }

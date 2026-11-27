@@ -54,7 +54,7 @@ Item {
     // The window list's classes come from Hyprland's IPC: fetched again, so
     // windows opened since show in "Add an open app".
     if (typeof Hyprland.refreshToplevels === "function") Hyprland.refreshToplevels()
-    // Back from Try it: where it was (R4-F6).
+    // Back from Try it: where it was.
     var back = root.service ? root.service.panelReturn : null
     if (back) {
       root.service.panelReturn = null
@@ -107,7 +107,7 @@ Item {
     onTriggered: root.flush()
   }
 
-  // --- scrolling (R2-G1, R2-G4) ---
+  // --- scrolling ---
   readonly property var flickItem: flick
   readonly property bool scrolls: flick.contentHeight > flick.height + 1
   // A wheel event over a slider: true when the card took it (it scrolls, or
@@ -146,8 +146,8 @@ Item {
   readonly property string pickedName: root.profileList.indexOf(root.picked) >= 0 ? root.picked
     : root.service && root.service.wornProfile !== "" ? root.service.wornProfile
     : (root.profileList.length > 0 ? root.profileList[0] : "")
-  // A name already taken: Save asks to be pressed again (R4-F2); Delete
-  // asks the same (R5 fit F3). Either question lapses once the name or the
+  // A name already taken: Save asks to be pressed again; Delete
+  // asks the same. Either question lapses once the name or the
   // pick changes.
   property string overwriteAsked: ""
   property string deleteAsked: ""
@@ -229,7 +229,7 @@ Item {
     var r = root.service.tryMotion(true)
     if (r !== "trying") { root.message = r; return }
     // Omarchy destroys a hidden panel: its place goes to the service, and the
-    // panel that opens after the try takes it back (R4-F6).
+    // panel that opens after the try takes it back.
     root.service.panelReturn = { tab: root.tab, y: flick.contentY }
     root.dismiss()
   }
@@ -295,7 +295,7 @@ Item {
   // What the header says under the title.
   // The header's line: a few words (Omarchy's PanelHero draws it on one
   // line, in capitals, cut off); the whole story goes in statusDetail(),
-  // which wraps under it (R4-F3).
+  // which wraps under it.
   function statusLine() {
     if (!root.service) return "Not running"
     var status = root.service.statusText || ""
@@ -343,7 +343,7 @@ Item {
   // Keyboard: Tab reaches it, Left/Right (or h/l) move it a step, saved
   // once the keys stop. The wheel over it scrolls the card while the card
   // scrolls (Omarchy's PanelSlider takes every wheel event, which in a
-  // scrolling card changed settings while you scrolled, R2-G1).
+  // scrolling card changed settings while you scrolled).
   component SliderRow: ColumnLayout {
     id: row
     property var panel: null
@@ -392,7 +392,7 @@ Item {
       knobColor: Commons.Color.popups.text
       // Moved values are saved too (debounced), and while a slider is held
       // the card doesn't take the drag: a few pixels of drift up or down
-      // let it steal the drag, and nothing was saved (R5 fit F1).
+      // let it steal the drag, and nothing was saved.
       onMoved: function(v) { row.live = v; if (row.panel) row.panel.setSoon(row.path, v) }
       onReleased: function(v) { row.live = v; if (row.panel) row.panel.setSoon(row.path, v) }
       onDraggingChanged: if (row.panel) row.panel.sliderHeld = dragging
@@ -454,7 +454,7 @@ Item {
     WlrLayershell.namespace: "tracery-panel"
 
     // Nothing dims the screen: the windows being styled stay in sight, the
-    // card at the right (R3-G6). A click outside it still closes it.
+    // card at the right. A click outside it still closes it.
     Rectangle {
       anchors.fill: parent
       color: "transparent"
@@ -470,7 +470,7 @@ Item {
       anchors.fill: parent
       focus: true
       Keys.onEscapePressed: root.dismiss()
-      // Whatever Tab reaches stays in view (R2-G4).
+      // Whatever Tab reaches stays in view.
       property var focused: Window.activeFocusItem
       onFocusedChanged: if (focused && focused !== keyCatcher) root.ensureVisible(focused)
 
@@ -484,7 +484,7 @@ Item {
         width: Math.min(parent.width - Style.space(32), Style.space(540))
         height: Math.min(parent.height - Style.space(32), content.implicitHeight + pad * 2)
         // Opaque: under Window Glassy the theme's background is see-through,
-        // and Omarchy blurs behind its own overlays only (R4-F7).
+        // and Omarchy blurs behind its own overlays only.
         color: Qt.rgba(Commons.Color.popups.background.r, Commons.Color.popups.background.g, Commons.Color.popups.background.b, 1)
         border.color: Commons.Color.popups.border
         border.width: Style.normalBorderWidth
@@ -527,7 +527,7 @@ Item {
             }
 
             // What the last action said, or the settings file's problem: a
-            // note that wraps (PanelHero's pill is one line and clips: R3-G3).
+            // note that wraps (PanelHero's pill is one line and clips).
             Note {
               objectName: "message"
               visible: text !== ""
@@ -579,9 +579,9 @@ Item {
               visible: root.profileList.length === 0
               text: "Save the settings you have as a profile to come back to them, or paste one someone shared."
             }
-            // Pick one (a dropdown: up to 21 names, R3-G4), then wear, copy
+            // Pick one (a dropdown: up to 21 names), then wear, copy
             // or delete it: picking wears nothing, and nothing has to be
-            // worn to be copied or deleted (R4-F2).
+            // worn to be copied or deleted.
             ChoiceRow { panel: root;
               visible: root.profileList.length > 0
               label: "Profile"
@@ -627,8 +627,8 @@ Item {
             RowLayout {
               Layout.fillWidth: true
               spacing: root.gap
-              // Not a native text input (Qt's reads the clipboard by itself:
-              // R3-G5): NameField.qml.
+              // Not a native text input (Qt's reads the clipboard by
+              // itself): NameField.qml.
               NameField {
                 id: profileName
                 objectName: "profile-name"
@@ -671,7 +671,7 @@ Item {
             }
             SliderRow { panel: root;
               // The spring's settle time (longer is slower), shown only while
-              // the spring is on (R5 fit F6).
+              // the spring is on.
               visible: !!root.s && root.s.motion.moves === "spring"
               label: "Settle time"
               path: "motion.duration"
@@ -931,7 +931,7 @@ Item {
               Layout.fillWidth: true
               label: "Show Tracery's icon on the top bar"
               // On only when it's shown and on a bar: with no copy on any bar
-              // it reads off, and switching it on puts it back (R3-G9).
+              // it reads off, and switching it on puts it back.
               readonly property bool onBar: !!root.service && root.service.topBarIconShown && root.service.widgetCopies > 0
               description: root.service && root.service.widgetCopies === 0
                 ? "It isn't on any bar now: switching this on puts it back."

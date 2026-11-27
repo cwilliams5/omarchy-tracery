@@ -893,13 +893,6 @@
     "why": "the kept slot's name can be typed for a profile (R4-F2)"
   },
   {
-    "name": "r5-save-race",
-    "file": "Service.qml",
-    "find": "    if (root.writing) return\n",
-    "replace": "",
-    "why": "two saves in one tick lose the first (R5-M1)"
-  },
-  {
     "name": "r5-try-sash-maximized",
     "file": "Service.qml",
     "find": "      if (Array.isArray(w.tags) && w.tags.some(function(t) { return /maximized/.test(String(t)) })) return root.tryDone(\"maximized\")\n",
@@ -996,5 +989,12 @@
     "find": "  return (o < 0.1 ? (Math.round(o * 1000) / 10) : Math.round(o * 100)) + \"% past its place\"",
     "replace": "  return Math.round(bounce * 100) + \"% past its place\"",
     "why": "Bounce shows a number that isn't the swing (R5 fit F6)"
+  },
+  {
+    "name": "settings-writes-async",
+    "file": "Service.qml",
+    "find": "    // it (two saves in one tick lost the first).\n    blockWrites: true\n",
+    "replace": "    // it (two saves in one tick lost the first).\n    blockWrites: false\n",
+    "why": "two saves in one tick lose the first: the second's re-read finds the old text on disk (R5-M1; the only guard since the `writing` flag was dropped)"
   }
 ]

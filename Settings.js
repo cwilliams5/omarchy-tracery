@@ -232,7 +232,7 @@ function checkValue(field, value) {
     // No control characters (a newline or carriage return in a class is
     // never real, and is how Hyprforge's injection worked).
     // Nor a lone UTF-16 surrogate: no character, and invalid UTF-8 once
-    // written into a pattern (R5 nit).
+    // written into a pattern.
     if (typeof value === "string" && value.length > 0 && value.length <= field.max && !/[\u0000-\u001f\u007f]/.test(value)
         && !/[\ud800-\udbff](?![\udc00-\udfff])|(?:^|[^\ud800-\udbff])[\udc00-\udfff]/.test(value)) return { ok: true, value: value }
     return { ok: false, why: "should be text of 1 to " + field.max + " characters, on one line" }
@@ -264,7 +264,7 @@ function checkValue(field, value) {
 // Reads one level of the file against one level of the schema.
 // fallback: the same level of the last good settings, or null. A bad value
 // keeps the last good one when there is one (the look doesn't change under
-// a typo, R1-M1), else the default.
+// a typo), else the default.
 function readLevel(spec, data, path, out, problems, notes, skip, fallback) {
   var fb = isObject(fallback) ? fallback : null
   for (var key in data) {
@@ -408,7 +408,7 @@ function readProfiles(field, value, where, problems, notes) {
     problems.push(where + ": should be a list like [{\"name\": ...}], not " + describe(value) + "; using none")
     return out
   }
-  // No prototype: a profile could be called "__proto__" (R5 fit F4).
+  // No prototype: a profile could be called "__proto__".
   var names = Object.create(null)
   for (var i = 0; i < value.length; i++) {
     var at = where + "[" + i + "]"

@@ -325,7 +325,7 @@ function plan(settings, env) {
       // Omarchy's floating setup (workspace-modes.lua set_up_floating)
       // runs after looknfeel.lua while the config loads, when a workspace
       // is saved as floating, and sets its own shadow: the startup line
-      // styles it again once the whole config has loaded (R3-M1).
+      // styles it again once the whole config has loaded.
       afterLoad: true,
       needs: ["decoration.shadow.range", "decoration.shadow.render_power", "decoration.shadow.color"],
       table: { decoration: { shadow: {
@@ -532,7 +532,7 @@ var PRELUDE = [
 
 // A 53-bit hash of text, as 14 hex digits (cyrb53, public domain): a
 // window rule's fingerprint, so a changed rule can be told from an
-// unchanged one without writing the rule a second time (R3-L2).
+// unchanged one without writing the rule a second time.
 function hash(text) {
   var h1 = 0xdeadbeef, h2 = 0x41c6ce57
   for (var i = 0; i < text.length; i++) {
@@ -637,7 +637,7 @@ function chunk(settings, meta) {
   lines.push("    end")
   lines.push("  end")
   if (line) {
-    // Steps to run again once the whole config has loaded (R3-M1), on
+    // Steps to run again once the whole config has loaded, on
     // Hyprland's config.reloaded event; kept in `tracery` so the
     // subscription lives as long as this Lua state.
     lines.push("  local later = {}")
@@ -659,7 +659,7 @@ function chunk(settings, meta) {
   // The shadow as Hyprland now has it, when this look styles it (and the
   // step wasn't stood down or missing): the service compares it with the
   // live options after a window floats or opens, and applies again only if
-  // Omarchy's floating set-up replaced it (R3-G8, R4-L2). No file, no check.
+  // Omarchy's floating set-up replaced it. No file, no check.
   lines.push("    local styled = false")
   lines.push("    for _, step in ipairs(wanted) do if step.key == \"opt:decoration.shadow\" then styled = true end end")
   lines.push("    if styled then")
@@ -678,7 +678,7 @@ function chunk(settings, meta) {
     // that's the current one (no eval after the reload).
     lines.push("    local loaded = io.open(run .. \"/tracery/loaded\", \"w\")")
     // With the time of the load and a nonce of its own: the service trusts
-    // only a fresh note, and each load's once (R5-L2).
+    // only a fresh note, and each load's once.
     lines.push("    if loaded then loaded:write(\"line \", look, \" \", tostring(os.time()), \" \", (tostring({}):gsub(\"^table: \", \"\")), string.format(\"%x\", math.random(0, 2147483647)), \"\\n\") loaded:close() end")
   }
   lines.push("  end")

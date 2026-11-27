@@ -110,6 +110,7 @@ ShellRoot {
     }
   }
   property var panel: panelLoader.item
+  property var held: null
   TestCase { id: tc; name: "tracery-panel"; when: false }
   function centre(item) { return item.mapToItem(win.contentItem, item.width / 2, item.height / 2) }
 
@@ -186,6 +187,16 @@ ShellRoot {
       for (var i = 1; i <= 10; i++) { tc.mouseMove(win.contentItem, a.x + (b.x - a.x) * i / 10, a.y - drift * i / 10); tc.wait(16) }
       tc.mouseRelease(win.contentItem, b.x, b.y - drift); return "ok"
     }
+    // The same drag, still held: no release yet (the panel may go first).
+    function dragHeld(name: string, fraction: real): string {
+      var c = find(panel, name); if (!c) return "none"
+      panel.ensureVisible(c)
+      var a = c.mapToItem(win.contentItem, c.width * 0.9, c.height / 2), b = c.mapToItem(win.contentItem, c.width * fraction, c.height / 2)
+      tc.mouseMove(win.contentItem, a.x, a.y); tc.wait(50); tc.mousePress(win.contentItem, a.x, a.y)
+      for (var i = 1; i <= 10; i++) { tc.mouseMove(win.contentItem, a.x + (b.x - a.x) * i / 10, a.y); tc.wait(16) }
+      held = b; return "ok"
+    }
+    function letGo(): string { if (held) tc.mouseRelease(win.contentItem, held.x, held.y); held = null; return "ok" }
     function type(text: string): string { for (var i = 0; i < text.length; i++) tc.keyClick(text.charAt(i)); return "ok" }
     function scrollTo(y: int): string { panel.flickItem.contentY = y; return "ok" }
     function scrolls(): string { return String(panel.scrolls) }
@@ -302,6 +313,12 @@ check "h moves it back a step too" "$(file .tiled.glow.opacity)" "$before"
 # card doesn't scroll, and the value is saved (R5 fit F1).
 y1=$(pt scrollY); pt drag slider:tiled.glow.range 0.8 20 >/dev/null; sleep 0.6
 check "a slider dragged with the pointer drifting up: saved, the card not scrolled" "$([ "$(file .tiled.glow.range)" -gt 20 ] && echo saved),$(pt scrollY)" "saved,$y1"
+# A drag cut short: the panel goes (Esc) before the button is let go, so
+# the slider never hears a release. What it showed is saved anyway.
+r0=$(file .tiled.glow.range); pt dragHeld slider:tiled.glow.range 0.3 >/dev/null
+pt key esc >/dev/null; sleep 0.4; pt letGo >/dev/null
+check "a drag cut short by closing the panel: what it showed is saved" "$(( $(file .tiled.glow.range) < r0 ))" "1"
+pt open >/dev/null; sleep 0.4
 # A card with room for everything: the wheel is the slider's again.
 pt tall 3000 >/dev/null; sleep 0.3
 check "a window tall enough: the card doesn't scroll" "$(pt scrolls)" "false"

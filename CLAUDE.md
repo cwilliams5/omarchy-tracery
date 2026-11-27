@@ -427,9 +427,10 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   Never a fullscreen or maximized window (Sash's `sash-maximized` tag:
   moving it is Sash's drag-to-restore, R5-M2); nothing without a focused
   one; a failed put-back is said.
-- **`tracery.json` is written with blocking writes,** and nothing re-reads
-  it while a write is in flight: a second save straight after a first
-  found the old text on disk and reverted the first (R5-M1).
+- **`tracery.json` is written with blocking writes,** so the re-read
+  before each save finds the last save on disk: with asynchronous writes a
+  second save straight after a first found the old text and reverted the
+  first (R5-M1).
 - **`look.lua` has one writer** (a blocking file write, so the emptied file
   is in place before the reload that follows it, R4-L5; its folder is made
   at start, and that reload waits for it, R5-L4); the running

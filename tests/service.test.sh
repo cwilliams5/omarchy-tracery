@@ -631,7 +631,13 @@ check "turned off during an Omarchy update (the reload guard's state file): no r
 check "...nothing said yet: a new copy gets longer to take over while reloads are held (R5-L5)" "$(grep -c "Hyprland's reloads are held" "$dir/calls.txt")" "0"
 settle 1.2
 check "...and when none comes, that's said: the look stays until the next reload (R3-L4)" "$(grep -c "Hyprland's reloads are held" "$dir/calls.txt")" "1"
-rm -f "$dir/guard/none"; tt service true >/dev/null; settle 1
+# The same, but a new copy (a shell restarted by the update) takes over
+# during that longer wait: it keeps the look, so nothing is said.
+tt service true >/dev/null; settle 1
+tt service false >/dev/null; settle 0.8
+echo "new-copy-token $$" > "$marker"; settle 1.2
+check "...a new copy taking over during the longer wait: nothing said" "$(grep -c "Hyprland's reloads are held" "$dir/calls.txt")" "1"
+rm -f "$marker" "$dir/guard/none"; tt service true >/dev/null; settle 1
 : > "$dir/autoreload-off"; r=$(calls 'hyprctl reload')
 tt service false >/dev/null; settle 0.8
 check "turned off with Hyprland's auto-reload off (left off after an update replaced Hyprland): no reload" "$(( $(calls 'hyprctl reload') - r ))" "0"
@@ -675,7 +681,8 @@ check "...and the line's file holds no look (not an earlier session's: R4-L3)" "
 tt reloaded >/dev/null; settle 0.4
 check "...not even after a config reload" "$(( $(evals) - n ))" "0"
 p0=$(calls 'putBarWidget')
-check "icon show while the file is broken: refused, and the widget isn't put back" "$(tt iconShow | cut -c1-9),$(( $(calls 'putBarWidget') - p0 ))" "not saved,0"
+shown=$(tt iconShow | cut -c1-9); settle 0.4   # the put-back is a detached command: let it run
+check "icon show while the file is broken: refused, and the widget isn't put back" "$shown,$(( $(calls 'putBarWidget') - p0 ))" "not saved,0"
 
 check "the command's status is JSON" "$(XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" call tracery status 2>/dev/null | jq -r .version)" "0.1.0"
 

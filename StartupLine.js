@@ -40,7 +40,7 @@ function state(text) {
 // table): nothing may follow it, and a block appended after it stops the
 // whole file compiling (Hyprland then skips all of looknfeel.lua). Its last
 // line being a return, or any unindented line starting with one (a
-// multi-line `return {` ... `}`: R4-M1). A `return` inside a function is
+// multi-line `return {` ... `}`). A `return` inside a function is
 // indented in any file a person wrote; one that isn't makes this refuse,
 // which is safe: `omarchy-shell tracery line text` prints the lines to add
 // by hand.

@@ -440,19 +440,25 @@ round's fixes (round 4 had no critical or high, but its fixes were large).
 Mutation check after round 5 (2026-11-26, 74f1f82, `--all` with the Sash
 suite; about 4 hours): **138 of 142 killed**. Survivors, for the next
 session (each a test to add, or a guard to drop as redundant):
-- [ ] `r5-save-race` (the `writing` guard in `refreshFromDisk` removed):
+- [x] `r5-save-race` (the `writing` guard in `refreshFromDisk` removed):
   `blockWrites` alone already closes the race, so the guard is a second
   guard for one failure. Drop it (and the mutant), or find a case it
   covers.
-- [ ] `r5-icon-before-save`: the service test reads the `putBarWidget`
+  Dropped (one state field, four lines); a new mutant, `settings-writes-async`,
+  turns `blockWrites` off instead.
+- [x] `r5-icon-before-save`: the service test reads the `putBarWidget`
   count straight after `iconShow`, before the detached command has run:
   settle first.
-- [ ] `r5-held-no-longer-wait`: no test has a new copy take over during the
+  Done (the count read after a settle).
+- [x] `r5-held-no-longer-wait`: no test has a new copy take over during the
   longer held wait (the takeover then must say nothing).
-- [ ] `r5f-moved-unsaved` (moved values not saved): with the card not
+  Done: service test (a new copy's marker during the held wait: nothing said).
+- [x] `r5f-moved-unsaved` (moved values not saved): with the card not
   taking drags, a released drag saves anyway; the backstop matters only
   for a cancelled drag, which no test makes. Test one, or drop the
   backstop.
+  Kept and tested: a drag still held when Esc closes the panel never gets
+  its release; the panel test now makes one, and the moved value is saved.
 Also: the run is slow because each mutant runs node, service, panel and
 widget in that order until one fails; ordering by what kills most (the
 panel test earlier) would shorten it.
@@ -809,7 +815,7 @@ Safety (every rice-review class holds; no critical or high):
   edit and reverts to it ("saved" said for both). Two sliders within
   250 ms, or a slider then a look, profile or Save. Fix: blocking writes,
   and no re-read while a write is in flight.
-  Fixed (`blockWrites` on tracery.json, `writing` guards the re-read). Test: service (two saves in one tick keep both); mutant.
+  Fixed (`blockWrites` on tracery.json; a `writing` guard on the re-read was dropped after round 5's mutation check as redundant). Test: service (two saves in one tick keep both); mutant `settings-writes-async`.
 - [x] R5-M2 (medium, reproduced with Sash 1.0.0 in nested): Try it's 80 px
   move on a Sash-maximized window is Sash's drag-to-restore: the window
   ends at normal size. Fix: a maximized window (Sash's tag, or Hyprland's
@@ -944,3 +950,7 @@ Fit (every rice-review class holds; no critical or high):
   `--all`) was running at the handoff. Round 6 (a confirming round) waits
   for Cody's go. Decided with Cody: the startup line stays optional, added
   on his machine at A8.
+- 2026-11-26 (evening): round 5's four mutation survivors closed (two
+  tests, one cancelled-drag test, one redundant guard dropped); finding IDs
+  taken out of the shipped code's comments (72; they stay here and in
+  commit messages). Cody's go for round 6, meant as the confirming round.
