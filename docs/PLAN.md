@@ -445,11 +445,17 @@ session (each a test to add, or a guard to drop as redundant):
   guard for one failure. Drop it (and the mutant), or find a case it
   covers.
   Dropped (one state field, four lines); a new mutant, `settings-writes-async`,
-  turns `blockWrites` off instead.
+  turns `blockWrites` off instead. Its first run survived too: the "two
+  saves in one tick" test lost the race only while the machine was busy,
+  so it never really guarded R5-M1 (and the guard only looked redundant).
+  The test now makes eight saves of eight keys in one tick (with async
+  writes, values lost 5 runs of 5); the mutant is killed.
 - [x] `r5-icon-before-save`: the service test reads the `putBarWidget`
   count straight after `iconShow`, before the detached command has run:
   settle first.
-  Done (the count read after a settle).
+  Done: the count read after a settle, and counting the right lines (the
+  stand-in logs `omarchy-shell shell putBarWidget`; the test counted lines
+  starting `putBarWidget`, so it always read 0). Killed now.
 - [x] `r5-held-no-longer-wait`: no test has a new copy take over during the
   longer held wait (the takeover then must say nothing).
   Done: service test (a new copy's marker during the held wait: nothing said).
@@ -954,3 +960,6 @@ Fit (every rice-review class holds; no critical or high):
   tests, one cancelled-drag test, one redundant guard dropped); finding IDs
   taken out of the shipped code's comments (72; they stay here and in
   commit messages). Cody's go for round 6, meant as the confirming round.
+  Rerun of the four: two still survived (a count that could never match;
+  a race test that only failed under load); both tests fixed, all four
+  killed. Two new classes in the strict-review checklist.

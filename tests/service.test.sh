@@ -146,8 +146,16 @@ ShellRoot {
     function event(name: string): string { svc.hyprEvent(name); return "ok" }
     // (qs ipc reads "show" as its own word: the icon command by its function.)
     function iconShow(): string { return svc.setIcon(true) }
-    // Two saves in one tick, as the panel makes them (R5-M1).
-    function twoSaves(): string { return svc.setSetting("motion.duration", 0.5) + "," + svc.setSetting("motion.bounce", 0.4) }
+    // Saves in one tick, as the panel makes them (R5-M1): eight keys, each
+    // set once, so a save built on a stale read loses one for good. (Two
+    // saves alone lost the race only under load.)
+    function manySaves(): string {
+      var ps = [["motion.duration", 0.47], ["tiled.glow.range", 23], ["motion.bounce", 0.31], ["tiled.glow.power", 4],
+                ["floating.shadow.range", 41], ["tiled.glow.opacity", 0.33], ["floating.shadow.power", 1], ["floating.shadow.opacity", 0.66]]
+      var said = {}
+      for (var i = 0; i < ps.length; i++) said[svc.setSetting(ps[i][0], ps[i][1])] = true
+      return Object.keys(said).join(",")
+    }
     // A try that hung with its window maximized: the watchdog's work.
     function tryHung(address: string): string { svc.trying = true; svc.tryUndo = svc.tryCode("unset", address); svc.tryTimeout(); return "ok" }
     function setting(path: string, json: string): string { return svc.setSetting(path, JSON.parse(json)) }
@@ -456,9 +464,11 @@ rm -f "$dir/active-window"; n=$(grep -c 'Focus a window first' "$dir/calls.txt")
 ipc tryMotion >/dev/null; settle 1.2
 check "...no focused window: nothing sent, and said" "$(cat "$dir/dispatches.txt" 2>/dev/null | wc -l),$(( $(grep -c 'Focus a window first' "$dir/calls.txt") - n ))" "0,1"
 
-# Two saves in one tick keep both (R5-M1).
+# Saves in one tick keep every change (R5-M1).
 printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 0.9
-check "two saves in one tick: both said and both kept" "$(tt twoSaves),$(file .motion.duration),$(file .motion.bounce)" "saved,saved,0.5,0.4"
+check "eight saves in one tick: each said saved, all kept" \
+  "$(tt manySaves),$(file '[.motion.duration,.tiled.glow.range,.motion.bounce,.tiled.glow.power,.floating.shadow.range,.tiled.glow.opacity,.floating.shadow.power,.floating.shadow.opacity]')" \
+  "saved,[0.47,23,0.31,4,41,0.33,1,0.66]"
 # A window Sash maximized isn't tried: moving it would un-maximize it (R5-M2).
 echo '{"address": "0x5a5", "fullscreen": 0, "floating": true, "at": [0, 0], "tags": ["omarchy-floating-workspace", "sash-maximized*"]}' > "$dir/active-window"; rm -f "$dir/dispatches.txt"
 ipc tryMotion >/dev/null; settle 1.2
@@ -680,9 +690,9 @@ check "started on a broken file: nothing is applied" "$(st .hasSettings),$(( $(e
 check "...and the line's file holds no look (not an earlier session's: R4-L3)" "$(grep -c 'local steps = {' "$home/.local/state/tracery/look.lua"),$(grep -c '{ key = "' "$home/.local/state/tracery/look.lua")" "1,0"
 tt reloaded >/dev/null; settle 0.4
 check "...not even after a config reload" "$(( $(evals) - n ))" "0"
-p0=$(calls 'putBarWidget')
+p0=$(calls 'omarchy-shell shell putBarWidget')
 shown=$(tt iconShow | cut -c1-9); settle 0.4   # the put-back is a detached command: let it run
-check "icon show while the file is broken: refused, and the widget isn't put back" "$shown,$(( $(calls 'putBarWidget') - p0 ))" "not saved,0"
+check "icon show while the file is broken: refused, and the widget isn't put back" "$shown,$(( $(calls 'omarchy-shell shell putBarWidget') - p0 ))" "not saved,0"
 
 check "the command's status is JSON" "$(XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" call tracery status 2>/dev/null | jq -r .version)" "0.1.0"
 
