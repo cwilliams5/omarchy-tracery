@@ -109,7 +109,17 @@ Item {
     onFileChanged: reload()
     onLoaded: {
       root.fileExists = true
-      root.readText(text())
+      var t = text()
+      // Read empty after it had text: maybe an editor saving in place
+      // (emptied, then written). Looked at again a moment later, and taken
+      // for "no settings" only if it's still empty, so the gap never
+      // becomes the last good settings.
+      if (String(t || "").trim() === "" && root.memoryText !== "") {
+        emptyRecheck.restart()
+        return
+      }
+      emptyRecheck.stop()
+      root.readText(t)
     }
     onLoadFailed: function(error) {
       if (root.reattaching) return
@@ -138,6 +148,16 @@ Item {
       var disk = root.diskText
       root.readText(disk)
       root.saveError = "it couldn't be saved (" + FileViewError.toString(error) + "; is it, or its folder, read-only?)"
+    }
+  }
+
+  Timer {
+    id: emptyRecheck
+    interval: 300
+    onTriggered: {
+      diskCheck.path = root.settingsPath
+      diskCheck.reload()
+      root.readText(diskCheck.text())
     }
   }
 
@@ -192,7 +212,7 @@ Item {
       Registry.notifiedProblem = problem
       console.warn("tracery: " + root.settingsPath + ": " + problem)
       var effect = root.settingsError !== ""
-        ? (root.settings === null ? "The look in Hyprland stays as it is until it's fixed."
+        ? (root.settings === null ? "Tracery applies nothing new until it's fixed."
           : "Those settings keep their last good values (Omarchy's, if there were none), and Tracery won't save changes over the file until it's fixed.")
         : "Changes can't be saved."
       root.notify("Tracery's settings file has a problem", root.settingsPath + ": " + problem + ". " + effect)
@@ -257,18 +277,29 @@ Item {
   // everything else kept. Any of its settings can be changed back by hand;
   // the "omarchy" look is Omarchy's own.
   // Settings of one's own (no shipped look as worn) are copied to the
-  // backups folder first (backups/tracery.json, one slot): no undo, but
-  // nothing tuned by hand is lost to a click.
+  // backups folder first (backups/tracery.json, one slot: the last settings
+  // of one's own a look replaced), with a blocking write; when the copy
+  // can't be made, the look isn't worn. No undo, by design.
   function wearLook(id) {
     root.refreshFromDisk()
     var data = root.settingsData
     var own = !!data && Looks.wornLook(data) === "" && Looks.SECTIONS.some(function(k) {
       return data[k] !== null && typeof data[k] === "object" && Object.keys(data[k]).length > 0
     })
-    var before = root.memoryText
-    var result = root.change(function(d) { return Looks.wear(d, id) }, "look " + id)
-    if (result === "saved" && own) root.backup("tracery.json", before)
-    return result
+    if (own && root.settingsError === "" && Looks.byId(id)) {
+      ownCopy.failed = ""
+      ownCopy.path = root.backupDir + "/tracery.json"
+      ownCopy.setText(root.memoryText)
+      if (ownCopy.failed !== "") return "not saved: your own settings couldn't be copied to " + root.backupDir + " first (" + ownCopy.failed + ")"
+    }
+    return root.change(function(d) { return Looks.wear(d, id) }, "look " + id)
+  }
+  FileView {
+    id: ownCopy
+    blockWrites: true
+    printErrors: false
+    property string failed: ""
+    onSaveFailed: function(error) { ownCopy.failed = FileViewError.toString(error) }
   }
   function nextLook() {
     root.refreshFromDisk()
@@ -366,6 +397,10 @@ Item {
   // session's look.lua would load at the next reload).
   function lineFileOmarchysIfNothingApplied() {
     if (root.settings !== null || root.lastGoodLook !== "") return
+    // A new copy of the service (a plugin reload) while Hyprland has the
+    // look: the line's file keeps it. Only a new session's start (nothing
+    // of Tracery's in Hyprland) empties it.
+    if (!root.nothingInHyprland()) return
     root.lastGoodLook = Generator.lookFile(Settings.defaults(), { version: root.version, leaves: root.leaves })
     root.writeLookFile(root.lastGoodLook)
   }
@@ -626,7 +661,7 @@ Item {
     printErrors: false
   }
   // True when the status file says nothing of Tracery's was applied in this
-  // session: there's none (the runtime folder is new at each login), or the
+  // session: there's none (the runtime folder is usually new at each login), or the
   // last look set nothing ("applied 0", maybe with "stood down: ...").
   function nothingInHyprland() {
     statusFile.reload()
@@ -920,8 +955,9 @@ Item {
     // another look means the line ran (an emptied look.lua before a reload
     // that takes something away, say): the look goes in by eval, as
     // without the line, whatever else the list holds.
-    var line = root.startupLineState()
-    if (!fresh && (line === "ours" || line === "theirs")) {
+    // (Only the block as Tracery wrote it: one changed by hand, perhaps
+    // commented out, may never run, and is treated as no line.)
+    if (!fresh && root.startupLineState() === "ours") {
       if (!configErrorsCheck.running) configErrorsCheck.running = true
       return
     }
@@ -1170,8 +1206,11 @@ Item {
     console.log("tracery: started " + root.version)
     Registry.service = root
     root.markRunning()
-    // look.lua's folder now, so its first write never waits on it.
+    // look.lua's folder now, so its first write never waits on it; and the
+    // backups' folder, so a look's copy of one's own settings can be made
+    // at once.
     if (!lookFolder.running) lookFolder.running = true
+    if (!backupFolder.running) backupFolder.running = true
     root.send({ kind: "leaves" })
   }
 

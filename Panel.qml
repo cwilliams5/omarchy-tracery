@@ -439,7 +439,7 @@ Item {
             PanelSectionHeader { text: "Looks"; foreground: root.fg; Layout.fillWidth: true }
             Note {
               objectName: "looks-note"
-              text: "A look replaces your motion and decoration settings below (your own are copied to ~/.local/state/tracery/backups/tracery.json first); Omarchy puts Omarchy's own back."
+              text: "A look replaces your motion and decoration settings below (your own are copied to ~/.local/state/tracery/backups/tracery.json first, the last ones only); Omarchy puts Omarchy's own back."
             }
             RowLayout {
               Layout.fillWidth: true
@@ -759,7 +759,7 @@ Item {
               Note {
                 text: root.lineState === "ours" ? "Hyprland loads your look itself, before Omarchy's switches: no flash of Omarchy's look after a reload, and Hyprland's config errors stay listed across reloads. Remove takes the three lines out of looknfeel.lua again."
                   : root.lineState === "theirs" ? "looknfeel.lua has a Tracery block that was changed since; it's left alone."
-                  : "Optional: three lines at the end of ~/.config/hypr/looknfeel.lua make Hyprland load your look itself. No flash of Omarchy's look after a reload, and Hyprland's config errors stay listed across reloads for whoever checks."
+                  : "Optional: three lines at the end of ~/.config/hypr/looknfeel.lua make Hyprland load your look itself. No flash of Omarchy's look after a reload, and Tracery no longer empties Hyprland's list of config errors after one."
               }
               Button {
                 objectName: "line"

@@ -29,7 +29,9 @@ process.on("exit", () => { try { shell.kill() } catch (e) {} })
 function runtime(running, pid) {
   const dir = path.join(scratch, "run" + (n++))
   fs.mkdirSync(path.join(dir, "tracery"), { recursive: true })
-  if (running) fs.writeFileSync(path.join(dir, "tracery/running"), "token " + (pid === undefined ? shell.pid : pid) + "\n")
+  // The token as the service writes it (milliseconds, a dash, a random
+  // number): its digits must never be taken for the pid.
+  if (running) fs.writeFileSync(path.join(dir, "tracery/running"), "1795762669320-715677086 " + (pid === undefined ? shell.pid : pid) + "\n")
   return dir
 }
 function lookFile(settings) {
@@ -226,4 +228,15 @@ test("each load's note has a nonce of its own (R5-L2)", () => {
     notes.push(fs.readFileSync(path.join(rt, "tracery/loaded"), "utf8").trim().split(" ")[3])
   }
   assert.strictEqual(new Set(notes).size, 3, notes.join(" "))
+})
+
+test("two copies of the block are someone's own: line add and remove leave them alone (R8 mutant M)", () => {
+  const two = "hl.config({})\n" + L.BLOCK + L.BLOCK
+  assert.strictEqual(L.state(two), "theirs")
+  assert.strictEqual(L.add(two).ok, false)
+  assert.strictEqual(L.remove(two).ok, false)
+})
+
+test("the block says it can be deleted by hand once Tracery is gone (R8-L5)", () => {
+  assert.match(L.BLOCK.split("\n")[1], /without Tracery it does nothing and can be deleted/)
 })

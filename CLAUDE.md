@@ -84,7 +84,8 @@ justification is built from it.
    Hyprland updates, nothing that can take the session down. (Border FX and
    hyprtitles compile one on the user's machine.)
 7. **Omarchy-native UI:** a panel in Omarchy's own kit, with presets, a
-   speed/bounce spring editor, Tiled/Floating tabs and per-app rules; IPC
+   settle-time and bounce spring editor, Tiled/Floating tabs and per-app
+   rules; IPC
    commands for keybindings (cycle looks); an optional bar widget.
 
 ## The people and the projects around it
@@ -212,11 +213,14 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
     comes back on re-enable. Never write the menu file on start, stop or
     reload: only on the button.
   - **What can be left behind:** Omarchy gives plugins no uninstall hook,
-    so removing Tracery without pressing "Remove" leaves one hidden line in
-    the user's menu file (harmless, invisible); the README is to say so
-    (go-public). If the
-    shell crashes and Tracery is removed before it restarts, the marker can
-    survive until the next reboot (the row shows but does nothing).
+    so removing Tracery without pressing "Remove" first leaves: one hidden
+    row in the user's menu file (harmless, invisible), the startup line's
+    block in `looknfeel.lua` if it was added (inert without Tracery's
+    marker; its comment says it can be deleted), `~/.local/state/tracery/`
+    (look.lua and the backups) and `$XDG_RUNTIME_DIR/tracery/` until the
+    next login. The README is to say so (go-public). If the shell crashes
+    and Tracery is removed before it restarts, the marker can survive
+    until the next reboot (the row shows but does nothing).
   - The clean fix would be Omarchy letting a plugin's manifest declare menu
     rows that come and go with the plugin (the same gap Sash hit for
     Hyprland lines). Cody writes any such suggestion himself.
@@ -286,10 +290,18 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
 - **`tracery.json`** (`~/.config/omarchy/`) holds only what the user set;
   every key is optional and a missing one is Omarchy's look. `Settings.js`
   reads it into a full set of values plus problems (a bad value keeps that
-  key's last good value, or its default at start-up, and pauses saving)
-  and notes (unknown keys, kept on save). An unreadable file gives nothing
-  to apply: the look in Hyprland stays as it was (Omarchy's, at start-up,
-  when the startup line's file is emptied too).
+  key's last good value, or its default at start-up, and pauses saving;
+  an empty read of a file that had text, an editor saving in place, is
+  looked at again 300 ms later before it counts)
+  and notes (unknown keys, kept on save, inside app entries too). An
+  unreadable file gives nothing new to apply: the look in Hyprland stays
+  as it was until Hyprland's next reload (with the startup line, across
+  reloads too). At a new session's start (no status file) the line's file
+  is emptied as well, so it never loads an earlier session's look; a new
+  copy of the service (a plugin reload) while Hyprland has the look leaves
+  it. Without the line, a plugin reload and then a Hyprland reload while
+  the file is broken leave Omarchy's look until it's fixed (a new copy has
+  no last good values).
 - **`Generator.js`** turns the values into a *plan* (curves, then steps:
   each an animation leaf or an option group, with the toggles that make it
   stand down) and the plan into one Lua chunk. Only "omarchy" choices add
@@ -333,6 +345,11 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   restart: Omarchy's waits for the old shell to exit before starting the
   next, which may take ten seconds or more to load its plugins; a
   logout), it stops there: no reload, the next copy applies its own look.
+  (An old shell still alive at that check, about 4% of the restarts
+  measured on one machine, still gets the reload: a moment of Omarchy's
+  look and an emptied error list. Qt's `aboutToQuit` doesn't reach the
+  plugins before they're destroyed, tried 2026-11-27, so the quit can't be
+  told apart from "turned off" any sooner.)
   Otherwise (Tracery turned off or removed in a shell that lives on),
   unless the status file
   says nothing is applied, reloads Hyprland only if the `tracery` global
@@ -377,10 +394,11 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   reload: the note is trusted for 5 s, and each load's note carries a
   nonce the service takes once, again only within 1.5 s for the same
   load's second event; removing the line through Tracery clears it.) When
-  the line is in place but didn't run in that reload (no fresh note: a
-  syntax error in hyprland.lua, which keeps the old state and Tracery's
-  look in it; or an error in a module, looknfeel.lua among them, which
-  gives a new state without the look), the service reads `hyprctl
+  the line is in place, exactly as Tracery wrote it, but didn't run in
+  that reload (no fresh note: a syntax error in hyprland.lua, which keeps
+  the old state and Tracery's look in it; or an error in a module,
+  looknfeel.lua among them, which gives a new state without the look;
+  rarer, a missing look.lua), the service reads `hyprctl
   configerrors` (which leaves the list alone): with errors listed it sends
   nothing and waits for a reload that works, saying so in its status (not
   notified: Hyprland's own error bar shows), so the errors stay listed for
@@ -388,7 +406,8 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   with the rest of that file; with none listed, it applies as usual. A
   fresh note naming another look means the line ran (the emptied file
   below, or an older one): the look goes in by eval, whatever else the
-  list holds. A
+  list holds. A block changed by hand (perhaps commented out) counts as no
+  line. A
   change that takes something away still costs
   one reload with Omarchy's look for a moment: that reload empties
   `look.lua` first (the line would load the old look back), and the
@@ -419,11 +438,14 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   Cody on 2026-11-26: the area kept failing review and its value was
   thin): a setting changed is changed back by hand (most have a control;
   a few, and gradients, only in the file), and the Omarchy look puts
-  Omarchy's own back. So nothing tuned by hand is lost to a click, a look
-  worn over settings of one's own first copies the file to
+  Omarchy's own back. A look worn over settings of one's own first copies
+  the file to
   `~/.local/state/tracery/backups/tracery.json` (one slot, no UI; a look
-  over a look doesn't touch it), and the panel says so; `nextLook` from
-  settings of one's own starts at Spring, not at Omarchy's look.
+  over a look doesn't touch it). The copy is written first, blocking, and
+  when it can't be made the look isn't worn. One slot: tune, wear a look,
+  nudge it, wear another, and the first tuning is gone (no undo, by
+  design). The panel says so; `nextLook` from settings of one's own starts
+  at Spring, not at Omarchy's look.
 - **Omarchy's timings are written in:** when Tracery sets a workspace or
   open style without the spring, it uses Omarchy 4.5's speeds and curve
   (`Generator.js`: 3.79/4.1/1.49, easeOutQuint), since Lua can't read an
@@ -539,6 +561,11 @@ Qt 6.12, 2026-11-24.
   old compositor errors on the new config). A `hyprctl reload` from anyone
   else wipes those runtime values. `omarchy update` restarts the shell when
   migrations are pending.
+- **A request spanning two socket buffers** may end at a short read
+  (`HyprCtl.cpp` stops at any read shorter than its buffer; unverified):
+  typical looks are one buffer (6-8 KB); a huge app list could be cut,
+  which Hyprland would refuse as a syntax error (notified, rolled back),
+  never run in part.
 - **Hyprland reads a hyprctl request in 1023-byte reads** on a blocking
   socket and reads again after a full one (`HyprCtl.cpp`), so a request of
   exactly k * 1023 bytes blocks Hyprland's main loop until the client gives
@@ -567,7 +594,11 @@ Qt 6.12, 2026-11-24.
   `default/hypr/apps/pip.lua`) and `sash-maximized` (`Generator.js`
   `BORDERLESS_TAGS`; re-check at each Omarchy update). Omarchy's
   title-matched borderless windows (Google Meet's PiP, Hermes's HUD) still
-  get the floating border: rule 1 keeps titles out of Tracery's rules.
+  get the floating border: rule 1 keeps titles out of Tracery's rules. The
+  same goes for the user's own per-window border rules.
+- **A sweep turns the border's or glow's gradient:** on a single colour
+  nothing shows, though the angle still animates (the theme's border is
+  often two colours; the panel's colour choices are single colours).
 - **Hyprland 0.57.0** was released 2026-10-28; Omarchy 4.5 is still on
   0.56.2 (Arch `hyprland 0.56.2-4`).
 - **The Omarchy menu** reads `~/.config/omarchy/extensions/omarchy-menu.jsonc`
@@ -673,7 +704,8 @@ makes Hyprland load the settings itself on every reload once the shell is
 up, in the right order (before Omarchy's toggles), without the brief gap
 after each reload and without emptying `hyprctl configerrors`. (With a
 look set, each shell start still evals once, and turning Tracery off in a
-running shell runs one repl; a shell restart runs none.)
+running shell runs one repl; a shell restart runs none, unless the old
+shell is slow to exit.)
 Rejected: a clone-and-`install.sh` project (no marketplace, as Sash), and a
 required config line (as Latch and Kumiko): the effects should work from a
 plain install. The marketplace's security baseline has no capability for

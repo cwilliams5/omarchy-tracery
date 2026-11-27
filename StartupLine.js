@@ -11,7 +11,7 @@
 // touched. looknfeel.lua loads before Omarchy's toggles, so the toggles still
 // win.
 
-var BLOCK = "\n-- >>> tracery: load Tracery's look with Hyprland itself (take it out from Tracery's panel) >>>\n"
+var BLOCK = "\n-- >>> tracery: load Tracery's look with Hyprland itself (Tracery's panel takes it out; without Tracery it does nothing and can be deleted) >>>\n"
   + "do local ok, err = pcall(function() local s = os.getenv(\"XDG_STATE_HOME\"); if s == nil or s == \"\" then s = (os.getenv(\"HOME\") or \"\") .. \"/.local/state\" end;"
   + " local f = s .. \"/tracery/look.lua\"; local h = io.open(f, \"r\"); if h then h:close(); dofile(f) end end);"
   + " if not ok then print(\"tracery: \" .. tostring(err)) end end\n"

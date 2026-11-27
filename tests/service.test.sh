@@ -14,14 +14,16 @@ set -uo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 dir=$(mktemp -d -t tracery-service.XXXXXX)
 qs_pid=""
-trap '[ -n "$qs_pid" ] && kill $qs_pid 2>/dev/null; rm -rf "$dir"' EXIT
+# (On exit: the service's teardown is detached and uses this folder's
+# stand-ins; the folder goes only once it has ended.)
+trap '[ -n "$qs_pid" ] && kill $qs_pid 2>/dev/null; for _ in $(seq 40); do pgrep -f "$dir/run" >/dev/null || break; sleep 0.1; done; rm -rf "$dir"' EXIT
 
 # The repo (code only).
 mkdir -p "$dir/repo"
 (cd "$repo" && tar --exclude=.git --exclude=branding --exclude=docs --exclude=tests -cf - .) | (cd "$dir/repo" && tar -xf -)
 
 home="$dir/home"
-mkdir -p "$dir/cfg" "$home/.config/omarchy" "$home/.local/state" "$home/.cache" "$home/.local/share" "$dir/bin" "$dir/run"
+mkdir -p "$dir/cfg" "$home/.config/omarchy" "$home/.local/state" "$home/xdg-state" "$home/.cache" "$home/.local/share" "$dir/bin" "$dir/run"
 [ -e "${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/current" ] && ln -s "$(readlink -f "${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/current")" "$home/.config/omarchy/current"
 ln -s /usr/share/omarchy/shell/Commons "$dir/cfg/Commons"
 ln -s /usr/share/omarchy/shell/Ui "$dir/cfg/Ui"
@@ -168,7 +170,9 @@ unset HYPRLAND_INSTANCE_SIGNATURE
 # while Omarchy's files (looknfeel.lua, the menu, shell.json) stay in
 # HOME/.config whatever it says, and a mix-up shows (R5 fit).
 mkdir -p "$home/xdg-config/omarchy"
-HOME="$home" XDG_CONFIG_HOME="$home/xdg-config" XDG_STATE_HOME="$home/.local/state" \
+# XDG_STATE_HOME isn't HOME/.local/state either: Tracery's state (look.lua,
+# the backups) follows it, so a code path that ignores it shows.
+HOME="$home" XDG_CONFIG_HOME="$home/xdg-config" XDG_STATE_HOME="$home/xdg-state" \
   XDG_CACHE_HOME="$home/.cache" XDG_DATA_HOME="$home/.local/share" XDG_RUNTIME_DIR="$dir/run" \
   OMARCHY_HYPRLAND_RELOAD_GUARD_STATE_DIR="$dir/guard" TRACERY_TAKEOVER_CHECKS=1 TRACERY_HELD_NOTICE_MS=1500 \
   QT_QPA_PLATFORM=offscreen qs -p "$dir/cfg" > "$dir/log.txt" 2>&1 &
@@ -196,7 +200,7 @@ check "the version matches manifest.json" "$(st .version)" "$(jq -r .version "$r
 # listed (R2 fit F6).
 settle
 check "no settings file, nothing applied before: no eval, no repl" "$(evals),$(calls 'hyprctl repl'),$(st .moves),$(st .state)" "0,0,omarchy,applied"
-check "...and the line's file holds the empty look (never an earlier session's)" "$(grep -c 'local steps = {' "$home/.local/state/tracery/look.lua" 2>/dev/null),$(grep -c '{ key = "' "$home/.local/state/tracery/look.lua" 2>/dev/null)" "1,0"
+check "...and the line's file holds the empty look (never an earlier session's)" "$(grep -c 'local steps = {' "$home/xdg-state/tracery/look.lua" 2>/dev/null),$(grep -c '{ key = "' "$home/xdg-state/tracery/look.lua" 2>/dev/null)" "1,0"
 
 # A settings file appears through the command: saved, watched, applied.
 check "set saves a change" "$(tt setting motion.moves '"spring"')" "saved"
@@ -284,8 +288,10 @@ tt reloaded >/dev/null; settle 0.4
 check "...and fine again once it answers" "$(st .state)" "applied"
 
 # A broken file: the look stays, nothing is saved over it, one notification.
+# (Written as an editor saving in place: emptied, a moment, then the text.
+# The gap is never taken for the settings: R8-F-M3.)
 n=$(evals)
-printf '{"motion": {"moves": "spring",}}\n' > "$cfg"; settle 1
+: > "$cfg"; sleep 0.15; printf '{"motion": {"moves": "spring",}}\n' > "$cfg"; settle 1
 check "a broken file is reported, and the look is kept" "$(st '.problem | test("valid JSON")'),$(st .moves),$(( $(evals) - n ))" "true,spring,0"
 cp "$cfg" "$dir/broken.json"
 check "...set refuses, and says why" "$(tt setting motion.open '"fade"' | cut -c1-9)" "not saved"
@@ -319,6 +325,11 @@ check "an in-place save neither notifies nor reloads" "$(( $(grep -c "settings f
 before=$(grep -c "settings file has a problem" "$dir/calls.txt")
 text=$(cat "$cfg"); printf '{"motion": ' > "$cfg"; sleep 0.15; printf '%s\n' "$text" > "$cfg"; settle 1
 check "a half-written save doesn't notify" "$(( $(grep -c "settings file has a problem" "$dir/calls.txt") - before ))" "0"
+# A file emptied and left empty (by hand): no settings, Omarchy's look, once
+# it has stayed empty.
+cp "$cfg" "$dir/before-empty.json"; : > "$cfg"; settle 1
+check "a file emptied and left empty: no settings, Omarchy's look" "$(st .moves),$(st .hasSettings)" "omarchy,true"
+cat "$dir/before-empty.json" > "$cfg"; settle 0.9
 
 # A failed save: rolled back to what's on disk, and said at once (writes
 # block), so nothing that depends on it follows (R6-L1).
@@ -408,12 +419,18 @@ printf '{"motion": {"open": "grow"}, "apps": [{"class": "mpv", "dim": false}], "
 before=$(cat "$cfg")
 check "a look is worn" "$(ipc look lively)" "saved"
 settle 0.4
-check "...over settings of one's own: the file before it is copied to the backups (R7-F1)" "$([ "$(cat "$home/.local/state/tracery/backups/tracery.json" 2>/dev/null)" = "$before" ] && echo kept)" "kept"
+check "...over settings of one's own: the file before it is copied to the backups (R7-F1)" "$([ "$(cat "$home/xdg-state/tracery/backups/tracery.json" 2>/dev/null)" = "$before" ] && echo kept)" "kept"
 check "...its settings replace motion and decoration; the apps and unknown keys stay" \
   "$(file .look),$(file .motion.open),$(file .tiled.glow.enabled),$(file '.apps[0].class'),$(file ._mine)" '"lively","springpop",true,"mpv",1'
 check "...and it's applied" "$(last_eval | grep -c 'popin 87%'),$(last_eval | grep -c 'leaf = "glowangle"')" "1,1"
 check "the next look after lively is calm" "$(ipc nextLook),$(file .look)" 'saved,"calm"'
-check "...a look over a look keeps the backup of one's own settings" "$([ "$(cat "$home/.local/state/tracery/backups/tracery.json" 2>/dev/null)" = "$before" ] && echo kept)" "kept"
+check "...a look over a look keeps the copy of one's own settings" "$([ "$(cat "$home/xdg-state/tracery/backups/tracery.json" 2>/dev/null)" = "$before" ] && echo kept)" "kept"
+# A copy that can't be made (the backups folder a file here): the look
+# isn't worn, and the settings stay as they are (R8-F-M2).
+ipc set motion.open '"grow"' >/dev/null; settle 0.4; mine=$(cat "$cfg")
+mv "$home/xdg-state/tracery/backups" "$dir/backups-saved"; : > "$home/xdg-state/tracery/backups"
+check "a look whose copy of one's own settings fails: not saved, the settings unchanged" "$(ipc look calm | cut -c1-9),$([ "$(cat "$cfg")" = "$mine" ] && echo same)" "not saved,same"
+rm -f "$home/xdg-state/tracery/backups"; mv "$dir/backups-saved" "$home/xdg-state/tracery/backups"
 check "an unknown look is refused" "$(ipc look sparkly | cut -c1-9)" "not saved"
 check "the looks are listed" "$(ipc looks | jq -r '[.[].id] | join(",")')" "omarchy,spring,glide,lively,calm"
 
@@ -432,6 +449,9 @@ check "a window opened and Omarchy replaced only the shadow's colour: applied ag
 echo '16|3|80ff0000 0deg' > "$dir/shadow-live"; n=$(evals)
 tt event changefloatingmode >/dev/null; settle 0.9
 check "...the shadow as Tracery set it: nothing sent" "$(( $(evals) - n ))" "0"
+echo '16|3|35000000 0deg' > "$dir/shadow-live"; n=$(evals)
+tt event changefloatingmode >/dev/null; settle 0.9
+check "...a workspace floated (Super+L, no window opening) and Omarchy's shadow back: applied again" "$(( $(evals) - n ))" "1"
 rm -f "$dir/run/tracery/shadow"; echo '16|3|35000000 0deg' > "$dir/shadow-live"; n=$(evals)
 tt event openwindow >/dev/null; settle 0.9
 check "...no record (the shadow step stood down or is missing): nothing sent" "$(( $(evals) - n ))" "0"
@@ -477,7 +497,7 @@ check "menu remove" "$(ipc menu remove)" "removed"
 settle 0.4
 printf '// mine\n{\n  "go.x": {"label": "X", "action": "true"},\n}\n' > "$menufile"; cp "$menufile" "$dir/menu-before"
 ipc menu add >/dev/null; settle 0.4
-check "added to a file with other rows: the file as it was is kept in Tracery's state folder" "$(cmp -s "$dir/menu-before" "$home/.local/state/tracery/backups/omarchy-menu.jsonc" && echo same),$(grep -c 'go.x' "$menufile"),$(ls "$home/.config/omarchy/extensions" | grep -c backup)" "same,1,0"
+check "added to a file with other rows: the file as it was is kept in Tracery's state folder" "$(cmp -s "$dir/menu-before" "$home/xdg-state/tracery/backups/omarchy-menu.jsonc" && echo same),$(grep -c 'go.x' "$menufile"),$(ls "$home/.config/omarchy/extensions" | grep -c backup)" "same,1,0"
 check "adding again changes nothing" "$(ipc menu add)" "already there"
 ipc menu remove >/dev/null; settle 0.4
 check "removed: the file is byte for byte what it was" "$(cmp -s "$dir/menu-before" "$menufile" && echo same)" "same"
@@ -492,7 +512,7 @@ rm "$menufile"; cp "$dir/menu-before" "$menufile"
 # the line loaded, the service sends nothing; the line itself is added and
 # removed byte for byte.
 printf '{"motion": {"moves": "spring", "workspaces": "slide"}}\n' > "$cfg"; settle 0.9
-lookfile="$home/.local/state/tracery/look.lua"
+lookfile="$home/xdg-state/tracery/look.lua"
 sig=$(sed -n 's/^  local look = "\(.*\)"$/\1/p' "$lookfile" 2>/dev/null)
 check "the look file is written for the startup line, with the look's fingerprint" "$([ -s "$lookfile" ] && echo yes),$(grep -c 'loaded_by = "line"' "$lookfile"),$([ -n "$sig" ] && echo sig)" "yes,1,sig"
 n=$(evals); echo "line $sig $(date +%s)" > "$dir/run/tracery/loaded"
@@ -512,13 +532,18 @@ sleep 1.3; echo "line $sig $(date +%s) n1" > "$dir/run/tracery/loaded"; tt reloa
 check "...the same note at a later reload (the line didn't run then): Tracery applies" "$(( $(evals) - n ))" "1"
 echo "line $sig $(date +%s) n2" > "$dir/run/tracery/loaded"; n=$(evals); tt reloaded >/dev/null; settle 0.4
 check "...a new load's note: stood aside again" "$(( $(evals) - n ))" "0"
+# The window for a load's second event doesn't slide: one note's events at
+# 0, 1 and 2 s, and the third is a later reload.
+echo "line $sig $(date +%s) n3" > "$dir/run/tracery/loaded"; n=$(evals)
+tt reloaded >/dev/null; sleep 0.9; tt reloaded >/dev/null; sleep 0.9; tt reloaded >/dev/null; settle 0.4
+check "...one note's events at 0, 1 and 2 s: the third applies (the window doesn't slide)" "$(( $(evals) - n ))" "1"
 echo "line 00000000-0 $(date +%s)" > "$dir/run/tracery/loaded"; n=$(evals)
 tt reloaded >/dev/null; settle 0.4
 check "...an older look from the line: Tracery applies the current one" "$(( $(evals) - n ))" "1"
 rm -f "$dir/run/tracery/loaded"; n=$(evals); tt reloaded >/dev/null; settle 0.4
 check "...no note from the line (it isn't there): applied as before" "$(( $(evals) - n ))" "1"
 mkdir -p "$home/.config/hypr"; cp /usr/share/omarchy/config/hypr/looknfeel.lua "$home/.config/hypr/looknfeel.lua"; cp "$home/.config/hypr/looknfeel.lua" "$dir/lnf-before"
-check "line add: the block goes at the end of looknfeel.lua, with a backup" "$(ipc line add),$(sleep 0.4; tail -1 "$home/.config/hypr/looknfeel.lua"),$(cmp -s "$dir/lnf-before" "$home/.local/state/tracery/backups/looknfeel.lua" && echo backup),$(ls "$home/.config/hypr" | grep -c backup)" "added,-- <<< tracery <<<,backup,0"
+check "line add: the block goes at the end of looknfeel.lua, with a backup" "$(ipc line add),$(sleep 0.4; tail -1 "$home/.config/hypr/looknfeel.lua"),$(cmp -s "$dir/lnf-before" "$home/xdg-state/tracery/backups/looknfeel.lua" && echo backup),$(ls "$home/.config/hypr" | grep -c backup)" "added,-- <<< tracery <<<,backup,0"
 check "...line state says ours; adding again changes nothing" "$(ipc line state),$(ipc line add)" "ours,already there"
 # With the line in place, a reload it didn't load (Hyprland refused the
 # config, or it failed before the line): with config errors listed, nothing
@@ -537,13 +562,23 @@ echo "line 00000000-0 $(date +%s) r7m1" > "$dir/run/tracery/loaded"; n=$(evals)
 tt reloaded >/dev/null; settle 0.6
 check "with the line, a fresh note naming another look and an unrelated error listed: applied by eval" "$(( $(evals) - n )),$(st .state)" "1,applied"
 rm -f "$dir/config-errors" "$dir/run/tracery/loaded"
+# A block changed by hand (here its code line commented out: "theirs") is
+# no line: no note and an unrelated error listed, and it applies as without
+# the line (R8-L3).
+cp "$home/.config/hypr/looknfeel.lua" "$dir/lnf-ours"
+sed -i 's/^do local ok, err = pcall/-- &/' "$home/.config/hypr/looknfeel.lua"
+echo '["autostart.lua:2: something unrelated"]' > "$dir/config-errors"; n=$(evals)
+check "a block changed by hand reads as theirs" "$(ipc line state)" "theirs"
+tt reloaded >/dev/null; settle 0.6
+check "...no note and an unrelated error listed: applied by eval, as with no line (R8-L3)" "$(( $(evals) - n )),$(st .state)" "1,applied"
+cp "$dir/lnf-ours" "$home/.config/hypr/looknfeel.lua"; rm -f "$dir/config-errors"
 # A look file that can't be written, with the line in place: said once
 # (the line may load an older look: R6-L2).
-chmod 555 "$home/.local/state/tracery"
+chmod 555 "$home/xdg-state/tracery"
 printf '{"motion": {"moves": "spring", "workspaces": "fade"}}\n' > "$cfg"; settle 0.9
 printf '{"motion": {"moves": "spring", "workspaces": "slidefade"}}\n' > "$cfg"; settle 0.9
 check "with the line, a look file that can't be written: said, once" "$(grep -c "couldn't write its look file" "$dir/calls.txt")" "1"
-chmod 755 "$home/.local/state/tracery"
+chmod 755 "$home/xdg-state/tracery"
 printf '{"motion": {"moves": "spring", "workspaces": "slide"}}\n' > "$cfg"; settle 0.9
 echo "line $sig $(date +%s)" > "$dir/run/tracery/loaded"
 check "line remove: looknfeel.lua is byte for byte what it was" "$(ipc line remove),$(sleep 0.4; cmp -s "$dir/lnf-before" "$home/.config/hypr/looknfeel.lua" && echo same)" "removed,same"
@@ -552,12 +587,12 @@ check "...and the line's last note goes with it (the next reload doesn't read it
 # takes something off is still sent, once, and the shell doesn't spin on
 # mkdir (R6-M1).
 tt service false >/dev/null; settle 1.2
-mv "$home/.local/state/tracery" "$dir/state-saved"; : > "$home/.local/state/tracery"
+mv "$home/xdg-state/tracery" "$dir/state-saved"; : > "$home/xdg-state/tracery"
 tt service true >/dev/null; settle 1.2
 echo 'error: tracery: reload needed' > "$dir/reply-eval"; r=$(calls 'hyprctl reload')
 printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 1.5
 check "a state folder that can't be made: the reload that takes something off is still sent, once" "$(( $(calls 'hyprctl reload') - r ))" "1"
-rm -f "$dir/reply-eval" "$home/.local/state/tracery"; mv "$dir/state-saved" "$home/.local/state/tracery"
+rm -f "$dir/reply-eval" "$home/xdg-state/tracery"; mv "$dir/state-saved" "$home/xdg-state/tracery"
 tt reloaded >/dev/null; settle 0.6
 # A smaller look refused right after the reload that took the bigger one
 # off: the bigger one (just reduced) doesn't stand in for it; Omarchy's does.
@@ -656,24 +691,30 @@ check "turned off but Hyprland refused the reload: said (read from configerrors)
 check "...and no repl after the reload, which would empty that list (R5-L1)" "$(( $(calls 'hyprctl repl') - q ))" "1"
 rm -f "$dir/reload-refused" "$dir/hypr-keys" "$dir/config-errors"
 
-# Started on a broken file: nothing new applied at all.
-printf '{nope\n' > "$cfg"; n=$(evals)
+# Started on a broken file: nothing new applied at all. (A new session:
+# nothing of Tracery's in Hyprland, so no status file.)
+printf '{nope\n' > "$cfg"; n=$(evals); rm -f "$dir/run/tracery/status"
 tt service true >/dev/null; settle 1.2
 check "started on a broken file: nothing is applied" "$(st .hasSettings),$(( $(evals) - n ))" "false,0"
 check "...and the top-bar icon still shows (it's a way into the panel)" "$(st .iconShown)" "true"
-check "...and the line's file holds no look (not an earlier session's: R4-L3)" "$(grep -c 'local steps = {' "$home/.local/state/tracery/look.lua"),$(grep -c '{ key = "' "$home/.local/state/tracery/look.lua")" "1,0"
+check "...and the line's file holds no look (not an earlier session's: R4-L3)" "$(grep -c 'local steps = {' "$home/xdg-state/tracery/look.lua"),$(grep -c '{ key = "' "$home/xdg-state/tracery/look.lua")" "1,0"
 # The same for a file that's there but can't be read (R7-L4).
 tt service false >/dev/null; settle 1.2
 printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; chmod 000 "$cfg"
-printf 'local steps = {\n  { key = "anim:windowsMove" },\n}\n' > "$home/.local/state/tracery/look.lua"
+printf 'local steps = {\n  { key = "anim:windowsMove" },\n}\n' > "$home/xdg-state/tracery/look.lua"
+rm -f "$dir/run/tracery/status"
 tt service true >/dev/null; settle 1.2
-check "started on an unreadable file: the line's file holds no look (not an earlier session's)" "$(grep -c '{ key = "' "$home/.local/state/tracery/look.lua")" "0"
+check "started on an unreadable file: the line's file holds no look (not an earlier session's)" "$(grep -c '{ key = "' "$home/xdg-state/tracery/look.lua")" "0"
 chmod 644 "$cfg"; printf '{nope\n' > "$cfg"; settle 0.6
 # The same problem after a plugin reload (a new copy of the service): not
 # said again (R7-F2).
+# (Hyprland has the look: the status says so, and the line's file holds it.)
 settle 0.6; p0=$(grep -c "settings file has a problem" "$dir/calls.txt")
+echo "applied 1" > "$dir/run/tracery/status"
+printf 'local steps = {\n  { key = "anim:windowsMove" },\n}\n' > "$home/xdg-state/tracery/look.lua"
 tt service false >/dev/null; settle 1.2; tt service true >/dev/null; settle 1.2
 check "a broken file at a plugin reload: not notified again by the new copy" "$(( $(grep -c "settings file has a problem" "$dir/calls.txt") - p0 ))" "0"
+check "...and while Hyprland has the look, the line's file keeps it (R8-L2)" "$(grep -c '{ key = "' "$home/xdg-state/tracery/look.lua")" "1"
 tt reloaded >/dev/null; settle 0.4
 check "...not even after a config reload" "$(( $(evals) - n ))" "0"
 p0=$(calls 'omarchy-shell shell putBarWidget')

@@ -947,7 +947,7 @@ Safety (every rice-review class holds; no critical or high):
   Fixed: `lookFileFailed` (a failed write or folder), said once with the line in place. Test: service (a read-only state folder with the line: said once); mutant `r6-look-file-unsaid`.
 - [x] R6-L3 (low, verified): `line add` still breaks a looknfeel.lua whose
   top-level `return` is indented. Fix: refuse it too.
-  Fixed: the last statement is read back to where its brackets open, indented or not. Test: node (three indented returns refused; three files added to still compile with luac5.5); mutant `r6-indented-return-added`.
+  Fixed: the last statement is read back to where its brackets open, indented or not (not a value on the line after `return`, nor a trailing long comment: R8-L4, accepted). Test: node (three indented returns refused; three files added to still compile with luac5.5); mutant `r6-indented-return-added`.
 - [x] R6-S claims: "names a live Quickshell" (any `quickshell`/`qs`);
   "the runtime folder is new at each login" (usually); the shadow re-style
   missing from what still evals with the line; "fully fixed with the
@@ -1132,6 +1132,88 @@ dead code, but deleted two tests that weren't about profiles):
   Done: tests/static.test.js (native inputs, bare Color., plain text), the wornLook test, PanelModel.openApps (pure, tested), the widget's icon press, the panel's --enable warning, the custom colour, the icon at a broken start-up; scratch folders; the grep (`Error:`, `Invalid write`); `mutate.js --confirm`. Accepted: the touchpad and the 200 ms (above). Mutants `f7-*` added (140 in all).
 - Weight (for Cody, as in round 6): "is the look in Hyprland" is still
   answered in several places; the next redesign candidate, not for now.
+
+## Strict review, round 8 (2026-11-26/27, confirming)
+
+Reports: `~/Work/tracery-review/tracery-review8-safety.md`,
+`tracery-review8-fit.md`. Reviewed tree: 9d45023 (round 7's fixes).
+
+Safety (every rice-review class holds; no critical, high or medium):
+
+- [ ] R8-L1 (low, measured: ~4% of this machine's shell restarts): a shell
+  whose old process outlives the 3.2 s check still gets a repl and a
+  reload. Fix: the quit itself is recorded (`Qt.application.aboutToQuit`)
+  and handed to the teardown, which then doesn't reload.
+- [ ] R8-L2 (low, rare sequence): a plugin reload while tracery.json is
+  broken empties look.lua (the new copy has no last good settings), so
+  the next reload takes the look off. Fix, the cheap half: look.lua is
+  emptied at a start only when nothing of Tracery's is in Hyprland (the
+  status file tells a new session from a new copy). Accepted: a new copy
+  without the line still has no last good settings to re-apply after a
+  Hyprland reload (keeping them across copies is more state for a rare
+  sequence); the notice's words corrected.
+- [ ] R8-L3 (low): "no note" was read as "the config failed" for a block
+  changed by hand (`theirs`, perhaps commented out): Tracery waited with
+  its look off. Fix: only `ours` waits; `theirs` applies as without the
+  line. Accepted: a missing look.lua with an unrelated error listed.
+- [ ] R8-L4 (low, unusual formatting): `line add` still misses a `return`
+  with its value on the next line and a trailing long comment. Accepted
+  (Omarchy's template has no return; the backup and `line remove`
+  recover; `line text` for such files); the PLAN's R6-L3 claim corrected.
+- [ ] R8-L5 (low): the block's comment says to remove it from the panel
+  (gone after a removal); CLAUDE.md's leftover list names only the menu
+  row. Fix: the comment says the lines can be deleted; the list complete.
+- [ ] R8-S nits: N1 (accepted in R7), N2 the backup written after the
+  wear (accepted: a failed backup is notified), N3 an emptied file the
+  watcher missed (accepted), N4 a long request split over two socket
+  buffers (platform note, unverified), N5 the harnesses delete their
+  folder before the detached teardown ends (fix: wait for it), N6 the
+  held and look-file notices once per shell (accepted).
+- [ ] R8-S tests: the nested quit's shell exits in milliseconds (L1's
+  hook test); the plugin-reload check pins silence only (L2's test);
+  the no-note fixture builds the inference in (L3's test); surviving
+  mutants B (the 1.5 s window sliding), M (two blocks read as ours), N
+  (an unanchored pid pattern; the node fixture's token isn't the real
+  shape).
+
+Fit (every rice-review class holds; no critical or high):
+
+- [ ] R8-F-M1 (medium, known): without the startup line, Tracery's eval
+  after each reload empties `hyprctl configerrors` (Omarchy's agent skill
+  and typing_setup read it). Accepted again (Cody's decision: the line
+  stays optional; his machine gets it at A8); the panel's line note made
+  exact.
+- [ ] R8-F-M2 (medium, verified): the backup that replaced Undo was
+  written after the look, asynchronously (a failed copy left the look
+  worn), and has one slot (tune, look, nudge, look loses the tuning); the
+  easiest keys pick "Omarchy". Fix: the copy is written first, blocking,
+  and a look is refused when it fails. Accepted: one slot (no undo, by
+  Cody's decision), the keys (the copy now covers them); the claims
+  corrected ("the last settings of one's own").
+- [ ] R8-F-M3 (low-medium, reproduced): an in-place save read in its gap
+  (empty) became the new last good settings, so a typo then put Omarchy's
+  look on, and the notice said the look was kept; the cause of the
+  "broken file" check's flakes under load. Fix: an empty read of a file
+  that had text is looked at again 300 ms later before it counts.
+- [ ] R8-F-L1 (low): a sweep on a single colour is invisible but redraws.
+  Accepted (the theme's colour is often a gradient; recorded).
+- [ ] R8-F-L2 (low): the floating border beats the user's own per-window
+  border rules too (last registered wins). Accepted; written down.
+- [ ] R8-F-L3 (low, by mutation): untested guards: `changefloatingmode`,
+  `look()`'s flush, the sideways swipe on a card that doesn't scroll,
+  `XDG_STATE_HOME` always at its default in the harnesses. Fix: tests.
+- [ ] R8-F-L4 (low): the widget's keyboard cursor doesn't follow the
+  mouse; slider keys ignore right-to-left. Accepted.
+- [ ] R8-F-L5 (low): leftovers (= R8-L5, fixed there).
+- [ ] R8-F nits: the dead "needs 0.57" switch on 0.56, the shadow
+  switch's name, flags piling up. Accepted (the last is the recorded
+  redesign candidate).
+- [ ] R8-F claims: "nothing tuned by hand is lost", "copied first", "last
+  good value" after an in-place save, the line note's "errors stay
+  listed", the README's "styled separately", design point 7's "speed", a
+  comment's "new at each login", the screenshots one commit old.
+- [ ] R8-F tests: the M3 flake counted as a kill without `--confirm`; the
+  widget's putBarWidget grep without a settle.
 
 ## Findings to decide with Cody
 

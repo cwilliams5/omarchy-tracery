@@ -12,7 +12,9 @@ set -uo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 dir=$(mktemp -d -t tracery-panel.XXXXXX)
 qs_pid=""
-trap '[ "${KEEP:-}" = 1 ] && { echo "kept: $dir (qs $qs_pid)"; exit; }; [ -n "$qs_pid" ] && kill $qs_pid 2>/dev/null; rm -rf "$dir"' EXIT
+# (On exit: the service's teardown is detached and uses this folder's
+# stand-ins; the folder goes only once it has ended.)
+trap '[ "${KEEP:-}" = 1 ] && { echo "kept: $dir (qs $qs_pid)"; exit; }; [ -n "$qs_pid" ] && kill $qs_pid 2>/dev/null; for _ in $(seq 40); do pgrep -f "$dir/run" >/dev/null || break; sleep 0.1; done; rm -rf "$dir"' EXIT
 
 mkdir -p "$dir/repo"
 (cd "$repo" && tar --exclude=.git --exclude=branding --exclude=docs --exclude=tests -cf - .) | (cd "$dir/repo" && tar -xf -)
@@ -322,6 +324,8 @@ check "a window tall enough: the card doesn't scroll" "$(pt scrolls)" "false"
 r1=$(file .tiled.glow.range)
 pt wheel slider:tiled.glow.range 0 120 >/dev/null; sleep 0.6
 check "...and the wheel over a slider moves it, as in Omarchy's own panels" "$(file .tiled.glow.range)" "$(( ${r1/null/8} + 1 ))"
+r2=$(file .tiled.glow.range); pt wheel slider:tiled.glow.range -120 0 >/dev/null; sleep 0.6
+check "...a sideways swipe there still changes nothing" "$(file .tiled.glow.range)" "$r2"
 pt tall 800 >/dev/null; sleep 0.2
 
 printf '%s\n' "$(jq '.tiled.glow.enabled = true | .tiled.dim.enabled = true' "$cfg")" > "$cfg"; sleep 0.8
@@ -336,7 +340,10 @@ pt esc >/dev/null; sleep 0.3; pt open >/dev/null; sleep 0.4
 check "reopened on the tab it was closed on" "$(st .tab)" "floating"
 
 check "the looks say what a look replaces, and where settings of one's own go first" "$(pt text looks-note | grep -c 'replaces.*backups/tracery.json')" "1"
-check "a look is worn from the row of looks" "$(pt pick looks calm),$(sleep 0.4; file .look),$(file .tiled.dim.enabled)" 'calm,"calm",true'
+# A slider moved and a look picked straight after: the slider's value is
+# saved first, so it can't land on top of the look.
+pt slide slider:tiled.glow.range 0.4 >/dev/null
+check "a look is worn from the row of looks (a slider moved just before saved first)" "$(pt pick looks calm),$(sleep 0.6; file .look),$(file .tiled.dim.enabled)" 'calm,"calm",true'
 check "...the settings it replaced are copied to the backups first (R7-F1)" "$(jq -c .floating.border.same "$home/.local/state/tracery/backups/tracery.json")" "false"
 pt pick choice:tiled.glow.colors red >/dev/null; sleep 0.4
 check "a look changed afterwards loses its name (it isn't that look any more)" "$(file .look),$(file .tiled.glow.colors)" 'null,["red"]'

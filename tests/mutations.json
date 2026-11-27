@@ -867,8 +867,8 @@
   {
     "name": "r7-wait-without-fresh-check",
     "file": "Service.qml",
-    "find": "    if (!fresh && (line === \"ours\" || line === \"theirs\")) {\n",
-    "replace": "    if (line === \"ours\" || line === \"theirs\") {\n",
+    "find": "    if (!fresh && root.startupLineState() === \"ours\") {\n",
+    "replace": "    if (root.startupLineState() === \"ours\") {\n",
     "why": "R7-M1: with the line, a take-away reload plus any unrelated listed error leaves the look off for good"
   },
   {
@@ -895,7 +895,7 @@
   {
     "name": "r7-backup-before-look-skipped",
     "file": "Service.qml",
-    "find": "    if (result === \"saved\" && own) root.backup(\"tracery.json\", before)\n",
+    "find": "      ownCopy.setText(root.memoryText)\n",
     "replace": "",
     "why": "R7-F1: a look wipes hand-tuned settings with no copy anywhere"
   },
@@ -982,5 +982,82 @@
     "find": "        if (v !== \"custom\") {\n",
     "replace": "        if (true) {\n",
     "why": "picking Your own colours saves \"custom\", which is refused"
+  },
+  {
+    "name": "r8-line-file-emptied-by-a-copy",
+    "file": "Service.qml",
+    "find": "    // of Tracery's in Hyprland) empties it.\n    if (!root.nothingInHyprland()) return\n",
+    "replace": "    // of Tracery's in Hyprland) empties it.\n",
+    "why": "R8-L2: a plugin reload while tracery.json is broken empties the line's file under a look Hyprland still has"
+  },
+  {
+    "name": "r8-hand-changed-block-waits",
+    "file": "Service.qml",
+    "find": "    if (!fresh && root.startupLineState() === \"ours\") {\n",
+    "replace": "    if (!fresh && root.startupLineState() !== \"none\") {\n",
+    "why": "R8-L3: a block changed by hand makes Tracery wait with its look off"
+  },
+  {
+    "name": "r8-note-window-slides",
+    "file": "Service.qml",
+    "find": "    if (fresh && nonce !== root.lastNoteNonce) {\n",
+    "replace": "    if (fresh) {\n",
+    "why": "a load's 1.5 s window slides with each event, so a later reload is read as the same load"
+  },
+  {
+    "name": "r8-two-blocks-ours",
+    "file": "StartupLine.js",
+    "find": "  if (count(text, BLOCK) === 1) return \"ours\"\n",
+    "replace": "  if (count(text, BLOCK) >= 1) return \"ours\"\n",
+    "why": "two copies of the block are taken for Tracery's own"
+  },
+  {
+    "name": "r8-marker-pid-unanchored",
+    "file": "Generator.js",
+    "find": "text:match(\\\"^%S+ (%d+)$\\\")",
+    "replace": "text:match(\\\"(%d+)\\\")",
+    "why": "the line takes the token's digits for the shell's pid"
+  },
+  {
+    "name": "r8-copy-failure-ignored",
+    "file": "Service.qml",
+    "find": "      if (ownCopy.failed !== \"\") return \"not saved: your own settings couldn't be copied to \" + root.backupDir + \" first (\" + ownCopy.failed + \")\"\n",
+    "replace": "",
+    "why": "R8-F-M2: a look is worn though the copy of one's own settings failed"
+  },
+  {
+    "name": "r8-empty-read-taken",
+    "file": "Service.qml",
+    "find": "      if (String(t || \"\").trim() === \"\" && root.memoryText !== \"\") {\n",
+    "replace": "      if (false) {\n",
+    "why": "R8-F-M3: an in-place save's empty moment becomes the last good settings; a typo then puts Omarchy's look on"
+  },
+  {
+    "name": "r8-float-event-ignored",
+    "file": "Service.qml",
+    "find": "(name === \"changefloatingmode\" || name === \"openwindow\")",
+    "replace": "(name === \"openwindow\")",
+    "why": "Super+L on a workspace with windows leaves Omarchy's shadow until a window opens"
+  },
+  {
+    "name": "r8-look-without-flush",
+    "file": "Panel.qml",
+    "find": "  function look(id) {\n    if (!root.service) return\n    root.flush()\n",
+    "replace": "  function look(id) {\n    if (!root.service) return\n",
+    "why": "a slider moved just before a look lands on top of it, and the look's name goes"
+  },
+  {
+    "name": "r8-sideways-to-slider",
+    "file": "Panel.qml",
+    "find": "    if (dy === 0) return true\n",
+    "replace": "",
+    "why": "a sideways swipe over a slider on a card that doesn't scroll moves the slider"
+  },
+  {
+    "name": "r8-state-home-ignored",
+    "file": "Service.qml",
+    "find": "(Quickshell.env(\"XDG_STATE_HOME\") || (Quickshell.env(\"HOME\") + \"/.local/state\")) + \"/tracery/look.lua\"",
+    "replace": "(Quickshell.env(\"HOME\") + \"/.local/state\") + \"/tracery/look.lua\"",
+    "why": "look.lua and the backups ignore XDG_STATE_HOME (the line follows it)"
   }
 ]

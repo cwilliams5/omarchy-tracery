@@ -14,7 +14,9 @@ set -uo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 dir=$(mktemp -d -t tracery-widget.XXXXXX)
 qs_pid=""
-trap '[ -n "$qs_pid" ] && kill $qs_pid 2>/dev/null; rm -rf "$dir"' EXIT
+# (On exit: the service's teardown is detached and uses this folder's
+# stand-ins; the folder goes only once it has ended.)
+trap '[ -n "$qs_pid" ] && kill $qs_pid 2>/dev/null; for _ in $(seq 40); do pgrep -f "$dir/run" >/dev/null || break; sleep 0.1; done; rm -rf "$dir"' EXIT
 
 mkdir -p "$dir/repo"
 (cd "$repo" && tar --exclude=.git --exclude=branding --exclude=docs --exclude=tests -cf - .) | (cd "$dir/repo" && tar -xf -)
@@ -185,8 +187,9 @@ check "icon show brings it back" "$(wt iconCmd true),$(sleep 0.4; st .visible),$
 wt widget false >/dev/null; sleep 0.3
 check "the widget gone (dragged off): it uncounts itself" "$(st .copies),$(ipc icon state)" "0,shown, off the bar"
 wt iconCmd false >/dev/null; sleep 0.3
+r=$(wt iconCmd true); sleep 0.4   # the put-back is a detached command: let it run
 check "icon show with no widget on a bar puts it back with Omarchy's own command" \
-  "$(wt iconCmd true),$(grep -c 'omarchy-shell shell putBarWidget io.github.cwilliams5.tracery {}' "$dir/calls.txt")" "saved,1"
+  "$r,$(grep -c 'omarchy-shell shell putBarWidget io.github.cwilliams5.tracery {}' "$dir/calls.txt")" "saved,1"
 wt widget true >/dev/null; sleep 0.6
 check "...and the widget back counts itself again" "$(st .copies),$(st .visible)" "1,true"
 
