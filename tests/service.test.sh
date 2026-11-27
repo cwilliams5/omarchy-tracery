@@ -41,7 +41,6 @@ ln -s /usr/share/omarchy/shell/Ui "$dir/cfg/Ui"
 #   repl-silent     the undo condition's repl answers nothing (Hyprland busy)
 #   shadow-live     "range|power|gradient": what getoption answers for the shadow
 #   config-errors   what configerrors answers (a JSON list; none: [""])
-#   dispatch-set-hang / dispatch-unset-fails   Try it's dispatches misbehave
 # Omarchy's Style reads `hyprctl -j getoption` too, which is allowed.
 cat > "$dir/bin/hyprctl" <<EOF
 #!/bin/sh
@@ -55,7 +54,6 @@ case "\$1" in
     printf '{"option": "decoration:shadow:range", "int": %s, "set": true }\n\n\n{"option": "decoration:shadow:render_power", "int": %s, "set": true }\n\n\n{"option": "decoration:shadow:color", "gradient": "%s", "set": true }\n' "\$sr" "\$sp" "\$sc"
     exit 0 ;;
   -j)
-    if [ "\$2" = activewindow ]; then cat "$dir/active-window" 2>/dev/null; exit 0; fi
     if [ "\$2" = configerrors ]; then echo "hyprctl configerrors" >> "$dir/calls.txt"; cat "$dir/config-errors" 2>/dev/null || echo '[""]'; exit 0; fi
     # The live shadow: shadow-live holds "range|power|gradient".
     if [ "\$2" = getoption ] && [ -e "$dir/shadow-live" ]; then
@@ -79,14 +77,7 @@ case "\$1" in
     [ -e "$dir/slow" ] && sleep 1
     reply=\$(cat "$dir/reply-eval" 2>/dev/null || echo ok)
     [ "\$reply" = ok ] && [ -e "$dir/reply-status" ] && mkdir -p "$dir/run/tracery" && cp "$dir/reply-status" "$dir/run/tracery/status"
-    # A dispatch (try it) writes no status. Otherwise "applied <steps>", as
-    # the real chunk writes it.
-    case "\$2" in hl.dispatch*)
-      printf '%s\n' "\$2" >> "$dir/dispatches.txt"
-      case "\$2" in *'"set"'*) [ -e "$dir/dispatch-set-hang" ] && sleep 30 ;; esac
-      case "\$2" in *'"unset"'*) [ -e "$dir/dispatch-unset-fails" ] && { echo "error: no such window"; exit 0; } ;; esac
-      echo ok; exit 0 ;;
-    esac
+    # "applied <steps>", as the real chunk writes it.
     if [ "\$reply" = ok ] && [ ! -e "$dir/reply-status" ]; then
       mkdir -p "$dir/run/tracery"; echo "applied \$(printf '%s' "\$2" | grep -o '{ key = "' | wc -l)" > "$dir/run/tracery/status"
     fi
@@ -139,7 +130,7 @@ ShellRoot {
       return JSON.stringify({ loaded: true, version: svc.version, state: svc.applyState, status: svc.statusText,
         problem: svc.settingsProblem, settingsError: svc.settingsError, saveError: svc.saveError,
         hasSettings: svc.settings !== null, moves: svc.settings ? svc.settings.motion.moves : "", open: svc.settings ? svc.settings.motion.open : "",
-        notes: svc.notes.length, lastGood: svc.lastGoodCode.length, tryHold: svc.tryHold })
+        notes: svc.notes.length, lastGood: svc.lastGoodCode.length })
     }
     function service(on: bool): string { svcLoader.active = on; return String(!!svc) }
     function reloaded(): string { svc.configReloaded(); return "ok" }
@@ -156,8 +147,6 @@ ShellRoot {
       for (var i = 0; i < ps.length; i++) said[svc.setSetting(ps[i][0], ps[i][1])] = true
       return Object.keys(said).join(",")
     }
-    // A try that hung with its window maximized: the watchdog's work.
-    function tryHung(address: string): string { svc.trying = true; svc.tryUndo = svc.tryCode("unset", address); svc.tryTimeout(); return "ok" }
     function setting(path: string, json: string): string { return svc.setSetting(path, JSON.parse(json)) }
     // Three applies in a row with different speeds, as fast as they come.
     function latest(): string {
@@ -413,76 +402,23 @@ printf '{"motion": {"moves": "sprung"}}\n' > "$cfg"; settle 0.9
 check "a typo keeps the last good value, and the look is sent unchanged" "$(st .moves),$(last_eval | grep -c 'leaf = "windowsMove"'),$(st '.problem | test("keeping")')" "spring,1,true"
 printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 0.9
 
-# Looks: worn through the command, cycled, undone once; the apps stay.
+# Looks: worn through the command and cycled; the apps stay.
 ipc() { XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" call tracery "$@" 2>/dev/null; }
 printf '{"motion": {"open": "grow"}, "apps": [{"class": "mpv", "dim": false}], "_mine": 1}\n' > "$cfg"; settle 0.9
-check "a look is worn (over settings of one's own: those are kept as a profile, and that's said)" "$(ipc look lively)" 'saved (your own settings are kept as the profile "Before the last look")'
+check "a look is worn" "$(ipc look lively)" "saved"
 settle 0.4
-check "...the kept profile holds them" "$(file '.profiles[0].name'),$(file '.profiles[0].motion.open')" '"Before the last look","grow"'
 check "...its settings replace motion and decoration; the apps and unknown keys stay" \
   "$(file .look),$(file .motion.open),$(file .tiled.glow.enabled),$(file '.apps[0].class'),$(file ._mine)" '"lively","springpop",true,"mpv",1'
 check "...and it's applied" "$(last_eval | grep -c 'popin 87%'),$(last_eval | grep -c 'leaf = "glowangle"')" "1,1"
 check "the next look after lively is calm" "$(ipc nextLook),$(file .look)" 'saved,"calm"'
-check "undo goes back to before the last look (lively)" "$(ipc undo),$(file .look),$(file .motion.open)" 'saved,"lively","springpop"'
-check "...once" "$(ipc undo)" "nothing to undo"
 check "an unknown look is refused" "$(ipc look sparkly | cut -c1-9)" "not saved"
 check "the looks are listed" "$(ipc looks | jq -r '[.[].id] | join(",")')" "omarchy,spring,glide,lively,calm"
-
-# Profiles (C4) through the command line.
-pr() { file "[.profiles[] | select(.name == \"$1\")][0]$2"; }
-ipc look omarchy >/dev/null; settle 0.4
-check "saveProfile saves the settings in use" "$(ipc saveProfile Evening),$(pr Evening .name),$(file .profile)" 'saved,"Evening","Evening"'
-check "profiles lists them (the one kept when the first look was worn, then this)" "$(ipc profiles)" '["Before the last look","Evening"]'
-check "a bad name is refused" "$(ipc saveProfile ' x' | cut -c1-9)" "not saved"
-text=$(ipc profileText Evening)
-check "profileText gives it as text marked as Tracery's" "$(printf '%s' "$text" | jq -r '."tracery-profile",.name' | tr '\n' ,)" "1,Evening,"
-check "importText adds it back under a free name" "$(ipc importText "$text")" "imported as Evening 2"
-check "...and refuses text that isn't a profile" "$(ipc importText '{"name": "x"}' | cut -c1-9),$(file '.profiles | length')" "not saved,3"
-check "profile wears one" "$(ipc profile 'Evening 2'),$(file .profile)" 'saved,"Evening 2"'
-check "deleteProfile deletes one" "$(ipc deleteProfile Evening),$(ipc profiles)" 'saved,["Before the last look","Evening 2"]'
-ipc deleteProfile 'Evening 2' >/dev/null; ipc deleteProfile 'Before the last look' >/dev/null
-# Wearing a look over one's own settings keeps them first, and says so.
-ipc set motion.open '"fade"' >/dev/null
-check "a look over one's own settings: kept as a profile, and the command says so" \
-  "$(ipc look calm),$(file '.profiles[0].name'),$(file '.profiles[0].motion.open')" 'saved (your own settings are kept as the profile "Before the last look"),"Before the last look","fade"'
-ipc deleteProfile 'Before the last look' >/dev/null; settle 0.4
-
-# Try it (C3): the focused window, maximized and back, by address; never a
-# fullscreen window; an address that isn't hex never reaches the Lua.
-ipc set motion.moves '"spring"' >/dev/null; ipc set motion.duration 0.4 >/dev/null; settle 0.6
-echo '{"address": "0x55d0e8c1a2b0", "fullscreen": 0}' > "$dir/active-window"; rm -f "$dir/dispatches.txt"
-check "tryMotion" "$(ipc tryMotion)" "trying"
-check "...held as long as the spring takes to settle (0.4 s: 0.79 s), not a fixed time" "$(st '.tryHold * 100 | round')" "79"
-settle 2.4
-check "...the focused window is maximized and put back, by its address (set, then unset)" \
-  "$(sed -n 's/.*action = "\([a-z]*\)", window = "address:0x55d0e8c1a2b0".*/\1/p' "$dir/dispatches.txt" 2>/dev/null | tr '\n' ,)" "set,unset,"
-# Cut short by a teardown (a plugin reload) while maximized: put back.
-rm -f "$dir/dispatches.txt"; ipc tryMotion >/dev/null; settle 1.0
-tt service false >/dev/null; settle 0.6
-check "...a try cut short by Tracery going off still puts the window back" \
-  "$(sed -n 's/.*action = "\([a-z]*\)".*/\1/p' "$dir/dispatches.txt" 2>/dev/null | tr '\n' ,)" "set,unset,"
-tt service true >/dev/null; settle 1.2
-echo '{"address": "0x55d0e8c1a2b0", "fullscreen": 2}' > "$dir/active-window"; rm -f "$dir/dispatches.txt"
-ipc tryMotion >/dev/null; settle 1.2
-check "...never a fullscreen window" "$(cat "$dir/dispatches.txt" 2>/dev/null | wc -l),$(grep -c 'full screen' "$dir/calls.txt")" "0,1"
-echo '{"address": "0x55d0\" }) hl.exec_cmd(\"x\") --", "fullscreen": 0}' > "$dir/active-window"
-ipc tryMotion >/dev/null; settle 1.2
-check "...an address that isn't hex: nothing sent" "$(cat "$dir/dispatches.txt" 2>/dev/null | wc -l)" "0"
-rm -f "$dir/active-window"; n=$(grep -c 'Focus a window first' "$dir/calls.txt")
-ipc tryMotion >/dev/null; settle 1.2
-check "...no focused window: nothing sent, and said" "$(cat "$dir/dispatches.txt" 2>/dev/null | wc -l),$(( $(grep -c 'Focus a window first' "$dir/calls.txt") - n ))" "0,1"
 
 # Saves in one tick keep every change (R5-M1).
 printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 0.9
 check "eight saves in one tick: each said saved, all kept" \
   "$(tt manySaves),$(file '[.motion.duration,.tiled.glow.range,.motion.bounce,.tiled.glow.power,.floating.shadow.range,.tiled.glow.opacity,.floating.shadow.power,.floating.shadow.opacity]')" \
   "saved,[0.47,23,0.31,4,41,0.33,1,0.66]"
-# A window Sash maximized isn't tried: moving it would un-maximize it (R5-M2).
-echo '{"address": "0x5a5", "fullscreen": 0, "floating": true, "at": [0, 0], "tags": ["omarchy-floating-workspace", "sash-maximized*"]}' > "$dir/active-window"; rm -f "$dir/dispatches.txt"
-ipc tryMotion >/dev/null; settle 1.2
-check "a window Sash maximized: not moved, and said" "$(cat "$dir/dispatches.txt" 2>/dev/null | wc -l),$(grep -c 'The focused window is maximized' "$dir/calls.txt")" "0,1"
-rm -f "$dir/active-window"
-
 # The shadow after a window opens or floats (R3-G8, R4-L2): compared with
 # what the chunk recorded setting, all of it, the colour too.
 printf '{"floating": {"shadow": {"enabled": true, "range": 16, "power": 3, "colors": ["red"], "opacity": 0.5}}}\n' > "$cfg"; settle 0.9
@@ -502,31 +438,6 @@ rm -f "$dir/shadow-live"
 printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 0.9; b0=$(calls 'hyprctl --batch')
 tt event openwindow >/dev/null; settle 0.6
 check "no shadow styled: a window opening costs no shadow check" "$(( $(calls 'hyprctl --batch') - b0 ))" "0"
-# A window Hyprland maximized (fullscreen 1): not tried, called maximized.
-echo '{"address": "0x1a", "fullscreen": 1, "floating": false}' > "$dir/active-window"; rm -f "$dir/dispatches.txt"; m0=$(grep -c 'The focused window is maximized' "$dir/calls.txt")
-ipc tryMotion >/dev/null; settle 1.2
-check "a maximized window (Hyprland's own): not tried, and called maximized" "$(cat "$dir/dispatches.txt" 2>/dev/null | wc -l),$(( $(grep -c 'The focused window is maximized' "$dir/calls.txt") - m0 ))" "0,1"
-# A floating window near the left edge steps right, not off the screen.
-echo '{"address": "0x1b", "fullscreen": 0, "floating": true, "at": [40, 100]}' > "$dir/active-window"; rm -f "$dir/dispatches.txt"
-ipc tryMotion >/dev/null; settle 2.6
-check "a floating window near the left edge: moved right and back" "$(sed -n 's/.*move({ x = \(-*[0-9]*\),.*/\1/p' "$dir/dispatches.txt" | tr '\n' ,)" "80,-80,"
-# Try it when Hyprland misbehaves (R4-L4).
-echo '{"address": "0xbeef", "fullscreen": 0}' > "$dir/active-window"; rm -f "$dir/dispatches.txt"; : > "$dir/dispatch-set-hang"
-ipc tryMotion >/dev/null; settle 4.6; rm -f "$dir/dispatch-set-hang"
-check "a set that got no answer (it may have landed) is undone" "$(sed -n 's/.*action = "\([a-z]*\)".*/\1/p' "$dir/dispatches.txt" | tr '\n' ,)" "set,unset,"
-rm -f "$dir/dispatches.txt"; : > "$dir/dispatch-unset-fails"
-ipc tryMotion >/dev/null; settle 2.6; rm -f "$dir/dispatch-unset-fails"
-check "a put-back Hyprland refused is said, not passed off as tried" "$(grep -c 'may still be maximized' "$dir/calls.txt")" "1"
-# A floating window (Sash would take a maximize over): moved 80 px and back,
-# relative, away from the nearer edge (R4-F4).
-echo '{"address": "0xf10a7", "fullscreen": 0, "floating": true, "at": [900, 100]}' > "$dir/active-window"; rm -f "$dir/dispatches.txt"
-ipc tryMotion >/dev/null; settle 2.6
-check "a floating window: moved and moved back, never maximized" \
-  "$(sed -n 's/.*move({ x = \(-*[0-9]*\), y = 0, relative = true, window = "address:0xf10a7".*/\1/p' "$dir/dispatches.txt" | tr '\n' ,),$(grep -c fullscreen "$dir/dispatches.txt")" "-80,80,,0"
-rm -f "$dir/dispatches.txt"; tt tryHung 0xcafe >/dev/null; settle 0.5
-check "a try that hangs: the watchdog puts its window back" "$(grep -c 'action = "unset", window = "address:0xcafe"' "$dir/dispatches.txt")" "1"
-rm -f "$dir/active-window"
-
 # A hyprctl that can't start (no "exited" from Quickshell): the watchdog
 # counts it as a failed request, and the next request still goes (R3-L2).
 tt sendUnstartable >/dev/null; settle 7.6

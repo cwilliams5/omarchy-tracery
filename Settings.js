@@ -143,15 +143,6 @@ var SCHEMA = {
   // change to motion, tiled or floating afterwards drops it (the service's
   // setSetting): it isn't that look any more.
   look: { type: "text", max: 64, value: "" },
-  // The profile last worn (the user's own saved looks, below); dropped the
-  // same way.
-  profile: { type: "text", max: 40, value: "" },
-  // The user's own looks: each a name and the motion, tiled and floating
-  // settings as they were saved (only what was set). Read against the same
-  // schema as the settings themselves; a bad one is a problem (saving
-  // pauses), never applied.
-  // (20 of the user's own, and "Before the last look", kept by Tracery.)
-  profiles: { type: "profiles", max: 21, name: 40 },
   // Apps that look or move their own way, by window class (as `hyprctl
   // clients` shows it), matched exactly.
   apps: {
@@ -182,7 +173,7 @@ function defaultsOf(spec) {
   for (var key in spec) {
     if (!own(spec, key)) continue
     var field = spec[key]
-    if (field.type === "list" || field.type === "profiles") out[key] = []
+    if (field.type === "list") out[key] = []
     else if (field.type === "group") out[key] = defaultsOf(field.fields)
     else if (field.type === "colors") out[key] = field.value.slice()
     else if (field.type) out[key] = field.value
@@ -223,12 +214,6 @@ function checkValue(field, value) {
     var items = readList(field, value, "", listProblems, [])
     if (listProblems.length > 0) return { ok: false, why: listProblems[0].replace(/^: /, "") }
     return { ok: true, value: items }
-  }
-  if (field.type === "profiles") {
-    var profileProblems = []
-    var profiles = readProfiles(field, value, "", profileProblems, [])
-    if (profileProblems.length > 0) return { ok: false, why: profileProblems[0].replace(/^: /, "") }
-    return { ok: true, value: profiles }
   }
   if (field.type === "text") {
     // No control characters (a newline or carriage return in a class is
@@ -286,13 +271,6 @@ function readLevel(spec, data, path, out, problems, notes, skip, fallback) {
       out[key] = listProblems.length > 0 && Array.isArray(keep) ? copy(keep) : list
       continue
     }
-    if (field.type === "profiles") {
-      var profileProblems = []
-      var profiles = readProfiles(field, value, where, profileProblems, notes)
-      for (var p = 0; p < profileProblems.length; p++) problems.push(profileProblems[p] + (keep !== undefined ? " (keeping the last good profiles)" : ""))
-      out[key] = profileProblems.length > 0 && Array.isArray(keep) ? copy(keep) : profiles
-      continue
-    }
     if (field.type === "group" || !field.type) {
       if (!isObject(value)) {
         problems.push(where + ": should be an object like {...}, not " + describe(value) + (keep !== undefined ? "; keeping the last good settings" : "; using the defaults"))
@@ -342,93 +320,6 @@ function readList(field, value, where, problems, notes) {
     }
     for (var j = 0; j < itemProblems.length; j++) problems.push(itemProblems[j])
     out.push(item)
-  }
-  return out
-}
-
-// The sections a profile holds (the look's own: motion, tiled, floating).
-var PROFILE_SECTIONS = ["motion", "tiled", "floating"]
-
-// A profile's name: 1 to field.name characters on one line, no spaces at
-// either end. Returns the name or null.
-function profileName(field, value) {
-  if (typeof value !== "string") return null
-  if (value.length < 1 || value.length > field.name || /[\u0000-\u001f\u007f]/.test(value) || value !== value.replace(/^\s+|\s+$/g, "")) return null
-  return value
-}
-
-// value with only what the schema knows (for a profile someone shared:
-// nothing of theirs that Tracery doesn't use comes into the user's file).
-function known(spec, value) {
-  var out = {}
-  for (var key in value) {
-    if (!own(value, key) || !own(spec, key)) continue
-    var field = spec[key]
-    if (field.type === "group" || !field.type) {
-      if (isObject(value[key])) out[key] = known(field.type === "group" ? field.fields : field, value[key])
-    } else {
-      out[key] = copy(value[key])
-    }
-  }
-  return out
-}
-
-// One profile: { name, motion?, tiled?, floating? }, each section checked
-// against the schema exactly as the settings file is. Returns { ok, profile }
-// (the sections as given, only those present; with prune, only what
-// Tracery knows) or { ok: false, problems }.
-function readProfile(field, value, at, notes, prune) {
-  var problems = []
-  if (!isObject(value)) return { ok: false, problems: [at + ": should be an object like {\"name\": \"Evening\", \"motion\": {...}}, not " + describe(value)] }
-  var name = profileName(field, value.name)
-  if (name === null) problems.push(at + ".name: " + describe(value.name) + " should be text of 1 to " + field.name + " characters, on one line, with no spaces at either end")
-  var profile = { name: name }
-  for (var key in value) {
-    if (!own(value, key) || key === "name") continue
-    if (PROFILE_SECTIONS.indexOf(key) < 0) {
-      notes.push(at + "." + key + ": not part of a profile; kept as it is")
-      continue
-    }
-    if (!isObject(value[key])) {
-      problems.push(at + "." + key + ": should be an object like {...}, not " + describe(value[key]))
-      continue
-    }
-    var spec = SCHEMA[key].fields || SCHEMA[key]
-    var scratch = defaultsOf(spec)
-    readLevel(spec, value[key], at + "." + key, scratch, problems, notes, undefined, null)
-    profile[key] = prune ? known(spec, value[key]) : copy(value[key])
-  }
-  if (problems.length > 0) return { ok: false, problems: problems }
-  return { ok: true, profile: profile }
-}
-
-// The profiles list: each read by readProfile; a bad one, or a second with
-// the same name, is a problem and left out.
-function readProfiles(field, value, where, problems, notes) {
-  var out = []
-  if (!Array.isArray(value)) {
-    problems.push(where + ": should be a list like [{\"name\": ...}], not " + describe(value) + "; using none")
-    return out
-  }
-  // No prototype: a profile could be called "__proto__".
-  var names = Object.create(null)
-  for (var i = 0; i < value.length; i++) {
-    var at = where + "[" + i + "]"
-    if (out.length >= field.max) {
-      problems.push(where + ": more than " + field.max + " profiles; the rest are left out")
-      break
-    }
-    var r = readProfile(field, value[i], at, notes)
-    if (!r.ok) {
-      for (var j = 0; j < r.problems.length; j++) problems.push(r.problems[j] + "; left out")
-      continue
-    }
-    if (names[r.profile.name] === true) {
-      problems.push(at + ".name: a second profile called " + describe(r.profile.name) + "; left out")
-      continue
-    }
-    names[r.profile.name] = true
-    out.push(r.profile)
   }
   return out
 }
@@ -524,8 +415,6 @@ if (typeof module !== "undefined") {
   module.exports = {
     VERSION: VERSION,
     PALETTE: PALETTE,
-    PROFILE_SECTIONS: PROFILE_SECTIONS,
-    readProfile: readProfile,
     SCHEMA: SCHEMA,
     defaults: defaults,
     read: read,

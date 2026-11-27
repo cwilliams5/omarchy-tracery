@@ -458,17 +458,10 @@
     "why": "a slider can't be reached by keyboard (R2-G4)"
   },
   {
-    "name": "r2-panel-undo-silent",
-    "file": "Panel.qml",
-    "find": "                  root.message = r === \"saved\" || r === \"saved (unchanged)\" ? \"\" : \"Undo: \" + r",
-    "replace": "                  root.message = \"\"",
-    "why": "a failed undo says nothing (R2-G5)"
-  },
-  {
     "name": "r2-look-name-kept",
     "file": "Service.qml",
-    "find": "        delete r.data.look\n        delete r.data.profile\n",
-    "replace": "        delete r.data.profile\n",
+    "find": "      if (r.ok && /^(motion|tiled|floating)\\./.test(String(path))) delete r.data.look\n",
+    "replace": "      if (false) delete r.data.look\n",
     "why": "an edited look still wears its name (R2-G5)"
   },
   {
@@ -570,55 +563,6 @@
     "why": "a skipped empty look leaves an earlier session's look.lua for the line to load"
   },
   {
-    "name": "c4-profile-name-kept",
-    "file": "Service.qml",
-    "find": "        delete r.data.look\n        delete r.data.profile\n",
-    "replace": "        delete r.data.look\n",
-    "why": "an edited profile still wears its name, so own settings are lost to the next look"
-  },
-  {
-    "name": "c4-import-unchecked",
-    "file": "Looks.js",
-    "find": "  var r = check({ name: MAX_NAME }, given, \"the profile\", [], true)\n",
-    "replace": "  var r = { ok: typeof given.name === \"string\", profile: given, problems: [\"x\"] }\n",
-    "why": "a shared profile skips the settings checks"
-  },
-  {
-    "name": "c4-import-unbounded",
-    "file": "Looks.js",
-    "find": "  if (text.length > MAX_IMPORT) return { ok: false, why: \"that's too long to be a Tracery profile\" }\n",
-    "replace": "",
-    "why": "any amount of clipboard text is parsed"
-  },
-  {
-    "name": "c4-own-not-kept",
-    "file": "Looks.js",
-    "find": "function wearKeeping(data, id) {\n  var k = keepOwn(data)\n",
-    "replace": "function wearKeeping(data, id) {\n  var k = { data: data, kept: false }\n",
-    "why": "a look replaces hand-tuned settings for good (R2-G3)"
-  },
-  {
-    "name": "c4-profile-sections-unchecked",
-    "file": "Settings.js",
-    "find": "    readLevel(spec, value[key], at + \".\" + key, scratch, problems, notes, undefined, null)\n",
-    "replace": "",
-    "why": "a profile in tracery.json is worn without being checked"
-  },
-  {
-    "name": "c4-profile-dup-names",
-    "file": "Settings.js",
-    "find": "    if (names[r.profile.name] === true) {",
-    "replace": "    if (false) {",
-    "why": "two profiles with one name"
-  },
-  {
-    "name": "c4-profile-max",
-    "file": "Looks.js",
-    "find": "  else if (profile.name !== KEPT && named >= MAX_PROFILES) return { ok: false, why: \"there are already \" + MAX_PROFILES + \" profiles; delete one first\" }\n",
-    "replace": "",
-    "why": "more profiles saved than the file may hold (it then reads as a problem)"
-  },
-  {
     "name": "r3-reload-keeps-old-look",
     "file": "Service.qml",
     "find": "      if (typeof request.lookText === \"string\") {",
@@ -655,60 +599,11 @@
     "why": "each rule written twice: the largest looks don't fit one hyprctl argument (R3-L2)"
   },
   {
-    "name": "c3-try-fullscreen",
-    "file": "Service.qml",
-    "find": "      if (w.fullscreen !== 0) return root.tryDone(\"fullscreen\")\n",
-    "replace": "",
-    "why": "try it maximizes a fullscreen window, which may not come back the same"
-  },
-  {
-    "name": "c3-try-hex-unchecked",
-    "file": "Service.qml",
-    "find": "      if (!/^0x[0-9a-f]{1,16}$/.test(address)) return root.tryDone(\"no window\")",
-    "replace": "      if (address === \"\") return root.tryDone(\"no window\")",
-    "why": "text from Hyprland reaches the Lua unchecked"
-  },
-  {
-    "name": "c3-try-not-restored",
-    "file": "Service.qml",
-    "find": "    onTriggered: root.tryPutBack()\n",
-    "replace": "    onTriggered: root.tryDone(\"tried\")\n",
-    "why": "try it leaves the window maximized"
-  },
-  {
-    "name": "r3-try-teardown-left",
-    "file": "Service.qml",
-    "find": "    if (root.tryUndo !== \"\") Quickshell.execDetached([\"timeout\", \"3\", \"hyprctl\", \"eval\", root.tryUndo])\n    root.undoOnTeardown()",
-    "replace": "    root.undoOnTeardown()",
-    "why": "a try cut short by a plugin reload leaves the window maximized (R3-L1)"
-  },
-  {
-    "name": "r3-try-toggle",
-    "file": "Service.qml",
-    "find": "root.tryCode(\"set\", address)",
-    "replace": "root.tryCode(\"toggle\", address)",
-    "why": "a toggle goes wrong if the window changed meanwhile (R3-L1)"
-  },
-  {
     "name": "r3-no-send-watchdog",
     "file": "Service.qml",
     "find": "    sendWatchdog.restart()\n",
     "replace": "",
     "why": "a hyprctl that couldn't start leaves the state as it was, unreported (R3-L2)"
-  },
-  {
-    "name": "r3-kept-counted",
-    "file": "Looks.js",
-    "find": "  else if (profile.name !== KEPT && named >= MAX_PROFILES)",
-    "replace": "  else if (named >= MAX_PROFILES)",
-    "why": "with 20 profiles, a look drops hand-tuned settings (R3-L3)"
-  },
-  {
-    "name": "r3-import-unpruned",
-    "file": "Settings.js",
-    "find": "    profile[key] = prune ? known(spec, value[key]) : copy(value[key])",
-    "replace": "    profile[key] = copy(value[key])",
-    "why": "a shared profile's unknown keys land in the user's file"
   },
   {
     "name": "r3-teardown-held-silent",
@@ -723,13 +618,6 @@
     "find": "    + \"case \\\"$r\\\" in true) ;; false) exit 0 ;; *) notify-send",
     "replace": "    + \"case \\\"$r\\\" in true) ;; *) exit 0 ;; x) notify-send",
     "why": "turned off while Hyprland doesn't answer, nothing says the look stayed (R3-L4)"
-  },
-  {
-    "name": "r3-kept-overwritten",
-    "file": "Looks.js",
-    "find": "  if (name === KEPT && ownSettings(data)) {\n",
-    "replace": "  if (false) {\n",
-    "why": "wearing the kept settings overwrites them first (R3-G2)"
   },
   {
     "name": "r3-message-in-pill",
@@ -760,13 +648,6 @@
     "why": "the icon switch reads on with no icon on any bar (R3-G9)"
   },
   {
-    "name": "r3-copy-claimed-blind",
-    "file": "Service.qml",
-    "find": "      root.copyMessage = exitCode === 0 ? \"copied\" : \"couldn't put it on the clipboard (wl-copy exit \" + exitCode + \")\"",
-    "replace": "      root.copyMessage = \"copied\"",
-    "why": "Copy says copied whatever wl-copy answered (R3-G9)"
-  },
-  {
     "name": "r3-shadow-check-skipped",
     "file": "Service.qml",
     "find": "      if (root.shadowReplaced(root.shadowLive(String(shadowOut.text || \"\")))) root.applyLook(\"Omarchy's floating set-up replaced the shadow\")\n",
@@ -781,46 +662,11 @@
     "why": "a reload held for good is never said"
   },
   {
-    "name": "r3-name-untrimmed",
-    "file": "Panel.qml",
-    "find": "    var trimmed = String(name).replace(/^\\s+|\\s+$/g, \"\")",
-    "replace": "    var trimmed = String(name)",
-    "why": "a name typed with spaces round it is refused"
-  },
-  {
-    "name": "r3-paste-no-deadline",
-    "file": "Service.qml",
-    "find": "\"timeout 2 wl-paste --no-newline",
-    "replace": "\"timeout 60 wl-paste --no-newline",
-    "why": "a clipboard that never answers holds the paste for a minute"
-  },
-  {
     "name": "r4-shadow-colour-ignored",
     "file": "Service.qml",
     "find": "    return colors !== \"\" && colors !== rec[2]\n",
     "replace": "    return false\n",
     "why": "a colour-only shadow style is lost at the first Super+L (R4-L2)"
-  },
-  {
-    "name": "r4-try-timeout-left",
-    "file": "Service.qml",
-    "find": "        return root.tryPutBack()\n",
-    "replace": "        root.tryAddress = \"\"\n        return root.tryDone(\"no answer\")\n",
-    "why": "a set that timed out (it may have landed) is never undone (R4-L4)"
-  },
-  {
-    "name": "r4-try-unset-failure-hidden",
-    "file": "Service.qml",
-    "find": "      if (out !== \"ok\") {\n        // The window may still be maximized",
-    "replace": "      if (false) {\n        // The window may still be maximized",
-    "why": "a failed put-back is reported as tried (R4-L4)"
-  },
-  {
-    "name": "r4-try-watchdog-no-putback",
-    "file": "Service.qml",
-    "find": "  function tryTimeout() {\n    if (root.tryUndo !== \"\") Quickshell.execDetached",
-    "replace": "  function tryTimeout() {\n    if (false) Quickshell.execDetached",
-    "why": "a try that hangs leaves the window maximized"
   },
   {
     "name": "r4-line-note-kept",
@@ -844,20 +690,6 @@
     "why": "a multi-line top-level return lets line add break looknfeel.lua (R4-M1)"
   },
   {
-    "name": "r4-try-floating-maximized",
-    "file": "Service.qml",
-    "find": "      if (w.floating === true) {\n",
-    "replace": "      if (false) {\n",
-    "why": "Try it maximizes a floating window, which Sash takes over without motion (R4-F4)"
-  },
-  {
-    "name": "r4-panel-place-lost",
-    "file": "Panel.qml",
-    "find": "    root.service.panelReturn = { tab: root.tab, y: flick.contentY }\n",
-    "replace": "",
-    "why": "Try it brings back a panel scrolled to the top, on the first tab (R4-F6)"
-  },
-  {
     "name": "r4-look-name-trusted",
     "file": "Looks.js",
     "find": "  return look && sameSections(data, look.settings) ? look.id : \"\"\n",
@@ -872,34 +704,6 @@
     "why": "the waiting reason clips in the header's one-line status (R4-F3)"
   },
   {
-    "name": "r4-pick-wears",
-    "file": "Panel.qml",
-    "find": "              save: function(v) { root.picked = v }\n",
-    "replace": "              save: function(v) { root.picked = v; root.wearProfile(v) }\n",
-    "why": "picking a profile wears it (R4-F2)"
-  },
-  {
-    "name": "r4-overwrite-silent",
-    "file": "Panel.qml",
-    "find": "    if (trimmed !== Looks.KEPT && root.profileList.indexOf(trimmed) >= 0) {\n",
-    "replace": "    if (false) {\n",
-    "why": "a taken name is replaced without asking (R4-F2)"
-  },
-  {
-    "name": "r4-kept-name-typed",
-    "file": "Looks.js",
-    "find": "  if (name === KEPT) return { ok: false",
-    "replace": "  if (false) return { ok: false",
-    "why": "the kept slot's name can be typed for a profile (R4-F2)"
-  },
-  {
-    "name": "r5-try-sash-maximized",
-    "file": "Service.qml",
-    "find": "      if (Array.isArray(w.tags) && w.tags.some(function(t) { return /maximized/.test(String(t)) })) return root.tryDone(\"maximized\")\n",
-    "replace": "",
-    "why": "Try it un-maximizes a window Sash maximized (R5-M2)"
-  },
-  {
     "name": "r5-teardown-repl-after",
     "file": "Service.qml",
     "find": "    + \"e=$(timeout 3 hyprctl -j configerrors 2>/dev/null | jq -r '.[]' 2>/dev/null | tr -d '[:space:]'); \"",
@@ -912,13 +716,6 @@
     "find": "    if (fresh && nonce !== \"\" && nonce === root.lastNoteNonce && now - root.lastNoteAt > 1500) fresh = false\n",
     "replace": "",
     "why": "a reload where the line didn't run reads the last load's note (R5-L2)"
-  },
-  {
-    "name": "r5-own-by-raw-name",
-    "file": "Looks.js",
-    "find": "  if (wornLook(data) !== \"\" || wornProfile(data) !== \"\") return false\n",
-    "replace": "  if ((typeof data.look === \"string\" && data.look !== \"\") || (typeof data.profile === \"string\" && data.profile !== \"\")) return false\n",
-    "why": "a hand edit under a stale look name is lost to the next look (R5-L3)"
   },
   {
     "name": "r5-icon-before-save",
@@ -956,32 +753,11 @@
     "why": "a drag cut short shows a value it never saves (R5 fit F1)"
   },
   {
-    "name": "r5f-delete-unasked",
-    "file": "Panel.qml",
-    "find": "    root.askFirst(\"delete\", name)\n",
-    "replace": "    root.deleteProfileNow(name)\n",
-    "why": "Delete removes a profile at once (R5 fit F3)"
-  },
-  {
-    "name": "r5f-proto-names",
-    "file": "Settings.js",
-    "find": "  var names = Object.create(null)\n",
-    "replace": "  var names = {}\n",
-    "why": "two profiles named __proto__ are both kept (R5 fit F4)"
-  },
-  {
     "name": "r5f-looknfeel-xdg",
     "file": "Service.qml",
     "find": "  readonly property string looknfeelPath: Quickshell.env(\"HOME\") + \"/.config/hypr/looknfeel.lua\"",
     "replace": "  readonly property string looknfeelPath: (Quickshell.env(\"XDG_CONFIG_HOME\") || (Quickshell.env(\"HOME\") + \"/.config\")) + \"/hypr/looknfeel.lua\"",
     "why": "the line goes into a looknfeel.lua Omarchy doesn't load (R5 fit F5)"
-  },
-  {
-    "name": "r5f-maximized-as-fullscreen",
-    "file": "Service.qml",
-    "find": "      if (w.fullscreen === 1) return root.tryDone(\"maximized\")\n",
-    "replace": "",
-    "why": "a maximized window is called full screen"
   },
   {
     "name": "r5f-overshoot-as-bounce",
@@ -1054,13 +830,6 @@
     "why": "R6-F4: every save remakes the app rows, and the focus in one is lost"
   },
   {
-    "name": "r6-esc-closes-over-confirm",
-    "file": "Panel.qml",
-    "find": "      Keys.onEscapePressed: if (root.confirmAction) root.answerConfirm(false); else root.dismiss()\n",
-    "replace": "      Keys.onEscapePressed: root.dismiss()\n",
-    "why": "R6-F5: Esc on the confirm dialog closes the panel instead of cancelling"
-  },
-  {
     "name": "r6-lastgood-not-emptied",
     "file": "Service.qml",
     "find": "        root.lastGoodCode = \"\"\n      }\n      root.reloadPending = true",
@@ -1094,12 +863,5 @@
     "find": "  implicitHeight: showIcon ? button.implicitHeight : 0\n",
     "replace": "  implicitHeight: button.implicitHeight\n",
     "why": "the hidden icon keeps its height (a slot on a vertical bar)"
-  },
-  {
-    "name": "fit6-try-hold-fixed",
-    "file": "Service.qml",
-    "find": "    root.tryHold = spring ? Math.min(2, root.settings.motion.duration * 1.6 + 0.15) : 0.7\n",
-    "replace": "    root.tryHold = 0.7\n",
-    "why": "Try it puts a window back before a slow spring has settled"
   }
 ]

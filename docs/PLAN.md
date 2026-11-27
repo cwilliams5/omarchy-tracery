@@ -10,7 +10,7 @@ keep the log at the end.
 
 A marketplace-ready Omarchy plugin that replaces the maintainer's Motion
 playground on his machine and goes beyond it: motion and decoration
-settings for tiled and floating workspaces, presets and profiles, applied
+settings for tiled and floating workspaces, presets ("looks"), applied
 live and undone on disable, safe by construction, passing the strict-review
 regime, with a README whose "why this exists" is CLAUDE.md's design list.
 
@@ -236,17 +236,27 @@ Design notes (2026-11-25, from Hyprland 0.56.2's source, before building):
   guess: tune with Cody); `omarchy-shell tracery look <id>`, `nextLook`,
   `undo` (one step, in memory), `looks`. A look replaces motion, tiled and
   floating, keeps the apps, and records `look` in the file. The user's own
-  looks wait for C4 profiles.)
+  looks wait for C4 profiles.) **Taken out with Cody, 2026-11-26 (after
+  round 6):** `undo`; the user's own looks with C4. A setting changed is
+  changed back by hand; the Omarchy look puts Omarchy's own back.
 - [x] C3 The spring editor: speed and bounce sliders with a drawn curve;
   a "try it" that moves a real window once (with Cody's go on the desktop).
+  **"Try it" taken out with Cody, 2026-11-26 (after round 6):** it drew
+  five findings across rounds and needed Sash special cases; the drawn
+  curve and any real window move show the motion. The note below is the
+  record of what was built.
   (2026-11-25: the sliders and drawn curve came with C1; "Try it" maximizes the focused window and puts it back with the motion as set (since R4-F4 a floating window is moved 80 px and back instead; since R5-M2 a maximized one isn't tried), the panel stepping aside meanwhile (never a fullscreen window, the address checked to be hex). Tested offscreen (the script's dispatches, refusals) and on a real window in the nested Hyprland. Not pressed on Cody's desktop.)
-- [x] C4 Profiles: save, apply, export/import (import validated exactly
+- [x] ~~C4~~ **Taken out with Cody, 2026-11-26 (after round 6):** Cody
+  didn't know it had been built and didn't want it; with it went the kept
+  slot ("Before the last look"), the clipboard, `NameField.qml` and the
+  confirm dialog. The record of what was built:
+  C4 Profiles: save, apply, export/import (import validated exactly
   like the settings file; bounded size and time if it comes from the
   clipboard, as Tricky Tiles' and Rice Bar's reviews found).
   (2026-11-25: `profiles` in tracery.json, up to 20, checked like the settings; save, wear, delete, export to the clipboard and import from it (2 s, 64 KB, `"tracery-profile": 1`, checked like the file, a taken name gets a number). R2-G3 answered here: settings of one's own are kept as "My own settings" (renamed "Before the last look" in R4-F2) before a look or profile replaces them. Delete and overwrite ask in Omarchy's ConfirmDialog since R6-F5. Panel section "Your profiles"; commands in CLAUDE.md. Tests: tests/profiles.test.js, the panel test with real clicks and typing, the service test; nine mutants.)
 - [x] C5 IPC: `omarchy-shell tracery status | apply | look <name> |
   nextLook | icon show|hide | open`.
-  (2026-11-25: all of these, plus profiles, tryMotion, menu and line; the list is in CLAUDE.md, "How it works".)
+  (2026-11-25: all of these, plus profiles, tryMotion, menu and line; the list is in CLAUDE.md, "How it works". Profiles, tryMotion and undo went on 2026-11-26.)
 - [x] C6 The optional bar widget, by the `omarchy-plugin` skill's
   `optional-widget.md` (hide switch in the panel, zero-sized when hidden,
   way back, the `--enable` warning, tests).
@@ -982,7 +992,7 @@ Fit (every rice-review class holds; no critical or high):
   Accepted (see above).
 - [x] R6-F7 (low): "Instant (Omarchy)" and "Pop in (Omarchy)" mean "as
   configured". Fix: the labels.
-  Fixed: "As configured (Omarchy: instant / pop in)", and Instant as a choice of its own (the panel no longer shows the file's "instant" as Omarchy's); for an app, "Omarchy's pop in". Test: node.
+  Fixed: "As configured (instant / pop in)", and Instant as a choice of its own (the panel no longer shows the file's "instant" as Omarchy's); for an app, "Omarchy's pop in". Test: node.
 - [x] R6-F8 (low): a user who turned auto-reload off themselves has every
   take-away change held. Accepted (R4-F5's choice; Omarchy's own
   replaced-binary check is a possible later refinement).
@@ -1078,3 +1088,14 @@ Fit (every rice-review class holds; no critical or high):
   removed, one Process (`configErrorsCheck`), a per-request flag
   (`folderTried`). A small fresh review of the post-round-6 diff before
   A8 (Cody's call), with the full mutation check (157 mutants, `--all`).
+- 2026-11-26 (night): Cody stopped the post-round-6 diff review and the
+  full mutation check and scoped Tracery down: saved profiles (and the
+  kept slot, the clipboard, NameField.qml, the confirm dialog), "Try it"
+  and Undo are gone (he didn't know profiles and Try it had been built;
+  "even undo can go: if someone changes borders from X to Y and doesn't
+  like it, they can go back to X"). Code: Service.qml 1542 -> ~1240 lines,
+  Panel.qml 1020 -> ~775, Looks.js 344 -> 124, Settings.js 536 -> 425,
+  NameField.qml and tests/sash.test.sh deleted; 34 mutants dropped with
+  the code (123 left). All suites green. Looks stay (C2), with a note that
+  a look replaces the settings below it. Next: Cody's call on a review of
+  the smaller tree, then A8.

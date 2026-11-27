@@ -212,20 +212,6 @@ h dispatch "hl.dsp.window.tag({ tag = \"+pip\", window = \"address:$pippy\" })" 
 check "...but a window Omarchy's PiP rule keeps borderless stays at 0" "$(h getprop "address:$pippy" border_size 2>/dev/null | tr -d '\n')" "0"
 h dispatch "hl.dsp.window.close({ window = \"address:$pippy\" })" >/dev/null; sleep 0.3
 
-# Try it (C3) on a real window: the focused one is maximized, then put back.
-h dispatch "hl.dsp.focus({ window = \"address:$floaty\" })" >/dev/null
-# A floating window is moved and moved back, never maximized (Sash would
-# take a maximize over on a floating workspace: R4-F4).
-at() { h clients -j | jq -c --arg a "$floaty" '.[] | select(.address == $a) | [.at, .fullscreen]'; }
-before=$(at)
-moved() { [ "$(at)" != "$before" ]; }
-back() { [ "$(at)" = "$before" ]; }
-check "try it" "$(qs ipc -p "$dir/cfg" call tracery tryMotion 2>/dev/null)" "trying"
-wait_for 3 moved
-check "...the focused floating window moves (not maximized)" "$(at | jq -c '.[1]'),$(moved && echo moved)" "0,moved"
-wait_for 4 back
-check "...and comes back to where it was" "$(at)" "$before"
-
 # An empty workspace floated at runtime (R3-G8): Omarchy's floating set-up
 # runs then (first in this Lua state) and no window tells Tracery; the
 # first window opening there brings Tracery's shadow style back.

@@ -234,303 +234,27 @@ Item {
   // Changes one setting ("motion.moves", "spring") and saves it. Returns
   // what happened, in words: "saved", or "not saved: <why>". A change to
   // the look itself (motion, tiled, floating) means it's no longer the look
-  // or profile it was worn as: its name goes.
+  // it was worn as: its name goes.
   function setSetting(path, value) {
     return root.change(function(data) {
       var r = Settings.withChange(data, path, value)
-      if (r.ok && /^(motion|tiled|floating)\./.test(String(path))) {
-        delete r.data.look
-        delete r.data.profile
-      }
+      if (r.ok && /^(motion|tiled|floating)\./.test(String(path))) delete r.data.look
       return r
     }, "set " + path + " = " + JSON.stringify(value))
   }
 
-  // The look and profile the settings really are (a name in the file that
-  // doesn't match them shows as none).
+  // The look the settings really are (a name in the file that doesn't match
+  // them shows as none).
   readonly property string wornLook: Looks.wornLook(root.settingsData)
-  readonly property string wornProfile: Looks.wornProfile(root.settingsData)
-  // The panel's place when it steps aside for Try it (Omarchy destroys a
-  // hidden panel): handed back when it opens again.
-  property var panelReturn: null
-  // How long the last paste was when it reached Tracery (the helper cuts it
-  // at 64 KB and a byte).
-  property int lastPasteLength: -1
-
-  // The user's own settings (set by hand, not a look or profile as worn)
-  // are kept first as the profile "Before the last look" (Looks.keepOwn), so a
-  // click never loses them; lastKept says it happened.
-  property var beforeLook: null
-  property bool lastKept: false
-  // Wears a look (Looks.js): motion and decoration replaced, the apps kept.
-  // The settings before it are kept in memory for undo().
+  // Wears a look (Looks.js): motion and decoration replaced, the apps and
+  // everything else kept. Any of its settings can be changed back by hand;
+  // the "omarchy" look is Omarchy's own.
   function wearLook(id) {
-    return root.wearWith(function(data) { return Looks.wearKeeping(data, id) }, "look " + id)
+    return root.change(function(data) { return Looks.wear(data, id) }, "look " + id)
   }
-  function wearProfile(name) {
-    return root.wearWith(function(data) { return Looks.wearProfileKeeping(data, name) }, "profile " + name)
-  }
-  function wearWith(wear, what) {
-    var before = root.settingsData ? Looks.sections(root.settingsData) : null
-    var kept = false
-    var result = root.change(function(data) {
-      var r = wear(data)
-      kept = !!r.kept
-      return r
-    }, what)
-    root.lastKept = result === "saved" && kept
-    if (result === "saved") root.beforeLook = before
-    return result
-  }
-
-  // --- profiles (C4): the user's own looks, in tracery.json ----------------
-  function saveProfile(name) {
-    return root.change(function(data) { return Looks.saveProfile(data, name) }, "profile saved")
-  }
-  function deleteProfile(name) {
-    return root.change(function(data) { return Looks.deleteProfile(data, name) }, "profile deleted")
-  }
-  function profileNames() {
-    return root.settings ? root.settings.profiles.map(function(p) { return p.name }) : []
-  }
-  // A profile as shareable text, or "" when there's none by that name.
-  function profileText(name) {
-    root.refreshFromDisk()
-    var r = Looks.exportText(root.settingsData || {}, name)
-    return r.ok ? r.text : ""
-  }
-  // Adds a shared profile (profileText's form), checked like the file.
-  // Returns "imported as <name>" or "not saved: <why>".
-  function importProfileText(text) {
-    var name = ""
-    var result = root.change(function(data) {
-      var r = Looks.importText(data, text, Settings.readProfile)
-      if (r.ok) name = r.name
-      return r
-    }, "profile imported")
-    return result === "saved" ? "imported as " + name : result
-  }
-  // The clipboard: a profile copied out, or one pasted in. wl-copy and
-  // wl-paste work without the shell's keyboard focus; the paste is read
-  // under a deadline and a size limit (a clipboard holds anything).
-  // What the last copy said, once wl-copy has answered (it was
-  // claimed before); a copy that never starts says so after 3 s.
-  property string copyMessage: ""
-  property string copyName: ""
-  Process {
-    id: copyProc
-    onExited: function(exitCode) {
-      copyWatch.stop()
-      root.copyMessage = exitCode === 0 ? "copied" : "couldn't put it on the clipboard (wl-copy exit " + exitCode + ")"
-    }
-  }
-  Timer {
-    id: copyWatch
-    interval: 3000
-    onTriggered: if (root.copyMessage === "") root.copyMessage = "couldn't put it on the clipboard (wl-copy didn't start)"
-  }
-  function exportProfile(name) {
-    var text = root.profileText(name)
-    if (text === "") return "there's no profile called \"" + name + "\""
-    root.copyMessage = ""
-    root.copyName = name
-    copyProc.command = ["wl-copy", "--type", "text/plain", "--", text]
-    copyProc.running = true
-    copyWatch.restart()
-    return "copying"
-  }
-  property string importMessage: ""
-  Process {
-    id: pasteProc
-    command: ["sh", "-c", "timeout 2 wl-paste --no-newline --type text 2>/dev/null | head -c " + (Looks.MAX_IMPORT + 1)]
-    stdout: StdioCollector { id: pasteOut }
-    onExited: {
-      var text = String(pasteOut.text || "")
-      root.lastPasteLength = text.length
-      root.importMessage = root.importProfileText(text)
-      console.log("tracery: import from the clipboard: " + root.importMessage)
-      // (The name, and a refusal that quotes the clipboard, are someone
-      // else's text: no markup reaches the notification.)
-      if (root.importMessage.indexOf("imported") === 0) root.notify("Profile imported", "Tracery " + root.importMessage.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") + ".")
-      else root.notify("Profile not imported", "The clipboard's text wasn't imported: " + root.importMessage.replace(/^not saved: /, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"))
-    }
-  }
-  function importProfile() {
-    if (pasteProc.running) return "already reading the clipboard"
-    root.importMessage = ""
-    pasteProc.running = true
-    return "reading the clipboard"
-  }
-
-  // --- try it (C3) -----------------------------------------------------------
-  // Moves the focused window and puts it back, so the motion can be seen on
-  // a real window: a tiled one is maximized and back (`set`, then `unset`,
-  // not a toggle twice, which goes wrong if the window changes meanwhile);
-  // a floating one is moved 80 px and back (relative), since on Omarchy's
-  // floating workspaces Sash takes a maximize over and does it its own way,
-  // without motion. Never a fullscreen window, and only the window
-  // that was focused when asked; its address (checked to be hex) and the
-  // offset (a number Tracery picks) are all that reach the Lua. The service
-  // keeps the command that puts it back until it's sent, so a teardown in
-  // between puts it back too. The panel steps aside first and comes
-  // back after.
-  property string tryResult: ""
-  property bool reopenAfterTry: false
-  // The command that puts the window back ("" when nothing's to undo).
-  property string tryUndo: ""
-  property real tryHold: 0.7
-  function tryCode(action, address) {
-    return "hl.dispatch(hl.dsp.window.fullscreen({ mode = \"maximized\", action = \"" + action + "\", window = \"address:" + address + "\" }))"
-  }
-  function moveCode(dx, address) {
-    return "hl.dispatch(hl.dsp.window.move({ x = " + Math.round(dx) + ", y = 0, relative = true, window = \"address:" + address + "\" }))"
-  }
-  function tryMotion(reopen) {
-    if (root.trying) return "already trying"
-    root.trying = true
-    tryDispatch.setProblem = ""
-    root.tryResult = ""
-    root.reopenAfterTry = reopen === true
-    // Out, settle, back: a spring settles in its duration; Omarchy's curve
-    // in about half a second.
-    var spring = !!root.settings && root.settings.motion.moves === "spring"
-    root.tryHold = spring ? Math.min(2, root.settings.motion.duration * 1.6 + 0.15) : 0.7
-    tryWatchdog.interval = Math.round((root.tryHold * 2 + 9) * 1000)
-    tryWatchdog.restart()
-    tryLater.restart()
-    return "trying"
-  }
-  property bool trying: false
-  function tryDone(out) {
-    tryWatchdog.stop()
-    tryLater.stop()
-    tryHoldTimer.stop()
-    tryBack.stop()
-    root.trying = false
-    root.tryResult = out
-    console.log("tracery: try it: " + out)
-    if (out === "no window") root.notify("Nothing to try the motion on", "Focus a window first: trying the motion moves it and puts it back.")
-    else if (out === "fullscreen") root.notify("Nothing to try the motion on", "The focused window is full screen; try it on another one.")
-    else if (out === "maximized") root.notify("Nothing to try the motion on", "The focused window is maximized; try it on another one.")
-    else if (out.indexOf("not put back") === 0) root.notify("The window may still be maximized", "Hyprland didn't put it back (" + out.slice(14) + "): Super + Alt + F puts it back.")
-    else if (out !== "tried") root.notify("Hyprland didn't move the window", out || "no answer")
-    if (root.reopenAfterTry) root.openPanel()
-    root.reopenAfterTry = false
-  }
-  Timer {
-    id: tryLater
-    // Long enough for a change the panel just flushed to be applied.
-    interval: 600
-    onTriggered: tryQuery.running = true
-  }
-  Process {
-    id: tryQuery
-    command: ["timeout", "2", "hyprctl", "-j", "activewindow"]
-    stdout: StdioCollector { id: tryQueryOut }
-    onExited: {
-      if (!root.trying) return
-      var w = null
-      try { w = JSON.parse(String(tryQueryOut.text || "")) } catch (error) { w = null }
-      var address = w !== null && typeof w === "object" && typeof w.address === "string" ? w.address : ""
-      if (!/^0x[0-9a-f]{1,16}$/.test(address)) return root.tryDone("no window")
-      // Hyprland's maximized (1) is a maximize, its fullscreen (2) full
-      // screen: each said as what it is.
-      if (w.fullscreen === 1) return root.tryDone("maximized")
-      if (w.fullscreen !== 0) return root.tryDone("fullscreen")
-      // Maximized by Sash (its tag): moving it is Sash's drag-to-restore,
-      // which un-maximizes it. Not tried.
-      if (Array.isArray(w.tags) && w.tags.some(function(t) { return /maximized/.test(String(t)) })) return root.tryDone("maximized")
-      var code
-      if (w.floating === true) {
-        // Away from the nearer screen edge, as far as Hyprland reports it.
-        var dx = Array.isArray(w.at) && w.at[0] > 200 ? -80 : 80
-        code = root.moveCode(dx, address)
-        root.tryUndo = root.moveCode(-dx, address)
-      } else {
-        code = root.tryCode("set", address)
-        root.tryUndo = root.tryCode("unset", address)
-      }
-      tryDispatch.step = "set"
-      tryDispatch.command = ["timeout", "3", "hyprctl", "eval", code]
-      tryDispatch.running = true
-    }
-  }
-  Process {
-    id: tryDispatch
-    property string step: ""
-    stdout: StdioCollector { id: tryDispatchOut }
-    // What went wrong with the `set`, when it went wrong but may have
-    // landed: said once the window is put back.
-    property string setProblem: ""
-    onExited: function(exitCode) {
-      if (!root.trying) return
-      var out = String(tryDispatchOut.text || "").trim()
-      if (tryDispatch.step === "set") {
-        if (out === "ok") {
-          tryHoldTimer.interval = Math.round(root.tryHold * 1000)
-          tryHoldTimer.restart()
-          return
-        }
-        // Refused: nothing changed. No answer: it may have landed, so the
-        // window is put back at once.
-        if (out.indexOf("error:") === 0) {
-          root.tryUndo = ""
-          return root.tryDone("refused: " + out)
-        }
-        tryDispatch.setProblem = exitCode === 124 ? "no answer" : (out || "no answer")
-        return root.tryPutBack()
-      }
-      if (out !== "ok") {
-        // The window may still be maximized: said, not passed off as tried.
-        root.tryUndo = ""
-        return root.tryDone("not put back: " + (exitCode === 124 ? "no answer" : (out || "no answer")))
-      }
-      root.tryUndo = ""
-      if (tryDispatch.setProblem !== "") return root.tryDone(tryDispatch.setProblem)
-      tryBack.interval = Math.round(root.tryHold * 1000)
-      tryBack.restart()
-    }
-  }
-  Timer {
-    id: tryHoldTimer
-    onTriggered: root.tryPutBack()
-  }
-  function tryPutBack() {
-    if (root.tryUndo === "") return
-    tryHoldTimer.stop()
-    tryDispatch.step = "unset"
-    tryDispatch.command = ["timeout", "3", "hyprctl", "eval", root.tryUndo]
-    tryDispatch.running = true
-  }
-  // Once the window has settled back, the panel returns.
-  Timer {
-    id: tryBack
-    onTriggered: root.tryDone("tried")
-  }
-  // A step that never answers (a process that couldn't start sends no
-  // "exited"): the window is put back and the try ends.
-  Timer {
-    id: tryWatchdog
-    onTriggered: root.tryTimeout()
-  }
-  function tryTimeout() {
-    if (root.tryUndo !== "") Quickshell.execDetached(["timeout", "3", "hyprctl", "eval", root.tryUndo])
-    root.tryUndo = ""
-    root.tryDone("no answer")
-  }
-
   function nextLook() {
     root.refreshFromDisk()
     return root.wearLook(Looks.next(Looks.wornLook(root.settingsData)))
-  }
-
-  // Back to the settings before the last look (once).
-  function undoLook() {
-    if (root.beforeLook === null) return "nothing to undo"
-    var saved = root.beforeLook
-    var result = root.change(function(data) { return { ok: true, data: Looks.restore(data, saved) } }, "undo look")
-    if (result === "saved" || result === "saved (unchanged)") root.beforeLook = null
-    return result
   }
 
   // Every save goes through here: the file read again first, refused while
@@ -1377,8 +1101,6 @@ Item {
 
   Component.onDestruction: {
     if (Registry.service === root) Registry.service = null
-    // A try cut short (a plugin reload mid-way): its window goes back.
-    if (root.tryUndo !== "") Quickshell.execDetached(["timeout", "3", "hyprctl", "eval", root.tryUndo])
     root.undoOnTeardown()
   }
   function undoOnTeardown() {
@@ -1461,36 +1183,10 @@ Item {
 
     // Wears a look: `omarchy-shell tracery look spring` (omarchy, spring,
     // glide, lively, calm).
-    function look(id: string): string {
-      var r = root.wearLook(id)
-      return r + (root.lastKept ? " (your own settings are kept as the profile \"" + Looks.KEPT + "\")" : "")
-    }
+    function look(id: string): string { return root.wearLook(id) }
 
     // The next look in that list, for a key that cycles.
     function nextLook(): string { return root.nextLook() }
-
-    // Back to the settings before the last look.
-    function undo(): string { return root.undoLook() }
-
-    // Profiles, the user's own looks (in tracery.json): profiles (a JSON list
-    // of names), saveProfile <name> (the settings in use), profile <name>
-    // (wear it), deleteProfile <name>, exportProfile <name> (to the
-    // clipboard), importProfile (from the clipboard), profileText <name>
-    // (as text, for a file) and importText <text>.
-    function profiles(): string { root.refreshFromDisk(); return JSON.stringify(root.profileNames()) }
-    function saveProfile(name: string): string { return root.saveProfile(name) }
-    function profile(name: string): string {
-      var r = root.wearProfile(name)
-      return r + (root.lastKept ? " (your own settings are kept as the profile \"" + Looks.KEPT + "\")" : "")
-    }
-    function deleteProfile(name: string): string { return root.deleteProfile(name) }
-    function exportProfile(name: string): string { return root.exportProfile(name) }
-    function importProfile(): string { return root.importProfile() }
-    function profileText(name: string): string { return root.profileText(name) || ("there's no profile called \"" + name + "\"") }
-    function importText(text: string): string { return root.importProfileText(text) }
-
-    // Shows the motion on the focused window: maximized and back.
-    function tryMotion(): string { return root.tryMotion(false) }
 
     // Tracery's top-bar icon: icon show, icon hide, or icon state
     // ("shown", "hidden"; ", off the bar" when no copy is on a bar).

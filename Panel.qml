@@ -54,17 +54,6 @@ Item {
     // The window list's classes come from Hyprland's IPC: fetched again, so
     // windows opened since show in "Add an open app".
     if (typeof Hyprland.refreshToplevels === "function") Hyprland.refreshToplevels()
-    // Back from Try it: where it was.
-    var back = root.service ? root.service.panelReturn : null
-    if (back) {
-      root.service.panelReturn = null
-      root.tab = back.tab === "floating" ? "floating" : "tiled"
-      // Applied as the new panel's content is laid out (its height grows
-      // over the first frames), for a moment.
-      root.restoreY = back.y
-      restoreWindow.restart()
-      root.applyRestore()
-    }
     Qt.callLater(function() { if (root.opened) keyCatcher.forceActiveFocus() })
   }
 
@@ -135,114 +124,12 @@ Item {
     if (!root.service) return
     root.flush()
     var result = root.service.wearLook(id)
-    root.message = result.indexOf("not saved") === 0 ? result : root.keptNote()
+    root.message = result.indexOf("not saved") === 0 ? result : ""
   }
 
-  // --- profiles ---
-  readonly property var profileList: root.s ? root.s.profiles.map(function(p) { return p.name }) : []
-  // The profile the dropdown shows: the one picked, else the one worn, else
-  // the first.
-  property string picked: ""
-  readonly property string pickedName: root.profileList.indexOf(root.picked) >= 0 ? root.picked
-    : root.service && root.service.wornProfile !== "" ? root.service.wornProfile
-    : (root.profileList.length > 0 ? root.profileList[0] : "")
-  // Delete, and Save over a name already taken, ask first in Omarchy's
-  // confirm dialog: { kind: "delete" | "overwrite", name }, or null.
-  property var confirmAction: null
-  function askFirst(kind, name) {
-    confirmDialog.selectedIndex = 1
-    root.confirmAction = { kind: kind, name: name }
-    keyCatcher.forceActiveFocus()
-  }
-  function answerConfirm(yes) {
-    var action = root.confirmAction
-    root.confirmAction = null
-    keyCatcher.forceActiveFocus()
-    if (!yes || !action) return
-    if (action.kind === "delete") root.deleteProfileNow(action.name)
-    else root.saveProfileNow(action.name)
-  }
-  function keptNote() {
-    return root.service && root.service.lastKept ? "Your own settings are kept as the profile \u201c" + Looks.KEPT + "\u201d." : ""
-  }
-  function wearProfile(name) {
-    if (!root.service) return
-    root.flush()
-    var result = root.service.wearProfile(name)
-    root.message = result.indexOf("not saved") === 0 ? result : root.keptNote()
-  }
-  function saveProfile(name) {
-    if (!root.service) return
-    root.flush()
-    var trimmed = String(name).replace(/^\s+|\s+$/g, "")
-    if (trimmed !== Looks.KEPT && root.profileList.indexOf(trimmed) >= 0) {
-      root.askFirst("overwrite", trimmed)
-      return
-    }
-    root.saveProfileNow(trimmed)
-  }
-  function saveProfileNow(trimmed) {
-    if (!root.service) return
-    var result = root.service.saveProfile(trimmed)
-    root.message = result.indexOf("not saved") === 0 ? result : "Saved as \u201c" + trimmed + "\u201d."
-    if (result.indexOf("not saved") !== 0) profileName.text = ""
-  }
-  function deleteProfile(name) {
-    if (!root.service) return
-    root.askFirst("delete", name)
-  }
-  function deleteProfileNow(name) {
-    if (!root.service) return
-    var result = root.service.deleteProfile(name)
-    root.message = result.indexOf("not saved") === 0 ? result : "Deleted \u201c" + name + "\u201d."
-  }
-  function copyProfile(name) {
-    if (!root.service) return
-    var result = root.service.exportProfile(name)
-    root.message = result === "copying" ? "" : result
-  }
-  function pasteProfile() {
-    if (!root.service) return
-    var r = root.service.importProfile()
-    root.message = r === "reading the clipboard" ? "Reading the clipboard..." : "Still reading the clipboard..."
-  }
-  Connections {
-    target: root.service
-    function onCopyMessageChanged() {
-      var m = root.service.copyMessage
-      if (m === "copied") root.message = "\u201c" + root.service.copyName + "\u201d is on the clipboard."
-      else if (m !== "") root.message = "Not copied: " + m
-    }
-    function onImportMessageChanged() {
-      var m = root.service.importMessage
-      if (m !== "") root.message = m.indexOf("imported") === 0 ? "Profile " + m + "." : "Not imported: " + m.replace(/^not saved: /, "")
-    }
-  }
-
-  // Try it: saves what's waiting, steps aside, and the service brings the
-  // panel back once the window is back in place.
+  // While a slider is held, the card doesn't take the drag (a few pixels of
+  // drift would let it steal the drag).
   property bool sliderHeld: false
-  property real restoreY: -1
-  function applyRestore() {
-    if (root.restoreY < 0) return
-    flick.contentY = Math.max(0, Math.min(root.restoreY, flick.contentHeight - flick.height))
-  }
-  Timer {
-    id: restoreWindow
-    interval: 800
-    onTriggered: root.restoreY = -1
-  }
-
-  function tryIt() {
-    if (!root.service) return
-    root.flush()
-    var r = root.service.tryMotion(true)
-    if (r !== "trying") { root.message = r; return }
-    // Omarchy destroys a hidden panel: its place goes to the service, and the
-    // panel that opens after the try takes it back.
-    root.service.panelReturn = { tab: root.tab, y: flick.contentY }
-    root.dismiss()
-  }
 
   function setApps(list) { root.set("apps", list) }
   function appsCopy() { return root.s ? JSON.parse(JSON.stringify(root.s.apps)) : [] }
@@ -479,9 +366,7 @@ Item {
       objectName: "keys"
       anchors.fill: parent
       focus: true
-      Keys.onEscapePressed: if (root.confirmAction) root.answerConfirm(false); else root.dismiss()
-      // The confirm dialog's keys (the arrows, Tab, Enter) while it's open.
-      Keys.onPressed: function(event) { if (confirmDialog.handleKey(event)) event.accepted = true }
+      Keys.onEscapePressed: root.dismiss()
       // Whatever Tab reaches stays in view.
       property var focused: Window.activeFocusItem
       onFocusedChanged: if (focused && focused !== keyCatcher) root.ensureVisible(focused)
@@ -509,8 +394,6 @@ Item {
           id: flick
           objectName: "flick"
           interactive: !root.sliderHeld
-          onContentHeightChanged: root.applyRestore()
-          onHeightChanged: root.applyRestore()
           anchors.fill: parent
           anchors.margins: card.pad
           contentHeight: content.implicitHeight
@@ -555,6 +438,7 @@ Item {
 
             // --- looks ---
             PanelSectionHeader { text: "Looks"; foreground: root.fg; Layout.fillWidth: true }
+            Note { text: "A look replaces your motion and decoration settings below; Omarchy puts Omarchy's own back." }
             RowLayout {
               Layout.fillWidth: true
               spacing: root.gap
@@ -568,105 +452,6 @@ Item {
                   root.look(v)
                   looks.value = Qt.binding(function() { return root.service ? root.service.wornLook : "" })
                 }
-              }
-              Item { Layout.fillWidth: true }
-              Button {
-                objectName: "undo"
-                text: "Undo"
-                bordered: true
-                focusable: true
-                foreground: root.fg
-                visible: !!root.service && root.service.beforeLook !== null
-                onClicked: {
-                  if (!root.service) return
-                  var r = root.service.undoLook()
-                  root.message = r === "saved" || r === "saved (unchanged)" ? "" : "Undo: " + r
-                }
-              }
-            }
-
-            // --- profiles (C4): the user's own looks ---
-            PanelSectionHeader { text: "Your profiles"; foreground: root.fg; Layout.fillWidth: true }
-            Note {
-              visible: root.profileList.length === 0
-              text: "Save the settings you have as a profile to come back to them, or paste one someone shared."
-            }
-            // Pick one (a dropdown: up to 21 names), then wear, copy
-            // or delete it: picking wears nothing, and nothing has to be
-            // worn to be copied or deleted.
-            ChoiceRow { panel: root;
-              visible: root.profileList.length > 0
-              label: "Profile"
-              path: "profiles"
-              current: root.pickedName
-              options: root.profileList.map(function(n) { return { value: n, label: n } })
-              save: function(v) { root.picked = v }
-            }
-            RowLayout {
-              Layout.fillWidth: true
-              spacing: root.gap
-              visible: root.profileList.length > 0
-              Label {
-                text: root.service && root.service.wornProfile === root.pickedName ? "Wearing it" : ""
-                Layout.fillWidth: true
-              }
-              Button {
-                objectName: "profile-wear"
-                text: "Wear"
-                bordered: true
-                focusable: true
-                foreground: root.fg
-                onClicked: root.wearProfile(root.pickedName)
-              }
-              Button {
-                objectName: "profile-copy"
-                text: "Copy"
-                tooltipText: "Put this profile on the clipboard to share it"
-                bordered: true
-                focusable: true
-                foreground: root.fg
-                onClicked: root.copyProfile(root.pickedName)
-              }
-              Button {
-                objectName: "profile-delete"
-                text: "Delete"
-                bordered: true
-                focusable: true
-                foreground: root.fg
-                onClicked: root.deleteProfile(root.pickedName)
-              }
-            }
-            RowLayout {
-              Layout.fillWidth: true
-              spacing: root.gap
-              // Not a native text input (Qt's reads the clipboard by
-              // itself): NameField.qml.
-              NameField {
-                id: profileName
-                objectName: "profile-name"
-                Layout.fillWidth: true
-                placeholderText: "Name"
-                maxLength: 40
-                foreground: root.fg
-                onAccepted: root.saveProfile(profileName.text)
-                onEscaped: root.dismiss()
-              }
-              Button {
-                objectName: "profile-save"
-                text: "Save"
-                bordered: true
-                focusable: true
-                foreground: root.fg
-                onClicked: root.saveProfile(profileName.text)
-              }
-              Button {
-                objectName: "profile-paste"
-                text: "Paste"
-                tooltipText: "Add a profile copied from someone (Copy puts one on the clipboard)"
-                bordered: true
-                focusable: true
-                foreground: root.fg
-                onClicked: root.pasteProfile()
               }
             }
 
@@ -736,21 +521,6 @@ Item {
                   if (i === 0) ctx.moveTo(px, y(points[i].x)); else ctx.lineTo(px, y(points[i].x))
                 }
                 ctx.stroke()
-              }
-            }
-            // Try it (C3): the panel steps aside, the focused window is
-            // maximized and put back with the motion as set, the panel returns.
-            RowLayout {
-              Layout.fillWidth: true
-              spacing: root.gap
-              Note { text: "See it on a real window: the focused one moves (maximized, or a step aside if it floats), goes back, and this panel returns." }
-              Button {
-                objectName: "try"
-                text: "Try it"
-                bordered: true
-                focusable: true
-                foreground: root.fg
-                onClicked: root.tryIt()
               }
             }
             ChoiceRow { panel: root;
@@ -999,21 +769,6 @@ Item {
           }
         }
 
-        ConfirmDialog {
-          id: confirmDialog
-          objectName: "confirm"
-          anchors.fill: parent
-          z: 10
-          opened: root.confirmAction !== null
-          message: !root.confirmAction ? ""
-            : root.confirmAction.kind === "delete" ? "Delete the profile \u201c" + root.confirmAction.name + "\u201d?"
-            : "Replace the profile \u201c" + root.confirmAction.name + "\u201d with the settings in use?"
-          confirmText: root.confirmAction && root.confirmAction.kind === "delete" ? "Delete" : "Replace"
-          background: card.color
-          foreground: root.fg
-          onCanceled: root.answerConfirm(false)
-          onConfirmed: root.answerConfirm(true)
-        }
       }
     }
   }

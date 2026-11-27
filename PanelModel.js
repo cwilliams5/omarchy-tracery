@@ -4,7 +4,7 @@
 var WORKSPACES = [
   // "omarchy" sets nothing: whatever the config says (Omarchy's own:
   // instant). "instant" switches the animation off whatever it says.
-  { value: "omarchy", label: "As configured (Omarchy: instant)" },
+  { value: "omarchy", label: "As configured (instant)" },
   { value: "instant", label: "Instant" },
   { value: "slide", label: "Slide" },
   { value: "slidevert", label: "Slide up and down" },
@@ -14,7 +14,7 @@ var WORKSPACES = [
 ]
 
 var OPEN = [
-  { value: "omarchy", label: "As configured (Omarchy: pop in)" },
+  { value: "omarchy", label: "As configured (pop in)" },
   { value: "springpop", label: "Pop in on the spring" },
   { value: "bigpop", label: "Pop in from small" },
   { value: "fade", label: "Fade" },

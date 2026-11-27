@@ -15,12 +15,12 @@ Built and tested, not installed anywhere (the repo is private): phase A
 except A8 (the first deploy, with Cody), phase B's engine (border, glow
 colours, dim, floating overrides, shadow style, per-app rules, missing
 options), C1 (the panel), C2 (shipped looks; their values still to tune
-with Cody), C3 (the spring editor and "Try it"), C4 (profiles, with
-clipboard export and import), C5 (the commands), C6 (the optional top-bar
+with Cody), C3 (the spring editor), C5 (the commands), C6 (the optional top-bar
 widget), C7 (the opt-in menu row and its marker), D (the optional startup
 line). Strict review rounds 1 to 6 ran and their findings are fixed or
 recorded as accepted (PLAN, "Strict review, round N"); rounds 4, 5 and 6
-found no critical or high issue. Go-public is later, with Cody (LICENSE,
+found no critical or high issue. After round 6, saved profiles (C4), "Try
+it" (C3) and Undo were taken out with Cody (2026-11-26). Go-public is later, with Cody (LICENSE,
 README, the commits' author address).
 The maintainer's machine still runs Tracery's prototype, the no-plugin
 "Motion playground" (`docs/research/playground/`), which Tracery replaces
@@ -40,8 +40,8 @@ corners, window opacity, animations on or off). Tracery adds:
 - **Decoration:** the border, the inner glow on the focused window, a
   coloured shadow or halo, and dimming of unfocused windows, in theme
   colours.
-- **Tiled and floating styled apart**, per-app rules, presets ("looks") and
-  saved profiles.
+- **Tiled and floating styled apart**, per-app rules and presets
+  ("looks").
 
 It changes how windows *look and move*, nothing else: no input, gestures,
 layouts, keybindings, gaps, performance or render options. Window behaviour
@@ -84,9 +84,8 @@ justification is built from it.
    Hyprland updates, nothing that can take the session down. (Border FX and
    hyprtitles compile one on the user's machine.)
 7. **Omarchy-native UI:** a panel in Omarchy's own kit, with presets, a
-   speed/bounce spring editor, Tiled/Floating tabs, per-app rules and
-   profiles; IPC commands for keybindings (cycle looks); an optional bar
-   widget.
+   speed/bounce spring editor, Tiled/Floating tabs and per-app rules; IPC
+   commands for keybindings (cycle looks); an optional bar widget.
 
 ## The people and the projects around it
 
@@ -144,7 +143,6 @@ Service.qml          the service: reads tracery.json, applies the look,
                      re-applies after reloads, undoes it, the menu row and
                      its marker; IPC `tracery`
 Panel.qml            the panel (opened by `omarchy-shell tracery open`)
-NameField.qml        the profile-name field: not a native text input
 BarWidget.qml        the optional top-bar icon: looks, the panel, hide
 Registry.js          the service, for a widget on a bar that can't look it up
 StartupLine.js       the optional line in looknfeel.lua: add/remove (pure)
@@ -152,12 +150,12 @@ PanelModel.js        the panel's choices, labels and drawn spring (pure)
 Settings.js          tracery.json: schema, reading (problems, notes, last
                      good values), saving one change (pure; node-tested)
 Generator.js         settings -> the one Lua chunk for `hyprctl eval` (pure)
-Looks.js             the shipped looks, wear/next/undo (pure)
+Looks.js             the shipped looks, wear and next (pure)
 MenuRow.js           the Omarchy menu row: add/remove byte for byte (pure)
 tests/run            every test that needs no Hyprland (node + offscreen QML)
 tests/*.test.js      node tests (the Lua runs in lua5.5 against tests/lua/):
-                     settings, generator, decoration, looks, profiles,
-                     panelmodel, menurow, startupline
+                     settings, generator, decoration, looks, panelmodel,
+                     menurow, startupline
 tests/lua/           a stand-in for Hyprland's `hl` API (its options list is
                      generated from Hyprland's source), and its runner
 tests/service.test.sh  the real service offscreen, a stand-in hyprctl
@@ -165,8 +163,6 @@ tests/panel.test.sh  the real panel and service offscreen
 tests/widget.test.sh the real top-bar widget and service offscreen
 tests/nested.sh      a private nested Hyprland with Omarchy's look
 tests/nested.test.sh the real service against it, end to end
-tests/sash.test.sh   Try it in a nested Hyprland with Sash loaded (skipped
-                     without Sash)
 tests/panel.shot.sh  screenshots of the panel, drawn in the nested Hyprland
 tests/mutate.js      the mutation check (tests/mutations.json)
 README.md, CLAUDE.md, icon.svg (the app tile)
@@ -276,8 +272,9 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
    `Text.PlainText`; UI motion through Omarchy's `Style.duration()`; no
    native text input (`TextField`, `TextInput`, `TextEdit`, `TextArea`:
    Qt 6.12's reads offered clipboard text by itself, unbounded, and the
-   marketplace's reviewers block it): `NameField.qml` instead (a test
-   checks).
+   marketplace's reviewers block it; a test checks there's none). Tracery
+   has no text field; if one is ever needed, Legato's `SignInField.qml` is
+   the pattern.
 10. **Event-driven, nothing polling.**
 11. **Test in a nested Hyprland, never on the live desktop,** and never open
     a test window on a hidden workspace (it never draws, and Hyprland shows
@@ -373,7 +370,7 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   (deleting the last load's note first); when that's fresh (5 s) and the
   current look, the service sends nothing after the reload: no eval
   (config errors stay listed across reloads; a shell start, a plugin
-  reload, a settings change, Try it, or the shadow styled again after a
+  reload, a settings change, or the shadow styled again after a
   window opens or floats still sends one), no flash of Omarchy's look, and
   Omarchy's toggles load after it. (All of this when the line ran in that
   reload: the note is trusted for 5 s, and each load's note carries a
@@ -399,52 +396,24 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   applies again only when they differ. No record (the
   shadow step stood down or is missing), no check.
 - **The panel and the widget** edit `tracery.json` only through the
-  service (`setSetting`, `wearLook`, `wearProfile`, `saveProfile`,
-  `setIcon`, `setMenuRow`), so every change gets the same checks as a hand
+  service (`setSetting`, `wearLook`, `setIcon`, `setMenuRow`), so every
+  change gets the same checks as a hand
   edit or the command line.
-- **Looks and profiles:** a shipped look (`Looks.js`) or one of the user's
-  profiles (`tracery.json` `profiles`, up to 20, each a name plus the
-  motion/tiled/floating settings as set) replaces those three sections and
-  keeps the apps and everything else. A profile in the file is checked
-  against the same schema as the settings (a bad one is a problem, never
-  worn). Before a look or profile replaces settings of the user's own (no
-  look or profile worn as it is), they're kept as the profile "Before the
-  last look" (one slot, replaced each time, not counted in the 20, refused
-  as a typed name); wearing that profile over settings of one's own swaps
-  the two. So the last hand tuning a click replaced is always
-  there; an older one isn't (tune, wear a look, tune again, wear another:
-  the first tuning is gone). Any change to motion, tiled or floating drops
-  the worn look's or profile's name, and a name is shown (and cycled from)
-  only while the settings match it. In the panel a profile is
-  picked, then worn, copied or deleted (none has to be worn first), and
-  Delete, and Save over a name that's taken, ask first in Omarchy's own
-  confirm dialog (`ConfirmDialog`: Cancel or Delete/Replace, by keyboard
-  or pointer). Export and import go through the clipboard (`wl-copy`;
-  `wl-paste` under a 2 s deadline and a 64 KB limit) as JSON marked
-  `"tracery-profile": 1`, checked like the file, keeping only what Tracery
-  knows; a copy is reported once wl-copy answers. The name is typed into
-  `NameField.qml` (no paste: rule 9).
+- **Looks:** a shipped look (`Looks.js`) replaces the motion, tiled and
+  floating sections and keeps the apps and everything else; "omarchy"
+  empties them (Omarchy's own look). Any change to motion, tiled or
+  floating drops the worn look's name, and a name is shown (and cycled
+  from) only while the settings match it.
+- **No undo, no saved profiles, no "Try it"** (built, then taken out with
+  Cody on 2026-11-26: the area kept failing review and its value was
+  thin): a setting changed is changed back by hand, and the Omarchy look
+  puts Omarchy's own back. The panel says a look replaces the settings
+  below it.
 - **Omarchy's timings are written in:** when Tracery sets a workspace or
   open style without the spring, it uses Omarchy 4.5's speeds and curve
   (`Generator.js`: 3.79/4.1/1.49, easeOutQuint), since Lua can't read an
   animation leaf back. Omarchy's `main` retunes every duration: re-check at
   each Omarchy update (PLAN E2).
-- **Three ways back** overlap on purpose: Undo (one step, this session),
-  the profile "Before the last look" (the last settings of one's own a look
-  replaced, kept in the file), and profiles saved by name.
-- **Try it** (C3): the panel steps aside, the service moves the focused
-  window and puts it back, then reopens the panel where it was (tab and
-  scroll, handed to the service: Omarchy destroys a hidden panel). A tiled
-  window is maximized and back (`hl.dsp.window.fullscreen({ mode =
-  "maximized", action = "set"|"unset", window = "address:..." })`); a
-  floating one is moved 80 px and back (`hl.dsp.window.move({ x, y = 0,
-  relative = true, ... })`), since Sash takes a maximize on a floating
-  workspace over, without motion. The address is checked to be
-  hex; the command that puts the window back is kept until it's sent, so
-  a teardown in between, a `set` with no answer or the watchdog send it.
-  Never a fullscreen or maximized window (Sash's `sash-maximized` tag:
-  moving it is Sash's drag-to-restore); nothing without a focused
-  one; a failed put-back is said.
 - **`tracery.json` is written with blocking writes,** so the re-read
   before each save finds the last save on disk: with asynchronous writes a
   second save straight after a first found the old text and reverted the
@@ -466,16 +435,15 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   animation (Omarchy's own overlays opt out through layer rules in
   Omarchy's config; a plugin can't add one without editing the user's
   config or evaluating Lua); messages and the state's reasons wrap under
-  the header, which says only a few words; profiles are a dropdown; every button is reachable by Tab, and
+  the header, which says only a few words; every button is reachable by
+  Tab, and
   what Tab reaches scrolls into view. The widget's dropdown takes the
   arrows, Enter and Tab as Omarchy's bar panels do. Backups of
   `looknfeel.lua` and the menu file (the file before Tracery's last change
   to it) go to `~/.local/state/tracery/backups/`.
 - **Commands** (`omarchy-shell tracery <fn>`): `status`, `apply`, `open`,
-  `look <id>`, `nextLook`, `undo`, `looks`, `set <path> <json>`,
-  `profiles`, `saveProfile <name>`, `profile <name>`, `deleteProfile
-  <name>`, `exportProfile <name>`, `importProfile`, `profileText <name>`,
-  `importText <text>`, `tryMotion`, `icon show|hide|state`, `menu
+  `look <id>`, `nextLook`, `looks`, `set <path> <json>`,
+  `icon show|hide|state`, `menu
   add|remove|state`, `line add|remove|state|text` (`text` prints the
   lines, for a looknfeel.lua that can't take them at its end). (`qs ipc` reads the words
   `show` and `hide` as its own, so no command takes them as its name.)
@@ -643,9 +611,6 @@ Qt 6.12, 2026-11-24.
   round 5 a drag the scrolling card stole). Switches, dropdowns and the
   looks row are still driven by their signals (their delivery is
   Omarchy's own kit).
-- **Sash** (`tests/sash.test.sh`): Try it in a nested Hyprland with Sash
-  loaded (from `~/Work/omarchy-sash/sash.lua`, or `TRACERY_SASH`; skipped
-  when there's none). `node tests/mutate.js --all` runs it too.
 - **The nested Hyprland** (`tests/nested.sh start|run|eval|window|shot|
   toggle|stop`) is started by the desktop's Hyprland onto a hidden special
   workspace and switches its own window off at once (output WAYLAND-1
@@ -674,12 +639,10 @@ not at release. The README's "Built on" section is made from this list.
   (https://github.com/denonmaryland/omarchy-tricky-tiles)
 - Hyprforge (AbdulazizAlwabel, MIT): design ideas only: theme palette
   names resolved at load, only changed keys before the toggles,
-  validate-reload-rollback, a curve studio, profiles
+  validate-reload-rollback, a curve studio
   (https://github.com/AbdulazizAlwabel/omarchy-hyprforge)
 - Sash, Kumiko, Latch and Transom (cwilliams5): the loader pattern, safe
   Lua quoting, load-once rules, the optional widget and settings recipes
-- Legato (cwilliams5, MIT): the text field that isn't a native text input
-  (`SignInField.qml`, the pattern of `NameField.qml`)
 
 ## Distribution
 

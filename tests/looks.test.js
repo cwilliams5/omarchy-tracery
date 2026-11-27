@@ -1,4 +1,4 @@
-// Tests for Looks.js: the shipped looks, wearing one, cycling, undo.
+// Tests for Looks.js: the shipped looks, wearing one, cycling.
 // Run: node --test tests/
 const { test } = require("node:test")
 const assert = require("node:assert")
@@ -53,16 +53,6 @@ test("next cycles through the looks, and starts at the first from anything else"
   assert.strictEqual(L.next("calm"), "omarchy")
   assert.strictEqual(L.next(""), "omarchy")
   assert.strictEqual(L.next("custom"), "omarchy")
-})
-
-test("undo puts back exactly the sections a look replaced", () => {
-  const before = { _mine: 1, apps: [{ class: "vlc" }], motion: { open: "grow" }, look: "calm" }
-  const saved = L.sections(before)
-  const worn = L.wear(before, "lively").data
-  worn.apps.push({ class: "added later" })
-  const back = L.restore(worn, saved)
-  assert.deepStrictEqual(back, { _mine: 1, apps: [{ class: "vlc" }, { class: "added later" }], motion: { open: "grow" }, look: "calm" })
-  assert.deepStrictEqual(L.restore({ motion: {}, look: "x" }, L.sections({})), {}, "nothing before: nothing after")
 })
 
 test("no shipped look animates forever (rule 6): every sweep is once or off", () => {
