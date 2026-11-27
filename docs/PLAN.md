@@ -1517,6 +1517,14 @@ a real Lua parse (all safe) and a nested burst (5 events, 0 evals).
     9's re-attach reloads the file after a failed save, which restores
     memory in the same turn; the explicit rollback stays for a reload
     that fails).
+- Final full mutation check on 3da2462 (`--all --confirm`): 166 of 168
+  killed and 2 marked flaky, each "killed" first by an unrelated service
+  check that then passed; run again, both killed by their own checks
+  (the panel's look name, the widget's plain-string warning). **All 168
+  killed.** The flaky check's cause: the service test made a file
+  readable (chmod) before writing broken text into it, so the watcher
+  could read the valid settings for a moment; the broken text is now
+  swapped in whole.
 
 ## Findings to decide with Cody
 

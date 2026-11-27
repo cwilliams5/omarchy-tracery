@@ -772,7 +772,10 @@ printf 'local steps = {\n  { key = "anim:windowsMove" },\n}\n' > "$home/xdg-stat
 rm -f "$dir/run/tracery/state"
 tt service true >/dev/null; settle 1.2
 check "started on an unreadable file: the line's file holds no look (not an earlier session's)" "$(grep -c '{ key = "' "$home/xdg-state/tracery/look.lua")" "0"
-chmod 644 "$cfg"; printf '{nope\n' > "$cfg"; settle 0.6
+# (Broken text swapped in whole: a chmod first would fire the watcher on the
+# readable spring settings for a moment, and their apply and "good again"
+# made the counts below flaky on a busy machine.)
+printf '{nope\n' > "$dir/broken.json"; mv -f "$dir/broken.json" "$cfg"; settle 0.6
 # The same problem after a plugin reload (a new copy of the service): not
 # said again (R7-F2).
 # (Hyprland has the look: the record says so, and the line's file holds it.)
