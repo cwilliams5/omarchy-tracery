@@ -1351,6 +1351,53 @@ the line's removal clearing the note, and the teardown's own parse of
   reload), fixtures write it instead of `loaded`/`status`, node tests
   read it; the mutants that named the old files repointed or replaced.
   Done: the service stand-in writes the record with a load id per stand-in Lua state; fixtures use `line_record`; the decision's checks rewritten (no new record: applied; a new load whatever its time: stood aside; a new copy never takes an older record); mutants: 7 repointed, 4 dropped with the timing code, 4 added (157). Not yet: the full mutation check and fresh review rounds (next session).
+- [x] D-R6 (2026-11-27, found by the nested suite: "with the line and a
+  saved floating workspace, Tracery's shadow style survives the reload"
+  failed on every run) D-R3's premise was wrong: one `hyprctl reload` can
+  post several `configreloaded` events. A load that changes the set of
+  Hyprland plugins loads the config again from inside `postConfigReload`
+  (`handlePluginLoads`), before the first load's event, and a plugin can
+  ask for another reload later (`HyprlandAPI::reloadConfig`). Measured in
+  nested Hyprland: a plain reload posts 1 event; one that loads Omarchy's
+  titlebars (a saved floating workspace) posts 4; one that unloads them,
+  2. All come after the last load, so the service stood aside at the
+  first, found an already-seen load at the next, and evaled (emptying
+  `configerrors`, the thing the line is for). Load ids can't tell these
+  apart: by the time the service reads the record, several states may
+  have come and gone.
+  Fix: the record's `load` field becomes `events`, a count of Hyprland's
+  `config.reloaded` Lua events seen by states the line ran in (the line
+  registers an `hl.on` handler that adds one), carried by every writer
+  across loads and evals. Hyprland fires that Lua event just before each
+  `configreloaded`, so the service takes one count per event (`seenEvents`
+  replaces `seenLoad`): a count ahead means a state with the line saw that
+  reload. Taken in full at the service's start; a count below the ones
+  taken (the record started again) is counted on from. The `by === "line"`
+  condition is gone (an eval in the line's state keeps the count; its
+  look is in too). A refused config keeps the line's state, which counts
+  the event: nothing sent, the look still in (it was "waiting" before).
+  Weight: Generator +~25 lines (the handler, the carried count, the error
+  path), Service ~0 (one property replaced, one line added in
+  readStatus); the load id (and a UUID version of it, tried first in the
+  same session, which fixed a real but different weakness: table
+  addresses and `math.random` repeat across fresh states within a second)
+  is gone. Tests: node (the count: one per event, carried across loads and
+  an eval, none in a state without the line), service (one reload that
+  loads the config twice: nothing sent at either event; a new copy; the
+  record started again), nested (the floating-workspace check, green 3 of
+  3). Mutants: 5 repointed, 3 dropped, 4 added (159); the 10 touched
+  run with --confirm, all killed once two tests were fixed: the service
+  stand-in's eval now writes the chunk's own fingerprint (it wrote "-",
+  so a new copy applied for the wrong reason and a missing start count
+  went unseen), and a line record that says error is tested (never was).
+- [x] D-R7 (2026-11-27) The nested suite's hang (the log entry before
+  this) isn't Tracery's: a backtrace of a hung nested Hyprland (at 6b39e8e,
+  before the redesign) shows the main thread drawing the red config error
+  bar, waiting forever in hyprgraphics 0.5.1's `CAsyncResourceGatherer::
+  await` (a lost wakeup; fixed upstream in hyprgraphics 0.7.0, commit
+  259e9a0). `tests/nested.sh` now runs the nested Hyprland with
+  `debug.suppress_errors` (errors still listed, the bar not drawn);
+  CLAUDE.md platform facts. Six nested runs since: no hang.
 - Not changed: the loop guard (`reloadPending`/`reloadedForApply`), the
   refused-look stand-in (`lastGoodCode`/`failedCodes`/`lastGoodLook`), the
   shadow record (a different question each).
@@ -1467,3 +1514,14 @@ the line's removal clearing the note, and the teardown's own parse of
   redesign) and find the cause; a Hyprland main-loop hang must never come
   from Tracery. Then the full mutation check (--all --confirm, split in
   two), fresh strict-review rounds, A8 with Cody.
+- 2026-11-27 (night): the hang settled: three runs at each commit, the
+  hang came once at 6b39e8e (before the redesign), and its backtrace is
+  Hyprland's own (hyprgraphics 0.5.1 losing a wakeup while drawing the
+  config error bar; fixed upstream in 0.7.0): D-R7, the nested config
+  no longer draws the bar. The same runs showed one real redesign bug,
+  failing on every run at 4623c39: a reload that loads or unloads a
+  Hyprland plugin posts several configreloaded events, all after its last
+  load, so a load id can't match them: D-R6, a count of Hyprland's
+  config.reloaded Lua events instead. Offscreen suites and 3 nested runs
+  green. Next: the full mutation check, then round 10 (prompts focus on
+  the record and the count).

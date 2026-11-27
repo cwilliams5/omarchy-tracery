@@ -9,7 +9,7 @@ The reasons below matter as much as the rules.
 This file becomes public with the repo: no personal details, nothing about
 Cody's work setup.
 
-## Status (2026-11-26)
+## Status (2026-11-27)
 
 Built and tested, not installed anywhere (the repo is private): phase A
 except A8 (the first deploy, with Cody), phase B's engine (border, glow
@@ -22,7 +22,10 @@ recorded as accepted (PLAN, "Strict review, round N"); rounds 4 to 6
 found no critical or high issue, and so did rounds 7, 8 and 9. After
 round 6, saved profiles (C4), "Try it" (C3) and Undo were taken out with
 Cody (2026-11-26); a look worn over settings of one's own copies them to
-the backups first. Go-public is later, with Cody (LICENSE,
+the backups first. After round 9, the after-reload decision was
+redesigned with Cody (2026-11-27): one record of each load, read in one
+place, no clocks (PLAN, "Redesign"); fresh review rounds follow. Go-public
+is later, with Cody (LICENSE,
 README, the commits' author address).
 The maintainer's machine still runs Tracery's prototype, the no-plugin
 "Motion playground" (`docs/research/playground/`), which Tracery replaces
@@ -318,10 +321,11 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   defines the curves and runs every step (a Lua error in one doesn't stop
   the rest; it's raised at the end). It writes **the record** of the load
   to `$XDG_RUNTIME_DIR/tracery/state`, by eval and by the startup line
-  alike: `<by> <sig> <keys> <load> <time> <ok|error>`, then the status in
-  words; `load` is an id of the Lua state, kept by evals in it and new at
-  every config load. Every question about what's in Hyprland is read from
-  it, through `hyprlandLook()` in the service. Window rules are exact: an unchanged
+  alike: `<by> <sig> <keys> <events> <time> <ok|error>`, then the status
+  in words; `events` counts the reload events seen by Lua states the
+  startup line ran in (below), carried by every writer across loads and
+  evals. Every question about what's in Hyprland is read from it, through
+  `hyprlandLook()` in the service. Window rules are exact: an unchanged
   one is left alone, a changed one asks for a reload (Hyprland appends a
   re-made rule's effects). Options are checked with `hl.get_config` and a
   missing one skipped (rule 7); a request that would be a multiple of 1023
@@ -390,29 +394,38 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   shell's pid taken by another Quickshell would fool it). At login the shell starts after Hyprland, so
   the first load finds no marker and the service applies the look as
   usual; the line takes over from the first reload on. It writes the
-  record of its load; when that's a load the service hasn't seen (Hyprland
-  posts one configreloaded per reload, and every load the line runs in has
-  a new id: no clocks) and the current look, the service sends nothing
+  record of its load, and its Lua state counts in the record each of
+  Hyprland's `config.reloaded` Lua events (`hl.on`). Hyprland fires that
+  event at the end of every config load, just before it posts
+  `configreloaded`, so the service takes one count per `configreloaded`:
+  a count ahead of the ones it took means a state with the line saw that
+  reload (no clocks). One reload can load the config more than once and
+  post an event for each, all after the last load: one that loads or
+  unloads a Hyprland plugin, as a saved floating workspace does with
+  Omarchy's titlebars, posts up to four (measured 2026-11-27); a count
+  takes each, where an id per load couldn't. When the count is ahead
+  and the record holds the current look, the service sends nothing
   after the reload: no eval
   (config errors stay listed across reloads; a shell start, a plugin
   reload, a settings change, or the shadow styled again after a
   window opens or floats still sends one), no flash of Omarchy's look, and
-  Omarchy's toggles load after it. (The service marks the record's load
-  seen at its start and after each apply, so a record from before is
-  never taken for this reload's.) When the line is in place, exactly as
-  Tracery wrote it, but didn't run in that reload (the record's load is
-  one already seen: a syntax error in hyprland.lua, which keeps
-  the old state and Tracery's look in it; or an error in a module,
-  looknfeel.lua among them, which gives a new state without the look;
+  Omarchy's toggles load after it. (The service takes every count there
+  is at its start, so events from before are never taken for its own; a
+  record started again, its folder emptied, is counted on from there.) A
+  syntax error in hyprland.lua keeps the old Lua state, and the line's
+  state, if it was that one, counts the event too: its look is still in,
+  so nothing is sent. When the line is in place, exactly as Tracery wrote
+  it, but no state with it saw the reload (no count ahead: an error in a
+  module, looknfeel.lua among them, gives a new state without the look;
   rarer, a missing look.lua), the service reads `hyprctl
   configerrors` (which leaves the list alone): with errors listed it sends
   nothing and waits for a reload that works, saying so in its status (not
   notified: Hyprland's own error bar shows), so the errors stay listed for
   whoever checks, and with a broken looknfeel.lua Tracery's look is off
   with the rest of that file; with none listed, it applies as usual. A
-  record of a new load naming another look means the line ran (the emptied file
-  below, or an older one): the look goes in by eval, whatever else the
-  list holds. A block changed by hand (perhaps commented out) counts as no
+  count ahead with another look in the record means the line ran (the
+  emptied file below, or an older one): the look goes in by eval,
+  whatever else the list holds. A block changed by hand (perhaps commented out) counts as no
   line. A
   change that takes something away still costs
   one reload with Omarchy's look for a moment: that reload empties
@@ -562,7 +575,15 @@ Qt 6.12, 2026-11-24.
   status from a file). During an eval, errors are collected, never shown on screen
   (`addError`). Both prepend "return " when that compiles. A config reload
   starts a fresh Lua state (anything applied at runtime is gone), then
-  posts `configreloaded` on the event socket.
+  fires the `config.reloaded` Lua event and posts `configreloaded` on the
+  event socket (`postConfigReload`). A load that changes the set of
+  Hyprland plugins loads the config again from inside `postConfigReload`
+  (`handlePluginLoads`), before the first load's event, and a plugin may
+  ask for another reload (`HyprlandAPI::reloadConfig`, run later): one
+  `hyprctl reload` that loads Omarchy's titlebars posts four events, one
+  that unloads them two. A refused config (a syntax error in
+  hyprland.lua) keeps the Lua state and its `hl.on` handlers, and still
+  fires both.
 - **Omarchy's reload guard** (`omarchy-hyprland-reload-guard`, run by a
   pacman hook around `omarchy update` and `omarchy-settings`): `pause` sets
   `misc.disable_autoreload` and `debug.suppress_errors` at runtime and
@@ -610,6 +631,18 @@ Qt 6.12, 2026-11-24.
 - **A sweep turns the border's or glow's gradient:** on a single colour
   nothing shows, though the angle still animates (the theme's border is
   often two colours; the panel's colour choices are single colours).
+- **Drawing text can freeze Hyprland 0.56.2 for good** (found
+  2026-11-27, in the nested tests). Every `renderText` (the red config
+  error bar, Hyprland's own notifications) queues the text with
+  hyprgraphics 0.5.1's resource gatherer and waits for it; when the
+  gatherer finishes before the main thread starts waiting, the wakeup is
+  lost and the main thread waits forever (all threads in `futex_wait`; a
+  backtrace shows `ErrorOverlay::COverlay::createQueued` →
+  `CAsyncResourceGatherer::await`). A busy CPU makes it likelier. Fixed
+  upstream in hyprgraphics 0.7.0 (commit 259e9a0, "resource/gatherer: fix
+  lost wakeups", 2026-11-23); Arch has 0.5.1. Not Tracery's, but its
+  tests show the error bar many times, so the nested config turns it off.
+  The same could freeze a desktop showing a config error under load.
 - **Hyprland 0.57.0** was released 2026-10-28; Omarchy 4.5 is still on
   0.56.2 (Arch `hyprland 0.56.2-4`).
 - **The Omarchy menu** reads `~/.config/omarchy/extensions/omarchy-menu.jsonc`
@@ -674,7 +707,10 @@ Qt 6.12, 2026-11-24.
 - **The nested Hyprland** (`tests/nested.sh start|run|eval|window|shot|
   toggle|stop`) is started by the desktop's Hyprland onto a hidden special
   workspace and switches its own window off at once (output WAYLAND-1
-  disabled), drawing only to a headless monitor, TEST-A. HOME and the XDG
+  disabled), drawing only to a headless monitor, TEST-A. It runs with
+  `debug.suppress_errors` on: config errors are still listed (the tests
+  read `hyprctl configerrors`) but the red error bar isn't drawn, since
+  drawing its text can freeze Hyprland 0.56.2 (platform facts). HOME and the XDG
   folders are a scratch folder; the current theme's `hyprland.lua` and
   `colors.toml` are copied in. `shot` takes screenshots of TEST-A (grim
   works on it). Don't try `AQ_BACKEND=headless` instead: Hyprland 0.56.2

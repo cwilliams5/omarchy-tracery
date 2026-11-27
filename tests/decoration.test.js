@@ -309,13 +309,16 @@ test("the apps list in tracery.json: bad entries left out and said, withChange r
 
 test("no chunk is sent at a multiple of 1023 bytes (Hyprland would wait for more and freeze)", () => {
   // The request is "/eval " and the chunk; app classes make its length
-  // anything, so sweep them, with a few looks around them.
+  // anything, so sweep them, with a few looks around them. Two apps'
+  // classes (up to 128 characters each) span about 255 bytes, and each
+  // further app adds about 200, so the sweep covers every length modulo
+  // 1023: the boundary is reached whatever length the rest of the chunk has.
   const bases = [S.defaults(), look({ "motion.moves": "spring", "tiled.glow.enabled": true }), look({ "tiled.border.enabled": true, "floating.border.same": false })]
   let hits = 0
   for (const base of bases) {
-    for (let k = 1; k <= 8; k++) for (let n = 1; n <= 128; n++) {
+    for (let k = 2; k <= 9; k++) for (const second of [1, 64, 128]) for (let n = 1; n <= 128; n++) {
       const s = JSON.parse(JSON.stringify(base))
-      s.apps = Array.from({ length: k }, (_, i) => ({ class: "x".repeat(i === 0 ? n : 1), open: i % 2 ? "same" : "fade", animate: true, dim: false }))
+      s.apps = Array.from({ length: k }, (_, i) => ({ class: "x".repeat(i === 0 ? n : i === 1 ? second : 1), open: i % 2 ? "same" : "fade", animate: true, dim: false }))
       const text = G.chunk(s, { version: "0.1.0" })
       assert.notStrictEqual((6 + Buffer.byteLength(text)) % 1023, 0, k + " apps, class of " + n)
       assert.strictEqual(Buffer.byteLength(text), text.length, "ASCII only")

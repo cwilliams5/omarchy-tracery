@@ -284,8 +284,10 @@ tt service false >/dev/null
 # reloads are held, before it says "off".)
 noticed() { [ "$(cat "$dir/calls.txt" 2>/dev/null | grep -c "Hyprland's reloads are held")" -ge 1 ]; }
 wait_for 20 noticed
+# (suppress_errors is on in the nested config from the start, so
+# disable_autoreload alone shows that no reload reset the guard's values.)
 check "turned off while Omarchy's guard holds reloads: no reload, the guard's values kept" \
-  "$(applied),$(opt misc:disable_autoreload .bool),$(opt debug:suppress_errors .bool)" "13,true,true"
+  "$(applied),$(opt misc:disable_autoreload .bool)" "13,true"
 check "...and that's said (R3-L4)" "$(cat "$dir/calls.txt" 2>/dev/null | grep -c "Hyprland's reloads are held")" "1"
 h reload >/dev/null; wait_for 5 is_applied none
 check "...the next reload takes the look off" "$(applied)" "none"

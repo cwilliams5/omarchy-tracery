@@ -85,7 +85,14 @@ require("default.hypr.require_optional").module("omarchy.current.theme.hyprland"
 require("default.hypr.require_optional").module("hypr.looknfeel")
 require("default.hypr.toggles")
 -- The nested session's own settings.
+-- suppress_errors: config errors are still listed (hyprctl configerrors,
+-- which the tests read) but the red error bar isn't drawn. Drawing its text
+-- can freeze Hyprland 0.56.2 for good on a busy machine: hyprgraphics 0.5.1
+-- loses the wakeup when the text is ready before the main thread starts
+-- waiting for it (fixed upstream in hyprgraphics 0.7.0, "resource/gatherer:
+-- fix lost wakeups"), and these tests make that bar appear many times.
 hl.config({
+  debug = { suppress_errors = true },
   misc = { disable_hyprland_logo = true, disable_splash_rendering = true },
   ecosystem = { no_update_news = true, no_donation_nag = true },
   input = { follow_mouse = 0 },

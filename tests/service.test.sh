@@ -32,8 +32,8 @@ ln -s /usr/share/omarchy/shell/Ui "$dir/cfg/Ui"
 # acts as Hyprland would from a little state the test sets:
 #   reply-eval      what eval answers (default "ok"); an ok eval writes the
 #                   record the real chunk writes ($dir/run/tracery/state),
-#                   its status from reply-status if there, its load id the
-#                   stand-in's Lua state (lua-state, new at each reload)
+#                   its status from reply-status if there, its count of
+#                   reload events carried from the record before it
 #   hang / slow     eval hangs (until killed) / takes a second
 #   hypr-keys       how many things Tracery's look sets in "Hyprland" (none:
 #                   no tracery global); the undo condition's repl answers by it
@@ -80,13 +80,16 @@ case "\$1" in
     [ -e "$dir/hang" ] && sleep 30
     [ -e "$dir/slow" ] && sleep 1
     reply=\$(cat "$dir/reply-eval" 2>/dev/null || echo ok)
-    # The record, as the real chunk writes it: "plugin <sig> <keys> <load>
-    # <time> ok", then "applied <steps>".
+    # The record, as the real chunk writes it: "plugin <sig> <keys> <events>
+    # <time> ok" (the look's fingerprint from the chunk; the count carried:
+    # an eval keeps it), then "applied <steps>".
     if [ "\$reply" = ok ]; then
-      mkdir -p "$dir/run/tracery"; [ -e "$dir/lua-state" ] || echo s1 > "$dir/lua-state"
+      mkdir -p "$dir/run/tracery"
+      ev=\$(sed -n '1s/^[a-z]* [^ ]* [0-9]* \([0-9]*\) .*/\1/p' "$dir/run/tracery/state" 2>/dev/null)
       if [ -e "$dir/reply-status" ]; then st=\$(cat "$dir/reply-status"); else st="applied \$(printf '%s' "\$2" | grep -o '{ key = "' | wc -l)"; fi
       keys=\$(printf '%s' "\$st" | sed -n 's/^applied \([0-9]*\).*/\1/p')
-      printf 'plugin - %s %s %s ok\n%s\n' "\${keys:-0}" "\$(cat "$dir/lua-state")" "\$(date +%s)" "\$st" > "$dir/run/tracery/state"
+      sg=\$(printf '%s' "\$2" | sed -n 's/^  local look = "\(.*\)"\$/\1/p' | head -1)
+      printf 'plugin %s %s %s %s ok\n%s\n' "\${sg:--}" "\${keys:-0}" "\${ev:-0}" "\$(date +%s)" "\$st" > "$dir/run/tracery/state"
     fi
     echo "\$reply" ;;
   repl)
@@ -98,7 +101,7 @@ case "\$1" in
   reload)
     echo "hyprctl reload" >> "$dir/calls.txt"
     [ -e "$dir/reload-fails" ] && { echo "error: couldn't"; exit 7; }
-    [ -e "$dir/reload-refused" ] || { rm -f "$dir/hypr-keys"; echo "s\$(date +%s%N)" > "$dir/lua-state"; }
+    [ -e "$dir/reload-refused" ] || rm -f "$dir/hypr-keys"
     echo ok ;;
   animations) echo "hyprctl animations" >> "$dir/calls.txt"; cat "$dir/reply-animations" 2>/dev/null || cat "$dir/leaves-all.json" ;;
   *) echo "hyprctl \$*" >> "$dir/calls.txt"; echo ok ;;
@@ -537,32 +540,57 @@ rm "$menufile"; cp "$dir/menu-before" "$menufile"
 # The startup line (PLAN D): the look file is kept current; after a reload
 # the line loaded, the service sends nothing; the line itself is added and
 # removed byte for byte.
-# A record as the line writes it: line <sig> <keys> <load> <time> ok.
-line_record() { printf 'line %s 3 %s %s ok\napplied 3\n' "$1" "$2" "${3:-$(date +%s)}" > "$dir/run/tracery/state"; }
+# A line load as Hyprland runs it: the line writes its record (line <sig>
+# <keys> <events> <time> ok, the count carried) and its Lua state counts
+# the config.reloaded event that ends the load. lua_event: one more such
+# event in the same state (a reload that loads the config again, as one
+# that loads or unloads a Hyprland plugin does).
+line_load() {
+  ev=$(sed -n '1s/^[a-z]* [^ ]* [0-9]* \([0-9]*\) .*/\1/p' "$dir/run/tracery/state" 2>/dev/null)
+  printf 'line %s 3 %s %s ok\napplied 3\n' "$1" "$(( ${ev:-0} + 1 ))" "${2:-$(date +%s)}" > "$dir/run/tracery/state"
+}
+lua_event() {
+  read -r by sg ks ev rest < "$dir/run/tracery/state"
+  { printf '%s %s %s %s %s\n' "$by" "$sg" "$ks" "$(( ev + 1 ))" "$rest"; tail -n +2 "$dir/run/tracery/state"; } > "$dir/state.tmp"
+  mv "$dir/state.tmp" "$dir/run/tracery/state"
+}
 printf '{"motion": {"moves": "spring", "workspaces": "slide"}}\n' > "$cfg"; settle 0.9
 lookfile="$home/xdg-state/tracery/look.lua"
 sig=$(sed -n 's/^  local look = "\(.*\)"$/\1/p' "$lookfile" 2>/dev/null)
 check "the look file is written for the startup line, with the look's fingerprint" "$([ -s "$lookfile" ] && echo yes),$(grep -c 'loaded_by = "line"' "$lookfile"),$([ -n "$sig" ] && echo sig)" "yes,1,sig"
-n=$(evals); line_record "$sig" L1
+n=$(evals); line_load "$sig"
 tt reloaded >/dev/null; settle 0.4
-check "after a reload the line loaded the current look (a new load's record): nothing sent (no eval)" "$(( $(evals) - n )),$(st .state)" "0,applied"
+check "after a reload the line loaded the current look (its count one ahead): nothing sent (no eval)" "$(( $(evals) - n )),$(st .state)" "0,applied"
 tt reloaded >/dev/null; settle 0.4
-check "...a reload with no new record (the line didn't run, no errors listed): applied by eval" "$(( $(evals) - n ))" "1"
-line_record "$sig" L2 $(( $(date +%s) - 60 )); n=$(evals)
+check "...a reload with no new count (no state with the line saw it, no errors listed): applied by eval" "$(( $(evals) - n ))" "1"
+line_load "$sig" $(( $(date +%s) - 60 )); n=$(evals)
 tt reloaded >/dev/null; settle 0.4
-check "...a new load's record, whatever time it says: stood aside again (no clocks)" "$(( $(evals) - n ))" "0"
-line_record "$sig" L2; n=$(evals); tt reloaded >/dev/null; settle 0.4
-check "...the same load at a later reload (the line didn't run then): applied" "$(( $(evals) - n ))" "1"
-line_record 00000000-0 L4; n=$(evals)
+check "...a new count, whatever time the record says: stood aside again (no clocks)" "$(( $(evals) - n ))" "0"
+n=$(evals); tt reloaded >/dev/null; settle 0.4
+check "...the same count at a later reload (the line didn't run then): applied" "$(( $(evals) - n ))" "1"
+# One reload that loads the config twice (it loaded a Hyprland plugin, as
+# a saved floating workspace does with Omarchy's titlebars): two events,
+# both after the second load, both counted by that load's state.
+line_load "$sig"; lua_event; n=$(evals)
+tt reloaded >/dev/null; settle 0.2; tt reloaded >/dev/null; settle 0.4
+check "...one reload that loads the config twice: nothing sent at either of its two events" "$(( $(evals) - n )),$(st .state)" "0,applied"
+tt reloaded >/dev/null; settle 0.4
+check "...and the reload after it, with no new count, applies" "$(( $(evals) - n ))" "1"
+line_load 00000000-0; n=$(evals)
 tt reloaded >/dev/null; settle 0.4
 check "...an older look from the line: Tracery applies the current one" "$(( $(evals) - n ))" "1"
-# A copy of the service started after a record was written (a plugin
-# reload) never takes it for its first reload's.
-line_record "$sig" L6; tt service false >/dev/null; settle 1.2; tt service true >/dev/null; settle 1.2; n=$(evals)
+line_load "$sig"; sed -i '1s/ ok$/ error/' "$dir/run/tracery/state"; n=$(evals)
 tt reloaded >/dev/null; settle 0.4
-check "...a new copy doesn't take a record from before it started for this reload's: applied" "$(( $(evals) - n ))" "1"
+check "...the current look from the line, but a step failed (its record says error): applied by eval" "$(( $(evals) - n ))" "1"
+# A copy of the service started after a record was written (a plugin
+# reload) never takes its count for its own first reload's.
+line_load "$sig"; tt service false >/dev/null; settle 1.2; tt service true >/dev/null; settle 1.2; n=$(evals)
+tt reloaded >/dev/null; settle 0.4
+check "...a new copy doesn't take a count from before it started for this reload's: applied" "$(( $(evals) - n ))" "1"
 rm -f "$dir/run/tracery/state"; n=$(evals); tt reloaded >/dev/null; settle 0.4
 check "...no record at all: applied as before" "$(( $(evals) - n ))" "1"
+line_load "$sig"; n=$(evals); tt reloaded >/dev/null; settle 0.4
+check "...the record started again (its folder emptied): its count is taken from there, so the line's load stands" "$(( $(evals) - n ))" "0"
 mkdir -p "$home/.config/hypr"; cp /usr/share/omarchy/config/hypr/looknfeel.lua "$home/.config/hypr/looknfeel.lua"; cp "$home/.config/hypr/looknfeel.lua" "$dir/lnf-before"
 check "line add: the block goes at the end of looknfeel.lua, with a backup" "$(ipc line add),$(sleep 0.4; tail -1 "$home/.config/hypr/looknfeel.lua"),$(cmp -s "$dir/lnf-before" "$home/xdg-state/tracery/backups/looknfeel.lua" && echo backup),$(ls "$home/.config/hypr" | grep -c backup)" "added,-- <<< tracery <<<,backup,0"
 check "...line state says ours; adding again changes nothing" "$(ipc line state),$(ipc line add)" "ours,already there"
@@ -579,7 +607,7 @@ check "...the errors gone at the next reload: applied" "$(( $(evals) - n )),$(st
 # file before a reload that takes something away): applied by eval, an
 # unrelated error in the list or not (R7-M1).
 echo '["autostart.lua:2: something unrelated"]' > "$dir/config-errors"
-line_record 00000000-0 r7m1; n=$(evals)
+line_load 00000000-0; n=$(evals)
 tt reloaded >/dev/null; settle 0.6
 check "with the line, a fresh record naming another look and an unrelated error listed: applied by eval" "$(( $(evals) - n )),$(st .state)" "1,applied"
 rm -f "$dir/config-errors"
@@ -605,7 +633,7 @@ chmod 755 "$home/xdg-state/tracery"
 ipc apply >/dev/null; settle 0.8
 check "...once writable, the same look is written to it" "$(grep -c 'slidefade' "$home/xdg-state/tracery/look.lua")" "1"
 printf '{"motion": {"moves": "spring", "workspaces": "slide"}}\n' > "$cfg"; settle 0.9
-line_record "$sig" L5; tt reloaded >/dev/null; settle 1.7
+line_load "$sig"; tt reloaded >/dev/null; settle 1.7
 check "line remove: looknfeel.lua is byte for byte what it was" "$(ipc line remove),$(sleep 0.4; cmp -s "$dir/lnf-before" "$home/.config/hypr/looknfeel.lua" && echo same)" "removed,same"
 n=$(evals); tt reloaded >/dev/null; settle 0.4
 check "...and the reload that follows (no line to run) applies by eval: the last load's record isn't read as this one's (R4-L1)" "$(( $(evals) - n ))" "1"
@@ -661,11 +689,11 @@ echo 0 > "$dir/hypr-keys"; r=$(calls 'hyprctl reload')
 tt service false >/dev/null; settle 0.8
 check "turned off with an empty look in Hyprland (nothing set): no reload (R1-L3)" "$(( $(calls 'hyprctl reload') - r ))" "0"
 tt service true >/dev/null; settle 1
-printf 'plugin - 0 sx %s ok\napplied 0, stood down: anim:windowsMove\n' "$(date +%s)" > "$dir/run/tracery/state"; q=$(calls 'hyprctl repl')
+printf 'plugin - 0 0 %s ok\napplied 0, stood down: anim:windowsMove\n' "$(date +%s)" > "$dir/run/tracery/state"; q=$(calls 'hyprctl repl')
 tt service false >/dev/null; settle 0.8
 check "turned off when the record says nothing is applied: no repl at all (R2 fit F6)" "$(( $(calls 'hyprctl repl') - q ))" "0"
 tt service true >/dev/null; settle 1
-printf 'plugin - 4 sx %s ok\napplied 4\n' "$(date +%s)" > "$dir/run/tracery/state"; q=$(calls 'hyprctl repl')
+printf 'plugin - 4 0 %s ok\napplied 4\n' "$(date +%s)" > "$dir/run/tracery/state"; q=$(calls 'hyprctl repl')
 tt service false >/dev/null; settle 0.8
 check "...and when it says a look is applied, the repl asks Hyprland" "$(( $(calls 'hyprctl repl') - q ))" "1"
 tt service true >/dev/null; settle 1
@@ -736,7 +764,7 @@ chmod 644 "$cfg"; printf '{nope\n' > "$cfg"; settle 0.6
 # said again (R7-F2).
 # (Hyprland has the look: the record says so, and the line's file holds it.)
 settle 0.6; p0=$(grep -c "settings file has a problem" "$dir/calls.txt")
-printf 'plugin - 1 sx %s ok\napplied 1\n' "$(date +%s)" > "$dir/run/tracery/state"
+printf 'plugin - 1 0 %s ok\napplied 1\n' "$(date +%s)" > "$dir/run/tracery/state"
 printf 'local steps = {\n  { key = "anim:windowsMove" },\n}\n' > "$home/xdg-state/tracery/look.lua"
 tt service false >/dev/null; settle 1.2; tt service true >/dev/null; settle 1.2
 check "a broken file at a plugin reload: not notified again by the new copy" "$(( $(grep -c "settings file has a problem" "$dir/calls.txt") - p0 ))" "0"

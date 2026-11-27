@@ -347,8 +347,8 @@
   {
     "name": "d-no-stand-aside",
     "file": "Service.qml",
-    "find": "    if (root.settings !== null && lineRan && look.by === \"line\" && look.ok && look.sig === ",
-    "replace": "    if (false && root.settings !== null && lineRan && look.by === \"line\" && look.ok && look.sig === ",
+    "find": "    if (root.settings !== null && lineSaw && look.ok && look.sig === ",
+    "replace": "    if (false && root.settings !== null && lineSaw && look.ok && look.sig === ",
     "why": "the service evals after every reload even with the line (config errors emptied)"
   },
   {
@@ -573,9 +573,9 @@
   {
     "name": "r3-stale-note-trusted",
     "file": "Service.qml",
-    "find": "    var lineRan = look !== null && look.load !== root.seenLoad\n",
-    "replace": "    var lineRan = look !== null\n",
-    "why": "a note from an earlier load makes the service stand aside when the line didn't load the look"
+    "find": "    var lineSaw = look !== null && look.events > root.seenEvents\n",
+    "replace": "    var lineSaw = look !== null\n",
+    "why": "a record that counted no new reload event (the line didn't run in this reload) is trusted, and the service stands aside"
   },
   {
     "name": "r3-no-after-load",
@@ -846,7 +846,7 @@
   {
     "name": "r7-wait-without-fresh-check",
     "file": "Service.qml",
-    "find": "    if (!lineRan && root.startupLineState() === \"ours\") {\n",
+    "find": "    if (!lineSaw && root.startupLineState() === \"ours\") {\n",
     "replace": "    if (root.startupLineState() === \"ours\") {\n",
     "why": "R7-M1: with the line, a take-away reload plus any unrelated listed error leaves the look off for good"
   },
@@ -972,8 +972,8 @@
   {
     "name": "r8-hand-changed-block-waits",
     "file": "Service.qml",
-    "find": "    if (!lineRan && root.startupLineState() === \"ours\") {\n",
-    "replace": "    if (!lineRan && root.startupLineState() !== \"none\") {\n",
+    "find": "    if (!lineSaw && root.startupLineState() === \"ours\") {\n",
+    "replace": "    if (!lineSaw && root.startupLineState() !== \"none\") {\n",
     "why": "R8-L3: a block changed by hand makes Tracery wait with its look off"
   },
   {
@@ -1077,29 +1077,43 @@
   {
     "name": "dr-seen-not-set-at-start",
     "file": "Service.qml",
-    "find": "    // reload's.\n    var look = root.hyprlandLook()\n    if (look !== null) root.seenLoad = look.load\n",
-    "replace": "    // reload's.\n",
-    "why": "a new copy takes a record from before it started for its first reload's, and stands aside"
-  },
-  {
-    "name": "dr-seen-not-set-after-apply",
-    "file": "Service.qml",
-    "find": "    var look = root.hyprlandLook()\n    if (look !== null) root.seenLoad = look.load\n    root.statusText = ",
-    "replace": "    var look = root.hyprlandLook()\n    root.statusText = ",
-    "why": "the service's own eval's load is taken for a new load at the next reload"
-  },
-  {
-    "name": "dr-record-by-ignored",
-    "file": "Service.qml",
-    "find": " && lineRan && look.by === \"line\" && look.ok && ",
-    "replace": " && lineRan && look.ok && ",
-    "why": "an eval's record of a new load is taken for the line's"
+    "find": "    var look = root.hyprlandLook()\n    if (look !== null) root.seenEvents = look.events\n",
+    "replace": "",
+    "why": "a new copy takes reload events from before it started for its own, and stands aside"
   },
   {
     "name": "dr-record-not-ok-trusted",
     "file": "Service.qml",
-    "find": " && look.by === \"line\" && look.ok && look.sig",
-    "replace": " && look.by === \"line\" && look.sig",
+    "find": " && lineSaw && look.ok && look.sig",
+    "replace": " && lineSaw && look.sig",
     "why": "a line load that failed a step is stood aside for"
+  },
+  {
+    "name": "dr-count-restart-ignored",
+    "file": "Service.qml",
+    "find": "    if (look !== null && look.events < root.seenEvents) root.seenEvents = look.events\n",
+    "replace": "",
+    "why": "after the record starts again (its folder emptied), the line's loads count below the ones taken and are never stood aside for"
+  },
+  {
+    "name": "dr-count-not-taken",
+    "file": "Service.qml",
+    "find": "    if (lineSaw) root.seenEvents++\n",
+    "replace": "",
+    "why": "one reload event's count is taken for every later reload: the service stands aside when the line didn't run"
+  },
+  {
+    "name": "dr-line-no-counter",
+    "file": "Generator.js",
+    "find": "tostring(tonumber(c) + 1)",
+    "replace": "tostring(tonumber(c))",
+    "why": "the line's Lua state never counts its reload events: with the line, every reload is applied again by eval"
+  },
+  {
+    "name": "dr-count-not-carried",
+    "file": "Generator.js",
+    "find": "    if old then events = tonumber((old:read(\\\"l\\\") or \\\"\\\"):match(\\\"^%S+ %S+ %d+ (%d+) \\\")) or 0 old:close() end",
+    "replace": "    if old then events = 0 old:close() end",
+    "why": "the count starts again at every load and eval: a load's event can look already taken, and the line's look is applied again"
   }
 ]

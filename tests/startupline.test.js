@@ -60,10 +60,11 @@ test("with Tracery running, it applies the look, as the line, and says which loo
   assert.deepStrictEqual(r.errors, [])
   assert.strictEqual(r.tracery.loaded_by, "line")
   assert.deepStrictEqual(r.tracery.keys, ["anim:windowsMove", "anim:workspaces", "opt:decoration.glow", "anim:glowangle"])
-  // The load's record: who, which look, how many things, the load's id,
-  // its time, ok; then the status.
+  // The load's record: who, which look, how many things, the count of
+  // reload events (none yet: Hyprland's event comes after the load), its
+  // time, ok; then the status.
   const record = fs.readFileSync(path.join(rt, "tracery/state"), "utf8")
-  assert.match(record, /^line \S+ 4 \S+ \d+ ok\napplied 4\n$/, record)
+  assert.match(record, /^line \S+ 4 0 \d+ ok\napplied 4\n$/, record)
   const f = record.split("\n")[0].split(" ")
   assert.strictEqual(f[1], G.lookSig(LOOK, META))
   assert.ok(Math.abs(Number(f[4]) - Date.now() / 1000) < 5, "the time of the load")
@@ -80,14 +81,14 @@ test("a failing step at load never raises (it would stop the rest of hyprland.lu
   const broken = writeChunk("hl.config = nil")
   const r = run(["dofile:" + OMARCHY_LOOK, "dofile:" + broken, "dofile:" + lookFile(LOOK)], { HOME: home(), XDG_RUNTIME_DIR: rt })
   assert.strictEqual(r.tracery.loaded_by, "line")
-  assert.match(fs.readFileSync(path.join(rt, "tracery/state"), "utf8"), /^line \S+ 4 \S+ \d+ error\napplied 4, failed: opt:decoration\.glow: /)
+  assert.match(fs.readFileSync(path.join(rt, "tracery/state"), "utf8"), /^line \S+ 4 \d+ \d+ error\napplied 4, failed: opt:decoration\.glow: /)
 })
 
 test("a Lua error in the chunk itself at load never raises either", () => {
   const rt = runtime(true)
   const broken = writeChunk("hl.curve = nil")
   const r = run(["dofile:" + OMARCHY_LOOK, "dofile:" + broken, "dofile:" + lookFile(LOOK)], { HOME: home(), XDG_RUNTIME_DIR: rt })
-  assert.match(fs.readFileSync(path.join(rt, "tracery/state"), "utf8"), /^line - 0 \S+ \d+ error\nerror: /)
+  assert.match(fs.readFileSync(path.join(rt, "tracery/state"), "utf8"), /^line - 0 \d+ \d+ error\nerror: /)
   assert.ok(Array.isArray(r.replies), "the run went on")
 })
 
@@ -186,10 +187,11 @@ test("with the line, Omarchy's floating setup can't keep Tracery's shadow style:
 
 test("a line load that stops short writes no record: an earlier load's stays as it was", () => {
   const rt = runtime(true)
-  const earlier = "line 00000000-0 3 earlierload 1700000000 ok\napplied 3\n"
+  const earlier = "line 00000000-0 3 4 1700000000 ok\napplied 3\n"
   fs.writeFileSync(path.join(rt, "tracery/state"), earlier)
   // Tracery isn't running for this load (its marker gone): nothing loads,
-  // and the record is an earlier load's (the service knows by its id).
+  // and the record is an earlier load's, its count unchanged (the service
+  // knows by the count).
   fs.rmSync(path.join(rt, "tracery/running"))
   run(["dofile:" + OMARCHY_LOOK, "dofile:" + lookFile(LOOK)], { HOME: home(), XDG_RUNTIME_DIR: rt })
   assert.strictEqual(fs.readFileSync(path.join(rt, "tracery/state"), "utf8"), earlier)
@@ -223,23 +225,28 @@ test("an indented top-level return is refused too (R6-L3), and a file it adds to
   }
 })
 
-test("each load has an id of its own, which evals in that Lua state keep", () => {
-  const loads = []
-  for (let i = 0; i < 3; i++) {
-    const rt = runtime(true)
-    run(["dofile:" + OMARCHY_LOOK, "dofile:" + lookFile(LOOK)], { HOME: home(), XDG_RUNTIME_DIR: rt })
-    loads.push(fs.readFileSync(path.join(rt, "tracery/state"), "utf8").split(" ")[3])
-  }
-  assert.strictEqual(new Set(loads).size, 3, loads.join(" "))
-  // The line's load, then the service's eval in the same Lua state: the
-  // record is the eval's, with the line's load id kept.
+test("the line's Lua state counts each reload event it sees; the count carries across loads and evals", () => {
   const rt = runtime(true)
-  const seen = path.join(rt, "seen-load")
-  const peek = writeChunk("local f = io.open(" + JSON.stringify(seen) + ", \"w\") f:write(tracery.load) f:close()")
-  run(["dofile:" + OMARCHY_LOOK, "dofile:" + lookFile(LOOK), "dofile:" + peek, "eval:" + writeChunk(chunk(LOOK))], { HOME: home(), XDG_RUNTIME_DIR: rt })
+  const look = lookFile(LOOK)
+  const count = () => Number(fs.readFileSync(path.join(rt, "tracery/state"), "utf8").split(" ")[3])
+  // A load and the config.reloaded event that ends it: one.
+  run(["dofile:" + OMARCHY_LOOK, "dofile:" + look, "event:config.reloaded"], { HOME: home(), XDG_RUNTIME_DIR: rt })
+  assert.strictEqual(count(), 1)
+  // A reload that loads the config twice (it loaded a Hyprland plugin):
+  // a new state, then two events in it, both after its load. The service's
+  // eval in that state keeps the count, and the state goes on counting.
+  run(["dofile:" + OMARCHY_LOOK, "dofile:" + look, "event:config.reloaded", "event:config.reloaded"], { HOME: home(), XDG_RUNTIME_DIR: rt })
+  assert.strictEqual(count(), 3, "carried into the new load, then two more")
+  run(["dofile:" + OMARCHY_LOOK, "dofile:" + look, "eval:" + writeChunk(chunk(LOOK)), "event:config.reloaded"], { HOME: home(), XDG_RUNTIME_DIR: rt })
   const after = fs.readFileSync(path.join(rt, "tracery/state"), "utf8").split(" ")
-  assert.strictEqual(after[0], "plugin")
-  assert.strictEqual(after[3], fs.readFileSync(seen, "utf8"), "the eval kept the line's load id")
+  assert.strictEqual(after[0], "plugin", "the eval's record")
+  assert.strictEqual(count(), 4, "kept by the eval, counted on by the line's state")
+  // A state the line never ran in (no marker this time) counts nothing:
+  // the record stays as it was.
+  fs.rmSync(path.join(rt, "tracery/running"))
+  const before = fs.readFileSync(path.join(rt, "tracery/state"), "utf8")
+  run(["dofile:" + OMARCHY_LOOK, "dofile:" + look, "event:config.reloaded"], { HOME: home(), XDG_RUNTIME_DIR: rt })
+  assert.strictEqual(fs.readFileSync(path.join(rt, "tracery/state"), "utf8"), before)
 })
 
 test("two copies of the block are someone's own: line add and remove leave them alone (R8 mutant M)", () => {

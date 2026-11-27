@@ -576,6 +576,15 @@ function lookSig(settings, meta) {
   return ("00000000" + h.toString(16)).slice(-8) + "-" + text.length.toString(16)
 }
 
+// Lua lines that read the record's count of reload events (see `events`
+// in chunk) into the local `events`: carried by every writer, so it counts
+// on across loads and evals; 0 when there's no record yet.
+var READ_EVENTS = [
+  "    local events = 0",
+  "    local old = io.open(path, \"r\")",
+  "    if old then events = tonumber((old:read(\"l\") or \"\"):match(\"^%S+ %S+ %d+ (%d+) \")) or 0 old:close() end"
+]
+
 // The chunk for `hyprctl eval` (meta.loadedBy "plugin", the default), or the
 // body of the startup line's file (meta.loadedBy "line": run while Hyprland
 // loads its config, where a raised error would stop the rest of
@@ -641,10 +650,7 @@ function chunk(settings, meta) {
   lines.push("    end")
   lines.push("  end")
   lines.push("  local had = previous and type(previous.sigs) == \"table\" and previous.sigs or {}")
-  // `load`: an id of this Lua state, kept by later evals in it and new at
-  // every config load, so the service can tell which load wrote the record.
-  lines.push("  local load = previous and type(previous.load) == \"string\" and previous.load or ((tostring({}):gsub(\"^table: \", \"\")) .. string.format(\"%x\", math.random(0, 2147483647)))")
-  lines.push("  tracery = { version = version, loaded_by = " + luaString(line ? "line" : "plugin") + ", look = look, keys = keys, sigs = sigs, skipped = skipped, missing = missing, base = base, load = load }")
+  lines.push("  tracery = { version = version, loaded_by = " + luaString(line ? "line" : "plugin") + ", look = look, keys = keys, sigs = sigs, skipped = skipped, missing = missing, base = base }")
   lines.push("  for _, curve in ipairs(curves) do hl.curve(curve[1], curve[2]) end")
   lines.push("  local failed = {}")
   lines.push("  for _, step in ipairs(wanted) do")
@@ -667,14 +673,39 @@ function chunk(settings, meta) {
   lines.push("  tracery.status = \"applied \" .. #keys")
   lines.push("    .. (#skipped > 0 and (\", stood down: \" .. table.concat(skipped, \", \")) or \"\")")
   lines.push("    .. (#missing > 0 and (\", not in this Hyprland: \" .. table.concat(missing, \", \")) or \"\")")
-  // The record of this load goes to a file the service reads, not back
-  // through `hyprctl repl` (every repl empties Hyprland's list of config
-  // errors): who loaded which look, how many things it sets, the load's id
-  // and time, ok or not; then the status in words. One record, both paths.
+  // The record goes to a file the service reads, not back through `hyprctl
+  // repl` (every repl empties Hyprland's list of config errors): who
+  // loaded which look, how many things it sets, the count of reload events
+  // (`events`, below), the time, ok or not; then the status in words. One
+  // record, both paths.
   lines.push("  local run = os.getenv(\"XDG_RUNTIME_DIR\")")
   lines.push("  if run and run ~= \"\" then")
-  lines.push("    local file = io.open(run .. \"/tracery/state\", \"w\")")
-  lines.push("    if file then file:write(" + luaString(line ? "line" : "plugin") + ", \" \", look, \" \", tostring(#keys), \" \", load, \" \", tostring(os.time()), \" \", #failed > 0 and \"error\" or \"ok\", \"\\n\", tracery.status .. (#failed > 0 and (\", failed: \" .. table.concat(failed, \"; \")) or \"\"), \"\\n\") file:close() end")
+  lines.push("    local path = run .. \"/tracery/state\"")
+  READ_EVENTS.forEach(function(l) { lines.push(l) })
+  lines.push("    local file = io.open(path, \"w\")")
+  lines.push("    if file then file:write(" + luaString(line ? "line" : "plugin") + ", \" \", look, \" \", tostring(#keys), \" \", tostring(events), \" \", tostring(os.time()), \" \", #failed > 0 and \"error\" or \"ok\", \"\\n\", tracery.status .. (#failed > 0 and (\", failed: \" .. table.concat(failed, \"; \")) or \"\"), \"\\n\") file:close() end")
+  if (line) {
+    // `events`: how many of Hyprland's config.reloaded events a Lua state
+    // with this look loaded by the line has seen. Hyprland fires that event
+    // once at the end of every config load, just before it posts
+    // `configreloaded` to the service, so the service takes one count per
+    // event: a count ahead of the ones it took means this look was in
+    // Hyprland at that event. Counted here, by the line's state only (an
+    // eval keeps the count as it is). A reload that loads or unloads a
+    // Hyprland plugin loads the config more than once and posts an event
+    // for each, all after the last load: the count keeps them apart where
+    // an id per load couldn't.
+    lines.push("    if type(hl.on) == \"function\" then")
+    lines.push("      pcall(hl.on, \"config.reloaded\", function()")
+    lines.push("        local f = io.open(path, \"r\")")
+    lines.push("        if not f then return end")
+    lines.push("        local first, rest = f:read(\"l\"), f:read(\"a\")")
+    lines.push("        f:close()")
+    lines.push("        local bumped, n = (first or \"\"):gsub(\"^(%S+ %S+ %d+ )(%d+) \", function(head, c) return head .. tostring(tonumber(c) + 1) .. \" \" end, 1)")
+    lines.push("        if n == 1 then local w = io.open(path, \"w\") if w then w:write(bumped, \"\\n\", rest or \"\") w:close() end end")
+    lines.push("      end)")
+    lines.push("    end")
+  }
   // The shadow as Hyprland now has it, when this look styles it (and the
   // step wasn't stood down or missing): the service compares it with the
   // live options after a window floats or opens, and applies again only if
@@ -702,8 +733,12 @@ function chunk(settings, meta) {
     // no further.
     lines.push("if not ok_tracery then")
     lines.push("  local run = os.getenv(\"XDG_RUNTIME_DIR\")")
-    lines.push("  local file = run and run ~= \"\" and io.open(run .. \"/tracery/state\", \"w\")")
-    lines.push("  if file then file:write(\"line - 0 \", (tostring({}):gsub(\"^table: \", \"\")), string.format(\"%x\", math.random(0, 2147483647)), \" \", tostring(os.time()), \" error\\nerror: \", tostring(err_tracery), \"\\n\") file:close() end")
+    lines.push("  if run and run ~= \"\" then")
+    lines.push("    local path = run .. \"/tracery/state\"")
+    READ_EVENTS.forEach(function(l) { lines.push(l) })
+    lines.push("    local file = io.open(path, \"w\")")
+    lines.push("    if file then file:write(\"line - 0 \", tostring(events), \" \", tostring(os.time()), \" error\\nerror: \", tostring(err_tracery), \"\\n\") file:close() end")
+    lines.push("  end")
     lines.push("end")
     return lines.join("\n")
   }
@@ -732,8 +767,8 @@ function lookFile(settings, meta) {
     "-- written again on every change; edits here are lost.",
     "do",
     "  local run = os.getenv(\"XDG_RUNTIME_DIR\")",
-    // (A load that stops here writes no record: the service then finds the
-    // record of an earlier load, and knows the line didn't run.)
+    // (A load that stops here writes no record and counts no event: the
+    // service then finds no new count, and knows the line didn't run.)
     "  local marker = run and run ~= \"\" and io.open(run .. \"/tracery/running\", \"r\")",
     "  if not marker then return end",
     "  local text = marker:read(\"l\") or \"\"",
