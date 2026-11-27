@@ -241,8 +241,8 @@
   {
     "name": "r1-empty-look-evals",
     "file": "Service.qml",
-    "find": "    if (empty && (root.lastAppliedEmpty || root.nothingInHyprland())) {",
-    "replace": "    if (empty && root.nothingInHyprland() && false) {",
+    "find": "    if (empty && root.nothingInHyprland()) {\n",
+    "replace": "    if (false) {\n",
     "why": "an empty look still evals after every reload, emptying config errors (R1-M2)",
     "nested": true
   },
@@ -347,8 +347,8 @@
   {
     "name": "d-no-stand-aside",
     "file": "Service.qml",
-    "find": "    if (root.settings !== null && fresh && loaded[1] === Generator.lookSig(",
-    "replace": "    if (false && fresh && loaded[1] === Generator.lookSig(",
+    "find": "    if (root.settings !== null && lineRan && look.by === \"line\" && look.ok && look.sig === ",
+    "replace": "    if (false && root.settings !== null && lineRan && look.by === \"line\" && look.ok && look.sig === ",
     "why": "the service evals after every reload even with the line (config errors emptied)"
   },
   {
@@ -544,15 +544,15 @@
   {
     "name": "r2-empty-start-evals",
     "file": "Service.qml",
-    "find": "    return text === \"\" || /^applied 0(,|$)/.test(text)\n",
-    "replace": "    return false\n",
+    "find": "    return look === null || look.keys === 0\n",
+    "replace": "    return look === null\n",
     "why": "with nothing set, every shell start evals and empties Hyprland's config errors (R2 fit F6)"
   },
   {
     "name": "r2-empty-stop-repls",
     "file": "Service.qml",
-    "find": "    + \"s=; read -r s < \\\"$1/status\\\" 2>/dev/null; case \\\"$s\\\" in \\\"\\\"|\\\"applied 0\\\"|\\\"applied 0,\\\"*) exit 0 ;; esac; \"",
-    "replace": "    + \"\"",
+    "find": "case \\\"$s\\\" in \\\"\\\"|0) exit 0 ;; esac; ",
+    "replace": "case \\\"$s\\\" in \\\"\\\") exit 0 ;; esac; ",
     "why": "with nothing set, every shell stop runs a repl and empties Hyprland's config errors (R2 fit F6)"
   },
   {
@@ -573,16 +573,9 @@
   {
     "name": "r3-stale-note-trusted",
     "file": "Service.qml",
-    "find": "    var fresh = !!loaded && Math.abs(Date.now() / 1000 - parseInt(loaded[2], 10)) <= 5\n",
-    "replace": "    var fresh = !!loaded\n",
+    "find": "    var lineRan = look !== null && look.load !== root.seenLoad\n",
+    "replace": "    var lineRan = look !== null\n",
     "why": "a note from an earlier load makes the service stand aside when the line didn't load the look"
-  },
-  {
-    "name": "r3-old-note-kept",
-    "file": "Generator.js",
-    "find": "    \"  if run and run ~= \\\"\\\" then os.remove(run .. \\\"/tracery/loaded\\\") end\",\n",
-    "replace": "",
-    "why": "a line load that stops short leaves the earlier load's note"
   },
   {
     "name": "r3-no-after-load",
@@ -669,13 +662,6 @@
     "why": "a colour-only shadow style is lost at the first Super+L (R4-L2)"
   },
   {
-    "name": "r4-line-note-kept",
-    "file": "Service.qml",
-    "find": "      if (String(loadedFile.text() || \"\") !== \"\") loadedFile.setText(\"\")\n",
-    "replace": "",
-    "why": "the line removed right after a load, the next reload reads its note as fresh (R4-L1)"
-  },
-  {
     "name": "r4-stale-line-file",
     "file": "Service.qml",
     "find": "    if (root.settings !== null || root.lastGoodLook !== \"\") return\n",
@@ -709,13 +695,6 @@
     "find": "    + \"e=$(timeout 3 hyprctl -j configerrors 2>/dev/null | jq -r '.[]' 2>/dev/null | tr -d '[:space:]'); \"",
     "replace": "    + \"r=$(timeout 3 hyprctl repl \\\"$q\\\" 2>/dev/null); e=; [ \\\"$r\\\" = true ] && e=x; \"",
     "why": "turning Tracery off empties the config-error list (R5-L1)"
-  },
-  {
-    "name": "r5-nonce-ignored",
-    "file": "Service.qml",
-    "find": "    if (fresh && nonce !== \"\" && nonce === root.lastNoteNonce && now - root.lastNoteAt > 1500) fresh = false\n",
-    "replace": "",
-    "why": "a reload where the line didn't run reads the last load's note (R5-L2)"
   },
   {
     "name": "r5-icon-before-save",
@@ -867,7 +846,7 @@
   {
     "name": "r7-wait-without-fresh-check",
     "file": "Service.qml",
-    "find": "    if (!fresh && root.startupLineState() === \"ours\") {\n",
+    "find": "    if (!lineRan && root.startupLineState() === \"ours\") {\n",
     "replace": "    if (root.startupLineState() === \"ours\") {\n",
     "why": "R7-M1: with the line, a take-away reload plus any unrelated listed error leaves the look off for good"
   },
@@ -993,16 +972,9 @@
   {
     "name": "r8-hand-changed-block-waits",
     "file": "Service.qml",
-    "find": "    if (!fresh && root.startupLineState() === \"ours\") {\n",
-    "replace": "    if (!fresh && root.startupLineState() !== \"none\") {\n",
+    "find": "    if (!lineRan && root.startupLineState() === \"ours\") {\n",
+    "replace": "    if (!lineRan && root.startupLineState() !== \"none\") {\n",
     "why": "R8-L3: a block changed by hand makes Tracery wait with its look off"
-  },
-  {
-    "name": "r8-note-window-slides",
-    "file": "Service.qml",
-    "find": "    if (fresh && nonce !== root.lastNoteNonce) {\n",
-    "replace": "    if (fresh) {\n",
-    "why": "a load's 1.5 s window slides with each event, so a later reload is read as the same load"
   },
   {
     "name": "r8-two-blocks-ours",
@@ -1101,5 +1073,33 @@
     "find": "          text: \"A look replaces your motion and decoration settings; your own are copied to Tracery's backups first.\"\n",
     "replace": "          text: \"\"\n",
     "why": "the dropdown never says a look replaces the settings"
+  },
+  {
+    "name": "dr-seen-not-set-at-start",
+    "file": "Service.qml",
+    "find": "    // reload's.\n    var look = root.hyprlandLook()\n    if (look !== null) root.seenLoad = look.load\n",
+    "replace": "    // reload's.\n",
+    "why": "a new copy takes a record from before it started for its first reload's, and stands aside"
+  },
+  {
+    "name": "dr-seen-not-set-after-apply",
+    "file": "Service.qml",
+    "find": "    var look = root.hyprlandLook()\n    if (look !== null) root.seenLoad = look.load\n    root.statusText = ",
+    "replace": "    var look = root.hyprlandLook()\n    root.statusText = ",
+    "why": "the service's own eval's load is taken for a new load at the next reload"
+  },
+  {
+    "name": "dr-record-by-ignored",
+    "file": "Service.qml",
+    "find": " && lineRan && look.by === \"line\" && look.ok && ",
+    "replace": " && lineRan && look.ok && ",
+    "why": "an eval's record of a new load is taken for the line's"
+  },
+  {
+    "name": "dr-record-not-ok-trusted",
+    "file": "Service.qml",
+    "find": " && look.by === \"line\" && look.ok && look.sig",
+    "replace": " && look.by === \"line\" && look.sig",
+    "why": "a line load that failed a step is stood aside for"
   }
 ]

@@ -82,8 +82,6 @@ Item {
   property bool reloadedForApply: false
   // A reload Tracery sent, whose configreloaded hasn't come back yet.
   property bool reloadPending: false
-  // The last look Hyprland took set nothing.
-  property bool lastAppliedEmpty: false
   // Failures that weren't Hyprland refusing the look (no answer, hyprctl
   // failing), in a row: the third is said once.
   property int unreachable: 0
@@ -508,25 +506,9 @@ Item {
     // it when Hyprland reloads on the save.
     root.writeLookFile(root.lastGoodLook)
     root.backup("looknfeel.lua", text)
-    // Taken out: its last note goes too, or the reload the save causes
-    // (with no line to run) would read it as fresh.
-    if (!on) {
-      loadedFile.reload()
-      if (String(loadedFile.text() || "") !== "") loadedFile.setText("")
-    }
     looknfeelFile.setText(result.text)
     console.log("tracery: " + (on ? "added" : "removed") + " the startup line in " + root.looknfeelPath)
     return on ? "added" : "removed"
-  }
-
-  // Which look the startup line loaded ("line <sig> <time> <nonce>"), from
-  // the file the line writes; kept, not emptied (configReloaded says why).
-  FileView {
-    id: loadedFile
-    path: root.runDir + "/loaded"
-    blockAllReads: true
-    blockWrites: true
-    printErrors: false
   }
 
   function applyLook(reason) {
@@ -550,11 +532,10 @@ Item {
     // when the last look applied was empty, or when the status file says no
     // Tracery set anything in this session (none, or "applied 0"). When an
     // earlier copy left a look, the file says so and the eval takes it off.
-    if (empty && (root.lastAppliedEmpty || root.nothingInHyprland())) {
+    if (empty && root.nothingInHyprland()) {
       console.log("tracery: nothing to apply (" + reason + ")")
       root.applyState = "applied"
       root.statusText = "nothing to apply"
-      root.lastAppliedEmpty = true
       // The line's file says the same, so it never loads a look from an
       // earlier session.
       root.lastGoodLook = Generator.lookFile(root.settings, { version: root.version, leaves: root.leaves })
@@ -663,23 +644,33 @@ Item {
   readonly property string guardedReload:
     "if sh -c '" + root.reloadHeld.replace(/'/g, "'\\''") + "'; then echo held; exit 0; fi; exec timeout 5 hyprctl reload"
 
-  // What the chunk says it did ("applied 4, stood down: ..."), which it
-  // writes to $XDG_RUNTIME_DIR/tracery/status: read from there rather than
-  // asked with `hyprctl repl`, since every repl empties Hyprland's list of
-  // config errors.
+  // What Hyprland loaded, as the chunk recorded it on its last run (by
+  // eval or by the startup line) in $XDG_RUNTIME_DIR/tracery/state:
+  //   <by> <sig> <keys> <load> <time> <ok|error>
+  //   <the status in words>
+  // Read from there rather than asked with `hyprctl repl` (every repl
+  // empties Hyprland's list of config errors). Every question about what's
+  // in Hyprland is answered here: { by, sig, keys, load, time, ok, status },
+  // or null when there's no record (none yet this session: the runtime
+  // folder is usually new at each login).
   FileView {
-    id: statusFile
-    path: root.runDir + "/status"
+    id: stateFile
+    path: root.runDir + "/state"
     blockAllReads: true
     printErrors: false
   }
-  // True when the status file says nothing of Tracery's was applied in this
-  // session: there's none (the runtime folder is usually new at each login), or the
-  // last look set nothing ("applied 0", maybe with "stood down: ...").
+  function hyprlandLook() {
+    stateFile.reload()
+    var lines = String(stateFile.text() || "").split("\n")
+    var f = /^(plugin|line) (\S+) (\d+) (\S+) (\d+) (ok|error)$/.exec(lines[0])
+    if (!f) return null
+    return { by: f[1], sig: f[2], keys: parseInt(f[3], 10), load: f[4], time: parseInt(f[5], 10), ok: f[6] === "ok", status: (lines[1] || "").trim() }
+  }
+  // Nothing of Tracery's in Hyprland by the record: none, or a look that
+  // set nothing (keys 0, maybe with things stood down).
   function nothingInHyprland() {
-    statusFile.reload()
-    var text = String(statusFile.text() || "").trim()
-    return text === "" || /^applied 0(,|$)/.test(text)
+    var look = root.hyprlandLook()
+    return look === null || look.keys === 0
   }
 
   Process {
@@ -729,7 +720,6 @@ Item {
       root.lastGoodCode = request.code
       root.lastGoodLook = request.look || ""
       root.writeLookFile(root.lastGoodLook)
-      root.lastAppliedEmpty = request.empty === true
       root.reloadedForApply = false
       root.unreachable = 0
       root.forgetNotices("apply ")
@@ -770,9 +760,9 @@ Item {
   // The chunk's own summary, from the file it writes; and part of the look
   // this Hyprland doesn't have, said once.
   function readStatus() {
-    statusFile.reload()
-    var text = String(statusFile.text() || "").trim()
-    root.statusText = text !== "" ? text : "applied"
+    var look = root.hyprlandLook()
+    if (look !== null) root.seenLoad = look.load
+    root.statusText = look !== null && look.status !== "" ? look.status : "applied"
     console.log("tracery: " + root.statusText)
     var at = root.statusText.indexOf("not in this Hyprland: ")
     if (at >= 0) {
@@ -852,8 +842,10 @@ Item {
       if (event) root.hyprEvent(String(event.name))
     }
   }
-  property string lastNoteNonce: ""
-  property real lastNoteAt: 0
+  // The load the record named when the service last looked (at its start,
+  // after each apply, at each reload): a record of another load was
+  // written since, by a new Lua state, so the startup line ran in it.
+  property string seenLoad: ""
   // Hyprland's events (by name; the test calls this too).
   function hyprEvent(name) {
     if (name === "configreloaded") root.configReloaded()
@@ -931,46 +923,38 @@ Item {
     // A reload Tracery didn't ask for makes the loop guard's premise fresh.
     if (root.reloadPending) root.reloadPending = false
     else root.reloadedForApply = false
-    // The startup line already loaded the current look: nothing to send (no
-    // eval, so Hyprland's list of config errors stays as it was).
-    // The line's note: "line <fingerprint> <unix time of the load>". Only a
-    // fresh one counts (a few seconds: this event follows the load), and it
-    // isn't cleared, so two events close together both see it.
-    loadedFile.reload()
-    var loaded = /^line (\S+) (\d+)(?: (\S+))?$/.exec(String(loadedFile.text() || "").trim())
-    var fresh = !!loaded && Math.abs(Date.now() / 1000 - parseInt(loaded[2], 10)) <= 5
-    // Each load's note has its own nonce: one already taken counts again
-    // only within 1.5 s (the same load's second event), so a reload where
-    // the line didn't run (looknfeel.lua failing before it) isn't read as
-    // the last one's.
-    var nonce = loaded && loaded[3] ? loaded[3] : ""
-    var now = Date.now()
-    if (fresh && nonce !== "" && nonce === root.lastNoteNonce && now - root.lastNoteAt > 1500) fresh = false
-    if (fresh && nonce !== root.lastNoteNonce) {
-      root.lastNoteNonce = nonce
-      root.lastNoteAt = now
-    }
-    if (root.settings !== null && fresh && loaded[1] === Generator.lookSig(root.settings, { version: root.version, leaves: root.leaves })) {
+    // Did the startup line run in this reload? Hyprland posts one
+    // configreloaded per reload (ConfigManager postConfigReload), and every
+    // load the line runs in writes a record with a new load id. So a load
+    // the service hasn't seen means the line ran in this reload; the load
+    // it last saw means no new Lua state reached the line (Hyprland refused
+    // the config and kept its state, or the config failed before the line,
+    // or there's no line). No clocks.
+    var look = root.hyprlandLook()
+    var lineRan = look !== null && look.load !== root.seenLoad
+    if (look !== null) root.seenLoad = look.load
+    // It ran and loaded the current look: nothing to send (no eval, so
+    // Hyprland's list of config errors stays as it was).
+    if (root.settings !== null && lineRan && look.by === "line" && look.ok && look.sig === Generator.lookSig(root.settings, { version: root.version, leaves: root.leaves })) {
       console.log("tracery: the startup line loaded the look; nothing to send")
       root.applyState = "applied"
       root.reloadedForApply = false
-      root.lastAppliedEmpty = Generator.plan(root.settings, { leaves: root.leaves }).steps.length === 0
       root.readStatus()
       return
     }
-    // The line is in place and didn't run in this reload (no fresh note):
-    // the config failed before it. A syntax error in hyprland.lua keeps the
-    // old state, Tracery's look in it; one in a module (looknfeel.lua among
-    // them) gives a new state without it. Either way Hyprland lists the
-    // error, and an eval would empty that list, which the line is there to
-    // keep: with errors listed, Tracery waits for a reload that works (read
-    // with `configerrors`, which leaves the list alone). A fresh note naming
-    // another look means the line ran (an emptied look.lua before a reload
-    // that takes something away, say): the look goes in by eval, as
-    // without the line, whatever else the list holds.
+    // The line is in place and didn't run in this reload: the config failed
+    // before it. A syntax error in hyprland.lua keeps the old state,
+    // Tracery's look in it; one in a module (looknfeel.lua among them)
+    // gives a new state without it. Either way Hyprland lists the error, and
+    // an eval would empty that list, which the line is there to keep: with
+    // errors listed, Tracery waits for a reload that works (read with
+    // `configerrors`, which leaves the list alone). When the line ran but
+    // loaded another look (an emptied look.lua before a reload that takes
+    // something away, say), the look goes in by eval, as without the line,
+    // whatever else the list holds.
     // (Only the block as Tracery wrote it: one changed by hand, perhaps
     // commented out, may never run, and is treated as no line.)
-    if (!fresh && root.startupLineState() === "ours") {
+    if (!lineRan && root.startupLineState() === "ours") {
       if (!configErrorsCheck.running) configErrorsCheck.running = true
       return
     }
@@ -1189,9 +1173,9 @@ Item {
     // Hyprland's next reload, as after a crash. Only a plugin turned off or
     // removed in a shell that lives on reloads.
     + "[ -n \"$sp\" ] && [ ! -d \"/proc/$sp\" ] && exit 0; "
-    // Nothing of Tracery's in Hyprland by its status file: no repl at all,
-    // which would empty Hyprland's config errors.
-    + "s=; read -r s < \"$1/status\" 2>/dev/null; case \"$s\" in \"\"|\"applied 0\"|\"applied 0,\"*) exit 0 ;; esac; "
+    // Nothing of Tracery's in Hyprland by the record (its keys field): no
+    // repl at all, which would empty Hyprland's config errors.
+    + "s=; read -r by sig s rest < \"$1/state\" 2>/dev/null; case \"$s\" in \"\"|0) exit 0 ;; esac; "
     + "q='type(rawget(_G, \"tracery\")) == \"table\" and (tracery.loaded_by == \"plugin\" or tracery.loaded_by == \"line\") and #tracery.keys > 0'; "
     + "r=$(timeout 3 hyprctl repl \"$q\" 2>/dev/null); "
     // No answer, or reloads held by Omarchy's guard: the look stays until
@@ -1219,6 +1203,10 @@ Item {
 
   Component.onCompleted: {
     console.log("tracery: started " + root.version)
+    // A record from before this copy started is never this copy's first
+    // reload's.
+    var look = root.hyprlandLook()
+    if (look !== null) root.seenLoad = look.load
     Registry.service = root
     root.markRunning()
     // look.lua's folder now, so its first write never waits on it; and the

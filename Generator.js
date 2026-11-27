@@ -641,7 +641,10 @@ function chunk(settings, meta) {
   lines.push("    end")
   lines.push("  end")
   lines.push("  local had = previous and type(previous.sigs) == \"table\" and previous.sigs or {}")
-  lines.push("  tracery = { version = version, loaded_by = " + luaString(line ? "line" : "plugin") + ", look = look, keys = keys, sigs = sigs, skipped = skipped, missing = missing, base = base }")
+  // `load`: an id of this Lua state, kept by later evals in it and new at
+  // every config load, so the service can tell which load wrote the record.
+  lines.push("  local load = previous and type(previous.load) == \"string\" and previous.load or ((tostring({}):gsub(\"^table: \", \"\")) .. string.format(\"%x\", math.random(0, 2147483647)))")
+  lines.push("  tracery = { version = version, loaded_by = " + luaString(line ? "line" : "plugin") + ", look = look, keys = keys, sigs = sigs, skipped = skipped, missing = missing, base = base, load = load }")
   lines.push("  for _, curve in ipairs(curves) do hl.curve(curve[1], curve[2]) end")
   lines.push("  local failed = {}")
   lines.push("  for _, step in ipairs(wanted) do")
@@ -664,12 +667,14 @@ function chunk(settings, meta) {
   lines.push("  tracery.status = \"applied \" .. #keys")
   lines.push("    .. (#skipped > 0 and (\", stood down: \" .. table.concat(skipped, \", \")) or \"\")")
   lines.push("    .. (#missing > 0 and (\", not in this Hyprland: \" .. table.concat(missing, \", \")) or \"\")")
-  // The status goes to a file the service reads, not back through `hyprctl
-  // repl`: every repl empties Hyprland's list of config errors.
+  // The record of this load goes to a file the service reads, not back
+  // through `hyprctl repl` (every repl empties Hyprland's list of config
+  // errors): who loaded which look, how many things it sets, the load's id
+  // and time, ok or not; then the status in words. One record, both paths.
   lines.push("  local run = os.getenv(\"XDG_RUNTIME_DIR\")")
   lines.push("  if run and run ~= \"\" then")
-  lines.push("    local file = io.open(run .. \"/tracery/status\", \"w\")")
-  lines.push("    if file then file:write(tracery.status .. (#failed > 0 and (\", failed: \" .. table.concat(failed, \"; \")) or \"\"), \"\\n\") file:close() end")
+  lines.push("    local file = io.open(run .. \"/tracery/state\", \"w\")")
+  lines.push("    if file then file:write(" + luaString(line ? "line" : "plugin") + ", \" \", look, \" \", tostring(#keys), \" \", load, \" \", tostring(os.time()), \" \", #failed > 0 and \"error\" or \"ok\", \"\\n\", tracery.status .. (#failed > 0 and (\", failed: \" .. table.concat(failed, \"; \")) or \"\"), \"\\n\") file:close() end")
   // The shadow as Hyprland now has it, when this look styles it (and the
   // step wasn't stood down or missing): the service compares it with the
   // live options after a window floats or opens, and applies again only if
@@ -687,25 +692,18 @@ function chunk(settings, meta) {
   lines.push("    else")
   lines.push("      os.remove(run .. \"/tracery/shadow\")")
   lines.push("    end")
-  if (line) {
-    // Which look the line loaded, for the service: it stands aside when
-    // that's the current one (no eval after the reload).
-    lines.push("    local loaded = io.open(run .. \"/tracery/loaded\", \"w\")")
-    // With the time of the load and a nonce of its own: the service trusts
-    // only a fresh note, and each load's once.
-    lines.push("    if loaded then loaded:write(\"line \", look, \" \", tostring(os.time()), \" \", (tostring({}):gsub(\"^table: \", \"\")), string.format(\"%x\", math.random(0, 2147483647)), \"\\n\") loaded:close() end")
-  }
   lines.push("  end")
   if (!line) lines.push("  if #failed > 0 then error(\"tracery: \" .. table.concat(failed, \"; \"), 0) end")
   lines.push("  return tracery.status")
   if (line) {
     lines.push("end)")
-    // A failure before the steps (a Lua error in the chunk itself) is said
-    // in the status file too, and goes no further.
+    // A failure before the steps (a Lua error in the chunk itself) is
+    // recorded too (nothing of Tracery's set in this new state), and goes
+    // no further.
     lines.push("if not ok_tracery then")
     lines.push("  local run = os.getenv(\"XDG_RUNTIME_DIR\")")
-    lines.push("  local file = run and run ~= \"\" and io.open(run .. \"/tracery/status\", \"w\")")
-    lines.push("  if file then file:write(\"error: \", tostring(err_tracery), \"\\n\") file:close() end")
+    lines.push("  local file = run and run ~= \"\" and io.open(run .. \"/tracery/state\", \"w\")")
+    lines.push("  if file then file:write(\"line - 0 \", (tostring({}):gsub(\"^table: \", \"\")), string.format(\"%x\", math.random(0, 2147483647)), \" \", tostring(os.time()), \" error\\nerror: \", tostring(err_tracery), \"\\n\") file:close() end")
     lines.push("end")
     return lines.join("\n")
   }
@@ -734,8 +732,8 @@ function lookFile(settings, meta) {
     "-- written again on every change; edits here are lost.",
     "do",
     "  local run = os.getenv(\"XDG_RUNTIME_DIR\")",
-    // An earlier load's note goes first: a load that stops short leaves none.
-    "  if run and run ~= \"\" then os.remove(run .. \"/tracery/loaded\") end",
+    // (A load that stops here writes no record: the service then finds the
+    // record of an earlier load, and knows the line didn't run.)
     "  local marker = run and run ~= \"\" and io.open(run .. \"/tracery/running\", \"r\")",
     "  if not marker then return end",
     "  local text = marker:read(\"l\") or \"\"",

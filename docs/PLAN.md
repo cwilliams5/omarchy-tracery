@@ -1303,6 +1303,58 @@ Both: every rice-review class holds; no critical or high.
   fold (2) into one record written by the chunk and the line, then a
   fresh review.
 
+## Redesign: one record of what Hyprland loaded (2026-11-27, Cody's go)
+
+Cody chose (2026-11-27, after round 9): redesign before A8, keep the
+look's copy of one's own settings. Then fresh strict-review rounds.
+
+**The rule, in one sentence:** every decision about "is Tracery's look in
+Hyprland, who loaded it, and in which load" reads one record that the
+chunk writes on every load, by eval or by the startup line, through one
+function.
+
+**Before:** two files (`status`, written by every chunk: "applied N...";
+`loaded`, written by the line only: "line <sig> <time> <nonce>"), two
+parsers (`nothingInHyprland`/`readStatus`, and `configReloaded`'s note
+regex), an in-memory flag (`lastAppliedEmpty`) shadowing the status file,
+the line's removal clearing the note, and the teardown's own parse of
+`status`. Rounds 6-8 each added a rule to the note's reading.
+
+**After:**
+- [x] D-R1 One record, `$XDG_RUNTIME_DIR/tracery/state`, replacing
+  `status` and `loaded`. Line 1: `<by> <sig> <keys> <load> <time> <ok|error>`
+  (by: plugin or line; sig: the look's fingerprint; keys: how many things
+  it sets; load: an id of the Lua state, kept by evals in that state and
+  new at every config load; time: unix seconds). Line 2: the status text
+  ("applied N, stood down: ...", or "error: ..."). Written by the chunk
+  on every run, both paths; the line no longer removes or writes a
+  separate note.
+  Done: Generator.js writes the record (both paths; the line no longer removes or writes a note); node tests read it (the load id kept by an eval in the same Lua state, new per load).
+- [x] D-R2 One reader, `hyprlandLook()`: { by, sig, keys, load, time, ok,
+  status } or nothing. `nothingInHyprland()` becomes "no record, or keys
+  0"; `readStatus()` reads line 2; `lastAppliedEmpty` goes (the record
+  says keys 0); the line's removal no longer clears anything.
+  Done: `hyprlandLook()`; `nothingInHyprland`, `readStatus` read it; `lastAppliedEmpty`, `loadedFile`, `statusFile` and the note clearing on removal are gone.
+- [x] D-R3 After a reload: the line ran in it when the record is by line,
+  fresh (5 s), and its load is new (or the same load within 1.5 s: that
+  reload's second event). Stand aside when it also loaded the current
+  look and ok; when the line is ours and didn't run, the configerrors
+  check; otherwise apply. (The same decisions as today, read from one
+  record.)
+  Done, and simpler than planned (a side note to Cody pointed out the time rules were the part that kept failing): Hyprland posts one configreloaded per reload (ConfigManager postConfigReload, checked), so the 5 s freshness and the 1.5 s second-event window are gone. A load the service hasn't seen (it marks the record's load seen at its start and after each apply) means the line ran; a seen one means it didn't (then the configerrors check, with the line ours). No clocks.
+- [x] D-R4 The teardown reads the record's keys field (no separate status
+  parse); its repl stays (the record can be stale after a reload without
+  the line: the repl asks Hyprland itself).
+  Done: the teardown reads the record's keys field.
+- [x] D-R5 Tests and mutants moved to the record: the service stand-in's
+  eval writes it (a load id per stand-in "state", new at each stand-in
+  reload), fixtures write it instead of `loaded`/`status`, node tests
+  read it; the mutants that named the old files repointed or replaced.
+  Done: the service stand-in writes the record with a load id per stand-in Lua state; fixtures use `line_record`; the decision's checks rewritten (no new record: applied; a new load whatever its time: stood aside; a new copy never takes an older record); mutants: 7 repointed, 4 dropped with the timing code, 4 added (157). Not yet: the full mutation check and fresh review rounds (next session).
+- Not changed: the loop guard (`reloadPending`/`reloadedForApply`), the
+  refused-look stand-in (`lastGoodCode`/`failedCodes`/`lastGoodLook`), the
+  shadow record (a different question each).
+
 ## Findings to decide with Cody
 
 - **Decided with Cody, 2026-11-26:** the startup line stays optional for
@@ -1402,3 +1454,16 @@ Both: every rice-review class holds; no critical or high.
   fixed everywhere with `freshPath`, and the widget's honesty about looks;
   157 mutants. Two areas have now drawn findings three rounds running:
   brought to Cody before any redesign.
+- 2026-11-27: the redesign (Cody's go; "do what you think is best and
+  gets us past strict-review"): one record of each load, read in one
+  place, and no clocks in the after-reload decision. Node (129), service
+  (147), panel (62) and widget (27) green. **The nested suite hung**: the
+  nested Hyprland's main thread sat in futex_wait for 7+ minutes at the
+  step after the looknfeel.lua syntax error is fixed (`h reload`, then
+  `wait_for 5 by_line`; the test's `hyprctl repl` blocked connecting).
+  Not yet known whether the redesign causes it or it's the nested-Hyprland
+  hang seen once before (after the memory squeeze). FIRST next session:
+  rerun the nested suite on this commit and on 6b39e8e (before the
+  redesign) and find the cause; a Hyprland main-loop hang must never come
+  from Tracery. Then the full mutation check (--all --confirm, split in
+  two), fresh strict-review rounds, A8 with Cody.

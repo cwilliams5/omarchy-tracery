@@ -298,7 +298,7 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   and notes (unknown keys, kept on save, inside app entries too). An
   unreadable file gives nothing new to apply: the look in Hyprland stays
   as it was until Hyprland's next reload (with the startup line, across
-  reloads too). At a new session's start (no status file) the line's file
+  reloads too). At a new session's start (no record) the line's file
   is emptied as well, so it never loads an earlier session's look; a new
   copy of the service (a plugin reload) while Hyprland has the look leaves
   it. Without the line, a plugin reload and then a Hyprland reload while
@@ -316,8 +316,12 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   with `error("tracery: reload needed")` and changes nothing; otherwise it
   records `tracery = { keys, skipped, loaded_by = "plugin", status }`,
   defines the curves and runs every step (a Lua error in one doesn't stop
-  the rest; it's raised at the end). It writes its summary to
-  `$XDG_RUNTIME_DIR/tracery/status`. Window rules are exact: an unchanged
+  the rest; it's raised at the end). It writes **the record** of the load
+  to `$XDG_RUNTIME_DIR/tracery/state`, by eval and by the startup line
+  alike: `<by> <sig> <keys> <load> <time> <ok|error>`, then the status in
+  words; `load` is an id of the Lua state, kept by evals in it and new at
+  every config load. Every question about what's in Hyprland is read from
+  it, through `hyprlandLook()` in the service. Window rules are exact: an unchanged
   one is left alone, a changed one asks for a reload (Hyprland appends a
   re-made rule's effects). Options are checked with `hl.get_config` and a
   missing one skipped (rule 7); a request that would be a multiple of 1023
@@ -326,11 +330,11 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   `timeout 5`): the chunk on start, on every `configreloaded`, and when
   `tracery.json` settles (250 ms after a change). An empty look is never
   sent when nothing of Tracery's is in Hyprland (the last look applied was
-  empty, or the status file is missing or says `applied 0`: the runtime
+  empty: the record is missing or says 0 keys: the runtime
   folder is usually new at each login; a lingering user session keeps it,
   and what's left then costs one extra eval at most), so with nothing set
   Tracery never evals and
-  Hyprland's config errors stay listed. "ok" means applied (it then reads the status file, not a
+  Hyprland's config errors stay listed. "ok" means applied (it then reads the record, not a
   `repl`, which would empty `hyprctl configerrors`); "reload needed" means
   a reload, and the `configreloaded` that follows applies the smaller look
   (one "reload needed" straight after Tracery's own reload stops instead of
@@ -353,7 +357,7 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   plugins before they're destroyed, tried 2026-11-27, so the quit can't be
   told apart from "turned off" any sooner.)
   Otherwise (Tracery turned off or removed in a shell that lives on),
-  unless the status file
+  unless the record
   says nothing is applied, reloads Hyprland only if the `tracery` global
   sets something, and not past the guard; when the guard holds reloads it
   waits 15 s more for a new copy (an update restarting the shell; no
@@ -385,19 +389,19 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   leaves the marker; the line checks the pid in `/proc`: only a crashed
   shell's pid taken by another Quickshell would fool it). At login the shell starts after Hyprland, so
   the first load finds no marker and the service applies the look as
-  usual; the line takes over from the first reload on. It notes the look's
-  fingerprint and the load's time in `$XDG_RUNTIME_DIR/tracery/loaded`
-  (deleting the last load's note first); when that's fresh (5 s) and the
-  current look, the service sends nothing after the reload: no eval
+  usual; the line takes over from the first reload on. It writes the
+  record of its load; when that's a load the service hasn't seen (Hyprland
+  posts one configreloaded per reload, and every load the line runs in has
+  a new id: no clocks) and the current look, the service sends nothing
+  after the reload: no eval
   (config errors stay listed across reloads; a shell start, a plugin
   reload, a settings change, or the shadow styled again after a
   window opens or floats still sends one), no flash of Omarchy's look, and
-  Omarchy's toggles load after it. (All of this when the line ran in that
-  reload: the note is trusted for 5 s, and each load's note carries a
-  nonce the service takes once, again only within 1.5 s for the same
-  load's second event; removing the line through Tracery clears it.) When
-  the line is in place, exactly as Tracery wrote it, but didn't run in
-  that reload (no fresh note: a syntax error in hyprland.lua, which keeps
+  Omarchy's toggles load after it. (The service marks the record's load
+  seen at its start and after each apply, so a record from before is
+  never taken for this reload's.) When the line is in place, exactly as
+  Tracery wrote it, but didn't run in that reload (the record's load is
+  one already seen: a syntax error in hyprland.lua, which keeps
   the old state and Tracery's look in it; or an error in a module,
   looknfeel.lua among them, which gives a new state without the look;
   rarer, a missing look.lua), the service reads `hyprctl
@@ -406,7 +410,7 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   notified: Hyprland's own error bar shows), so the errors stay listed for
   whoever checks, and with a broken looknfeel.lua Tracery's look is off
   with the rest of that file; with none listed, it applies as usual. A
-  fresh note naming another look means the line ran (the emptied file
+  record of a new load naming another look means the line ran (the emptied file
   below, or an older one): the look goes in by eval, whatever else the
   list holds. A block changed by hand (perhaps commented out) counts as no
   line. A
