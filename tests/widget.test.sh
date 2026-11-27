@@ -135,6 +135,7 @@ ShellRoot {
     function click(name: string): string { var c = find(w, name); if (!c) return "none"; c.clicked(); return "ok" }
     function pick(name: string, value: string): string { var c = find(w, name); if (!c) return "none"; c.value = value; c.changed(value); return "ok" }
     function description(name: string): string { var c = find(w, name); return c ? c.description : "none" }
+    function text(name: string): string { var c = find(w, name); return c ? String(c.text) : "none" }
     // A press on the top-bar icon, as the bar's button reports one.
     function iconPress(): string { var c = find(w, "icon"); if (!c) return "none"; c.pressed(Qt.LeftButton); return String(w.opened) }
     // "icon show" and "icon hide" as the service's IPC runs them. (qs ipc's
@@ -174,6 +175,7 @@ check "...and stops looking once it has found it (nothing polls)" "$(st .looking
 check "the --enable warning: Tracery isn't in plugins, so the switch says dragging off turns it off" \
   "$(st .warn),$(wt openDropdown >/dev/null; wt description icon-switch | grep -c 'turns Tracery off')" "true,1"
 
+check "the dropdown says a look replaces the settings, and that one's own are copied first" "$(wt openDropdown >/dev/null; wt text looks-note | grep -c 'replaces.*copied')" "1"
 wt pick looks glide >/dev/null; sleep 0.4
 check "a look picked in the dropdown is worn" "$(file .look)" '"glide"'
 wt click open >/dev/null; sleep 0.2
@@ -193,7 +195,11 @@ check "icon show with no widget on a bar puts it back with Omarchy's own command
 wt widget true >/dev/null; sleep 0.6
 check "...and the widget back counts itself again" "$(st .copies),$(st .visible)" "1,true"
 
+# A plain string there enables nothing (Omarchy counts objects with an id):
+# still the warning.
 jq '.plugins = ["io.github.cwilliams5.tracery"]' "$home/.config/omarchy/shell.json" > "$dir/s.json" && cat "$dir/s.json" > "$home/.config/omarchy/shell.json"; sleep 0.6
+check "Tracery's id as a plain string in plugins: still the warning (Omarchy doesn't count it)" "$(st .warn)" "true"
+jq '.plugins = [{"id": "io.github.cwilliams5.tracery"}]' "$home/.config/omarchy/shell.json" > "$dir/s.json" && cat "$dir/s.json" > "$home/.config/omarchy/shell.json"; sleep 0.6
 check "with Tracery in plugins, no warning" "$(st .warn),$(wt openDropdown >/dev/null; wt description icon-switch | grep -c 'turns Tracery off')" "false,0"
 # Omarchy writes an object for a plugin with settings of its own.
 jq '.plugins = [{"id": "io.github.cwilliams5.tracery", "x": 1}]' "$home/.config/omarchy/shell.json" > "$dir/s.json" && cat "$dir/s.json" > "$home/.config/omarchy/shell.json"; sleep 0.6
@@ -212,6 +218,11 @@ check "...and past the looks, Enter on 'Open Tracery's panel' opens it" "$(( $(s
 check "Tab goes to the next bar panel, as Omarchy's do" "$(wt keyTab)" "1"
 wt openDropdown >/dev/null
 check "Esc closes the dropdown" "$(wt keyClose)" "false"
+# A look refused from the dropdown (the settings file broken) is said.
+cp "$cfg" "$dir/cfg-before"; printf '{nope\n' > "$cfg"; sleep 0.8; n0=$(grep -c "couldn't wear that look" "$dir/calls.txt" 2>/dev/null)
+wt openDropdown >/dev/null; wt pick looks lively >/dev/null; sleep 0.4
+check "a look refused from the dropdown is said (the dropdown has no message line)" "$(( $(grep -c "couldn't wear that look" "$dir/calls.txt") - n0 ))" "1"
+cat "$dir/cfg-before" > "$cfg"; sleep 0.8
 printf '{nope' > "$home/.config/omarchy/shell.json"; sleep 0.6
 check "shell.json unreadable: no warning (assume listed)" "$(st .warn)" "false"
 check "the widget never wrote shell.json" "$(cat "$home/.config/omarchy/shell.json")" "{nope"

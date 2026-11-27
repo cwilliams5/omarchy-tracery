@@ -1233,6 +1233,76 @@ Fit (every rice-review class holds; no critical or high):
   widget's putBarWidget grep without a settle.
   Done: the mutation check runs with `--confirm`; the widget's putBarWidget grep after a settle.
 
+## Strict review, round 9 (2026-11-27, confirming round 8)
+
+Reports: `~/Work/tracery-review/tracery-review9-safety.md`,
+`tracery-review9-fit.md`. Reviewed tree: 265dc0b.
+
+Both: every rice-review class holds; no critical or high.
+
+- [x] R9-M1 (medium, reproduced; safety): after a failed save, the same
+  change again answered "saved" and wrote nothing (Quickshell's FileView
+  keeps the failed text and skips the same text; platform.md says so,
+  missed here), and `icon show` ran putBarWidget on it. The failed-save
+  test hid it (it chmod-ed the wrong folder and the file itself, which
+  fires the watcher and resets the view). Fixed: the settings file is
+  re-attached after a failed save; every other write (look.lua, the
+  backups, the look's copy) goes through `freshPath`. Test: service (the
+  folder read-only, the file untouched: the same change fails again, then
+  lands once writable; icon show likewise); mutants
+  `r9-settings-not-reattached`, `r9-fresh-path-skipped`.
+- [x] R9-M2 = R9 fit M1 (medium, reproduced): the look's copy had the same
+  skip: pressed again after a failed copy, or after the copy was moved
+  back by hand, a look was worn with no copy. Fixed by `freshPath`.
+  Tests: service (pressed twice: refused twice; moved back by hand, the
+  next look writes the copy again).
+- [x] R9-L1 (low): look.lua had the same skip (healed itself). Fixed by
+  `freshPath`. Test: service (once writable, `apply` writes the same look).
+- [x] R9-L2 (low): one failed apply after a reload isn't retried or said
+  (the notice needs three in a row). Accepted (the next reload or change
+  retries).
+- [x] R9-L3 (low): a bad value plus a plugin reload resets that key (a
+  new copy has no last good values). Accepted (as R8-L2's other half;
+  notified).
+- [x] R9-L4 (low): turning Tracery off while it waits on config errors
+  runs a repl that empties them. Accepted (turning off then is rare).
+- [x] R9 fit M2 (medium, read): the widget's dropdown and the commands
+  never said a look replaces the settings; a refused look from the
+  dropdown did nothing, unsaid. Fixed: a line under the dropdown's looks;
+  a refused look notified. Tests: widget; mutants
+  `r9-widget-looks-note-gone`, `r9-widget-refusal-silent`. (The keys
+  landing on "Omarchy" stay accepted: the copy covers them.)
+- [x] R9 fit L1 (low, verified in Omarchy's source): `plugins[]` entries
+  count only as objects with an id (PluginRegistry `findEntryLocation`);
+  Tracery counted plain strings, and two tests and the omarchy-plugin
+  skill said so. Fixed in the code, the tests (a plain string still
+  warns) and the skill; mutant `r9-plain-string-counted`.
+- [x] R9 fit L2 (low, latent): the first look is built before Hyprland's
+  leaf list is in; a failed lookup isn't retried. Accepted (only on a
+  Hyprland that renames an animation).
+- [x] R9 fit L3: screenshots and CLAUDE.md's status out of date. Fixed
+  (status; screenshots retaken at the end).
+- [x] R9 fit L4 (UI): the Floating tab's scope, the empty "Add an open
+  app" box, an app's Remove reading as a label. Accepted (polish).
+- [x] R9 claims: "copied first" (now true), "said until a save works",
+  `setIcon`'s "only once saved", the Distribution paragraph's evals, a
+  comment about watches. Fixed.
+- [x] R9 tests: the failed-save test (above), the copy tested once, a copy
+  made from a file with a bad value (`r9-copy-of-a-file-with-a-problem`),
+  the backup panel path following XDG_STATE_HOME. Accepted: the widget's
+  2-minute cap, the dropdown closing first, touchpad pixels, re-watching
+  a created file (belt and braces), the nested off-on at 1.2 s (the
+  service test covers the takeover).
+- **The same areas, three rounds running** (for Cody; the strict-review
+  rule says stop patching and redesign): (1) the look's copy of one's own
+  settings (R7-F1, R8-F-M2, R9-M2: built to stand in for the Undo that was
+  cut; its bugs were the platform's skip and ordering, now fixed
+  everywhere by `freshPath`); (2) "is Tracery's look in Hyprland, and who
+  loaded it" (R6-M2, R7-M1, R8-L2/L3: decided in about seven places).
+  Options: keep as is and deploy; drop the copy (Cody's "no undo");
+  fold (2) into one record written by the chunk and the line, then a
+  fresh review.
+
 ## Findings to decide with Cody
 
 - **Decided with Cody, 2026-11-26:** the startup line stays optional for
@@ -1327,3 +1397,8 @@ Fit (every rice-review class holds; no critical or high):
   tried for R8-L1 and found not to arrive before plugins are destroyed.
   Next: round 9 (confirming the round 8 fixes) with the full mutation
   check.
+- 2026-11-27: round 9 (confirming round 8): no critical or high; two
+  mediums from one platform cause (a FileView skipping a retried write)
+  fixed everywhere with `freshPath`, and the widget's honesty about looks;
+  157 mutants. Two areas have now drawn findings three rounds running:
+  brought to Cody before any redesign.

@@ -74,8 +74,12 @@ Panel {
     if (root.serviceReady) root.service.openPanel()
   }
 
+  // A look refused (the settings file broken, or the copy of one's own
+  // settings couldn't be made) is said: the dropdown has no message line.
   function wear(id) {
-    if (root.serviceReady) root.service.wearLook(id)
+    if (!root.serviceReady) return
+    var r = root.service.wearLook(id)
+    if (r.indexOf("not saved") === 0) root.service.notify("Tracery couldn't wear that look", r.replace(/^not saved: /, ""))
   }
 
   // The switch hangs off the icon: close the dropdown first, then hide.
@@ -180,6 +184,18 @@ Panel {
             root.wear(v)
             looks.value = Qt.binding(function() { return root.serviceReady ? root.service.wornLook : "" })
           }
+        }
+
+        Text {
+          objectName: "looks-note"
+          width: parent.width
+          textFormat: Text.PlainText
+          wrapMode: Text.WordWrap
+          text: "A look replaces your motion and decoration settings; your own are copied to Tracery's backups first."
+          color: root.bar ? root.bar.foreground : Commons.Color.foreground
+          opacity: 0.65
+          font.family: Commons.Style.font.family
+          font.pixelSize: Commons.Style.font.caption
         }
 
         Button {

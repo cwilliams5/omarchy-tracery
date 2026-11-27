@@ -17,10 +17,12 @@ colours, dim, floating overrides, shadow style, per-app rules, missing
 options), C1 (the panel), C2 (shipped looks; their values still to tune
 with Cody), C3 (the spring editor), C5 (the commands), C6 (the optional top-bar
 widget), C7 (the opt-in menu row and its marker), D (the optional startup
-line). Strict review rounds 1 to 6 ran and their findings are fixed or
-recorded as accepted (PLAN, "Strict review, round N"); rounds 4, 5 and 6
-found no critical or high issue. After round 6, saved profiles (C4), "Try
-it" (C3) and Undo were taken out with Cody (2026-11-26). Go-public is later, with Cody (LICENSE,
+line). Strict review rounds 1 to 9 ran and their findings are fixed or
+recorded as accepted (PLAN, "Strict review, round N"); rounds 4 to 6
+found no critical or high issue, and so did rounds 7, 8 and 9. After
+round 6, saved profiles (C4), "Try it" (C3) and Undo were taken out with
+Cody (2026-11-26); a look worn over settings of one's own copies them to
+the backups first. Go-public is later, with Cody (LICENSE,
 README, the commits' author address).
 The maintainer's machine still runs Tracery's prototype, the no-plugin
 "Motion playground" (`docs/research/playground/`), which Tracery replaces
@@ -451,6 +453,11 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   (`Generator.js`: 3.79/4.1/1.49, easeOutQuint), since Lua can't read an
   animation leaf back. Omarchy's `main` retunes every duration: re-check at
   each Omarchy update (PLAN E2).
+- **Every file Tracery writes goes through a FileView pointed at it
+  afresh** (`freshPath`; the settings file re-attached after a failed
+  save): a FileView keeps the text of a write that failed and skips the
+  same text later without a word, so a retry would answer "saved" and
+  write nothing.
 - **`tracery.json` is written with blocking writes,** so the re-read
   before each save finds the last save on disk: with asynchronous writes a
   second save straight after a first found the old text and reverted the
@@ -702,10 +709,11 @@ Hyprland and re-applies them after every reload, so `omarchy plugin add
 optional line, documented in the README (as Transom does for Super+M),
 makes Hyprland load the settings itself on every reload once the shell is
 up, in the right order (before Omarchy's toggles), without the brief gap
-after each reload and without emptying `hyprctl configerrors`. (With a
-look set, each shell start still evals once, and turning Tracery off in a
-running shell runs one repl; a shell restart runs none, unless the old
-shell is slow to exit.)
+after each reload and without emptying `hyprctl configerrors`. (Even
+with the line, Tracery still evals at a shell start, a plugin reload, a
+settings change and a shadow styled again after a window opens or floats;
+turning it off in a running shell runs one repl; a shell restart runs
+none, unless the old shell is slow to exit.)
 Rejected: a clone-and-`install.sh` project (no marketplace, as Sash), and a
 required config line (as Latch and Kumiko): the effects should work from a
 plain install. The marketplace's security baseline has no capability for

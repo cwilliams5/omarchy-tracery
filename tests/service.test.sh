@@ -331,10 +331,15 @@ cp "$cfg" "$dir/before-empty.json"; : > "$cfg"; settle 1
 check "a file emptied and left empty: no settings, Omarchy's look" "$(st .moves),$(st .hasSettings)" "omarchy,true"
 cat "$dir/before-empty.json" > "$cfg"; settle 0.9
 
-# A failed save: rolled back to what's on disk, and said at once (writes
-# block), so nothing that depends on it follows (R6-L1).
+# A failed save: Tracery's folder read-only (an atomic write's temporary
+# file can't be made; the file itself is untouched, so its watcher stays
+# quiet). Rolled back and said at once (writes block), so nothing that
+# depends on it follows (R6-L1); and the same change again is really
+# written, failing again while the folder is read-only and landing once
+# it isn't (R9-M1: the view kept the failed text and skipped the same
+# text, answering "saved").
 tt setting icon false >/dev/null; settle 0.4
-chmod 444 "$cfg"; chmod 555 "$home/.config/omarchy"
+chmod 555 "$home/xdg-config/omarchy"
 check "a save that fails answers not saved" "$(tt setting motion.open '"grow"' | cut -c1-9)" "not saved"
 settle 0.4
 check "...rolls back and says so" "$(st '.saveError | test("couldn.t be saved")'),$(file .motion.open)" 'true,"slide"'
@@ -342,10 +347,13 @@ check "...memory too: the look in use is what's on disk" "$(st .open)" "slide"
 p0=$(calls 'omarchy-shell shell putBarWidget')
 shown=$(tt iconShow | cut -c1-9); settle 0.4
 check "...icon show on it: not saved, and the widget isn't put back on the bar" "$shown,$(( $(calls 'omarchy-shell shell putBarWidget') - p0 )),$(file .icon)" "not saved,0,false"
-chmod 755 "$home/.config/omarchy"; chmod 644 "$cfg"
-tt setting icon true >/dev/null; settle 0.4
-tt setting motion.open '"grow"' >/dev/null; settle 0.4
-check "...until a save works" "$(st .saveError),$(file .motion.open)" ',"grow"'
+settle 0.3
+check "...the same change again, still read-only: not saved again (never a false saved)" "$(tt setting motion.open '"grow"' | cut -c1-9),$(file .motion.open)" 'not saved,"slide"'
+chmod 755 "$home/xdg-config/omarchy"; settle 0.4
+check "...the same change once it can be written: saved, and on disk" "$(tt setting motion.open '"grow"'),$(sleep 0.4; file .motion.open),$(st .saveError)" 'saved,"grow",'
+p0=$(calls 'omarchy-shell shell putBarWidget')
+r=$(tt iconShow); settle 0.5
+check "...icon show again: saved, on disk, and the widget put back" "$r,$(file .icon),$(( $(calls 'omarchy-shell shell putBarWidget') - p0 ))" "saved,true,1"
 
 # --- round 1 regressions (docs/PLAN.md, R1) ---------------------------------
 printf '{"motion": {"moves": "spring", "open": "fade"}}\n' > "$cfg"; settle 0.9; tt reloaded >/dev/null; settle 0.4
@@ -430,7 +438,20 @@ check "...a look over a look keeps the copy of one's own settings" "$([ "$(cat "
 ipc set motion.open '"grow"' >/dev/null; settle 0.4; mine=$(cat "$cfg")
 mv "$home/xdg-state/tracery/backups" "$dir/backups-saved"; : > "$home/xdg-state/tracery/backups"
 check "a look whose copy of one's own settings fails: not saved, the settings unchanged" "$(ipc look calm | cut -c1-9),$([ "$(cat "$cfg")" = "$mine" ] && echo same)" "not saved,same"
+check "...and pressed again: still not saved, still unchanged (R9-M2)" "$(ipc look calm | cut -c1-9),$([ "$(cat "$cfg")" = "$mine" ] && echo same)" "not saved,same"
 rm -f "$home/xdg-state/tracery/backups"; mv "$dir/backups-saved" "$home/xdg-state/tracery/backups"
+# Restored by hand from the copy, then another look: the copy is written
+# again (the view kept the text it wrote last and skipped it: R9 fit M1).
+check "a look over settings of one's own" "$(ipc look calm)" "saved"
+mv "$home/xdg-state/tracery/backups/tracery.json" "$cfg"; settle 0.9
+check "...the copy moved back by hand, another look: the copy is there again, the same settings" "$(ipc look glide),$([ "$(cat "$home/xdg-state/tracery/backups/tracery.json" 2>/dev/null)" = "$mine" ] && echo same)" "saved,same"
+# A file with a problem (a bad value: readable, saving paused): no look,
+# and the copy of one's own settings is left as it is (never replaced by
+# the text with the problem).
+cp "$home/xdg-state/tracery/backups/tracery.json" "$dir/copy-before"; good=$(cat "$cfg")
+printf '{"motion": {"moves": "sprung", "open": "grow"}}\n' > "$cfg"; settle 0.9
+check "a look on a file with a bad value: not saved, and the copy untouched" "$(ipc look calm | cut -c1-9),$(cmp -s "$dir/copy-before" "$home/xdg-state/tracery/backups/tracery.json" && echo same)" "not saved,same"
+printf '%s\n' "$good" > "$cfg"; settle 0.9
 check "an unknown look is refused" "$(ipc look sparkly | cut -c1-9)" "not saved"
 check "the looks are listed" "$(ipc looks | jq -r '[.[].id] | join(",")')" "omarchy,spring,glide,lively,calm"
 
@@ -579,6 +600,10 @@ printf '{"motion": {"moves": "spring", "workspaces": "fade"}}\n' > "$cfg"; settl
 printf '{"motion": {"moves": "spring", "workspaces": "slidefade"}}\n' > "$cfg"; settle 0.9
 check "with the line, a look file that can't be written: said, once" "$(grep -c "couldn't write its look file" "$dir/calls.txt")" "1"
 chmod 755 "$home/xdg-state/tracery"
+# The same look written again once it can be: really written (the view
+# kept the failed text and skipped the same text: R9-L1).
+ipc apply >/dev/null; settle 0.8
+check "...once writable, the same look is written to it" "$(grep -c 'slidefade' "$home/xdg-state/tracery/look.lua")" "1"
 printf '{"motion": {"moves": "spring", "workspaces": "slide"}}\n' > "$cfg"; settle 0.9
 echo "line $sig $(date +%s)" > "$dir/run/tracery/loaded"
 check "line remove: looknfeel.lua is byte for byte what it was" "$(ipc line remove),$(sleep 0.4; cmp -s "$dir/lnf-before" "$home/.config/hypr/looknfeel.lua" && echo same)" "removed,same"

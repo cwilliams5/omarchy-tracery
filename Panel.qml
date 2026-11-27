@@ -49,6 +49,13 @@ Item {
   readonly property real gap: Style.spacing.xl
   // The spring's controls show wherever the spring is used: moves, or
   // "Pop in on the spring" for opening windows.
+  // Where the copies of one's own settings go, as the user would write it.
+  readonly property string backupsShown: {
+    var dir = root.service ? root.service.backupDir : ""
+    var home = Quickshell.env("HOME") || ""
+    if (dir === "") return "~/.local/state/tracery/backups"
+    return home !== "" && dir.indexOf(home + "/") === 0 ? "~" + dir.slice(home.length) : dir
+  }
   readonly property bool springUsed: !!root.s && (root.s.motion.moves === "spring" || root.s.motion.open === "springpop")
 
   function open(payloadJson) {
@@ -439,7 +446,7 @@ Item {
             PanelSectionHeader { text: "Looks"; foreground: root.fg; Layout.fillWidth: true }
             Note {
               objectName: "looks-note"
-              text: "A look replaces your motion and decoration settings below (your own are copied to ~/.local/state/tracery/backups/tracery.json first, the last ones only); Omarchy puts Omarchy's own back."
+              text: "A look replaces your motion and decoration settings below (your own are copied to " + root.backupsShown + "/tracery.json first, the last ones only); Omarchy puts Omarchy's own back."
             }
             RowLayout {
               Layout.fillWidth: true

@@ -400,7 +400,7 @@ pt widgets 1 >/dev/null
 # says dragging the icon off turns Tracery off; listed, it doesn't.
 printf '{ "plugins": [] }\n' > "$home/.config/omarchy/shell.json"; sleep 0.6
 check "the panel's icon switch warns on an --enable install" "$(pt description switch:icon | grep -c 'turns Tracery off')" "1"
-printf '{ "plugins": ["io.github.cwilliams5.tracery"] }\n' > "$home/.config/omarchy/shell.json"; sleep 0.6
+printf '{ "plugins": [{ "id": "io.github.cwilliams5.tracery" }] }\n' > "$home/.config/omarchy/shell.json"; sleep 0.6
 check "...and not once Tracery is in plugins" "$(pt description switch:icon | grep -c 'turns Tracery off')" "0"
 rm -f "$home/.config/omarchy/shell.json"
 

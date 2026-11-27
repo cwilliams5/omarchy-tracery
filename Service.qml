@@ -147,6 +147,9 @@ Item {
       // Back to what's on disk (memory had already moved on), then say so.
       var disk = root.diskText
       root.readText(disk)
+      // The view keeps the text that failed and would skip the same text
+      // next time: pointed at the file afresh, so a retry is written.
+      Qt.callLater(root.reattachSettingsFile)
       root.saveError = "it couldn't be saved (" + FileViewError.toString(error) + "; is it, or its folder, read-only?)"
     }
   }
@@ -159,6 +162,15 @@ Item {
       diskCheck.reload()
       root.readText(diskCheck.text())
     }
+  }
+
+  // A FileView keeps the text of a write that failed and skips the same
+  // text later, silently: every write goes through a view pointed at its
+  // file afresh, so a retry is really written (and fails again, said, if
+  // the cause is still there).
+  function freshPath(view, path) {
+    view.path = ""
+    view.path = path
   }
 
   function readText(text) {
@@ -236,9 +248,10 @@ Item {
     }
   }
 
-  // Points the watching FileView at the path afresh, after a change it
-  // missed, or once a first save has created the file (a watch on a file
-  // that doesn't exist never fires).
+  // Points the watching FileView at the path afresh: after a change it
+  // missed, after a write that failed (the view would skip the same text),
+  // and once a first save has created the file (belt and braces: a watch
+  // only misses a file whose folder didn't exist).
   property bool reattaching: false
   function reattachSettingsFile() {
     root.reattaching = true
@@ -288,7 +301,7 @@ Item {
     })
     if (own && root.settingsError === "" && Looks.byId(id)) {
       ownCopy.failed = ""
-      ownCopy.path = root.backupDir + "/tracery.json"
+      root.freshPath(ownCopy, root.backupDir + "/tracery.json")
       ownCopy.setText(root.memoryText)
       if (ownCopy.failed !== "") return "not saved: your own settings couldn't be copied to " + root.backupDir + " first (" + ownCopy.failed + ")"
     }
@@ -369,7 +382,7 @@ Item {
       var text = root.lookPending
       root.lookPending = ""
       if (text !== "") {
-        lookFileView.path = root.lookPath
+        root.freshPath(lookFileView, root.lookPath)
         lookFileView.setText(text)
       }
       // Tried once: a folder that can't be made holds no look.lua for the
@@ -411,7 +424,7 @@ Item {
     if (!text || text === root.lookWritten) return
     root.lookWritten = text
     if (root.lookFolderReady && !lookFolder.running) {
-      lookFileView.path = root.lookPath
+      root.freshPath(lookFileView, root.lookPath)
       lookFileView.setText(text)
       return
     }
@@ -460,7 +473,7 @@ Item {
       var list = root.backupPending
       root.backupPending = []
       for (var i = 0; i < list.length; i++) {
-        backupView.path = root.backupDir + "/" + list[i].name
+        root.freshPath(backupView, root.backupDir + "/" + list[i].name)
         backupView.setText(list[i].text)
       }
     }
@@ -1025,7 +1038,9 @@ Item {
     if (!list || typeof list === "string" || typeof list.length !== "number") return false
     for (var i = 0; i < list.length; i++) {
       var entry = list[i]
-      var id = typeof entry === "string" ? entry : (entry && typeof entry === "object" ? entry.id : "")
+      // Omarchy counts objects with an id only (services/PluginRegistry.qml
+      // findEntryLocation): a plain string there enables nothing.
+      var id = entry && typeof entry === "object" ? entry.id : ""
       if (id === root.pluginId) return false
     }
     return true

@@ -853,8 +853,8 @@
   {
     "name": "fit6-warning-ignores-object-entries",
     "file": "Service.qml",
-    "find": "(entry && typeof entry === \"object\" ? entry.id : \"\")",
-    "replace": "\"\"",
+    "find": "      var id = entry && typeof entry === \"object\" ? entry.id : \"\"\n",
+    "replace": "      var id = \"\"\n",
     "why": "a plugins entry with inline settings (an object) read as Tracery missing: a wrong warning"
   },
   {
@@ -1059,5 +1059,47 @@
     "find": "(Quickshell.env(\"XDG_STATE_HOME\") || (Quickshell.env(\"HOME\") + \"/.local/state\")) + \"/tracery/look.lua\"",
     "replace": "(Quickshell.env(\"HOME\") + \"/.local/state\") + \"/tracery/look.lua\"",
     "why": "look.lua and the backups ignore XDG_STATE_HOME (the line follows it)"
+  },
+  {
+    "name": "r9-fresh-path-skipped",
+    "file": "Service.qml",
+    "find": "  function freshPath(view, path) {\n    view.path = \"\"\n",
+    "replace": "  function freshPath(view, path) {\n",
+    "why": "R9: a write retried after a failure is skipped (the view kept the failed text) and called saved"
+  },
+  {
+    "name": "r9-settings-not-reattached",
+    "file": "Service.qml",
+    "find": "      Qt.callLater(root.reattachSettingsFile)\n      root.saveError = \"it couldn't be saved",
+    "replace": "      root.saveError = \"it couldn't be saved",
+    "why": "R9-M1: the same change again after a failed save answers saved and writes nothing"
+  },
+  {
+    "name": "r9-plain-string-counted",
+    "file": "Service.qml",
+    "find": "      var id = entry && typeof entry === \"object\" ? entry.id : \"\"\n",
+    "replace": "      var id = typeof entry === \"string\" ? entry : (entry && typeof entry === \"object\" ? entry.id : \"\")\n",
+    "why": "a plain string in plugins taken as enabled (Omarchy counts objects with an id only)"
+  },
+  {
+    "name": "r9-copy-of-a-file-with-a-problem",
+    "file": "Service.qml",
+    "find": "    if (own && root.settingsError === \"\" && Looks.byId(id)) {\n",
+    "replace": "    if (own && Looks.byId(id)) {\n",
+    "why": "a look pressed while the file has a bad value replaces the copy of one's own settings with it"
+  },
+  {
+    "name": "r9-widget-refusal-silent",
+    "file": "BarWidget.qml",
+    "find": "    if (r.indexOf(\"not saved\") === 0) root.service.notify(",
+    "replace": "    if (false) root.service.notify(",
+    "why": "a look refused from the dropdown does nothing, unsaid"
+  },
+  {
+    "name": "r9-widget-looks-note-gone",
+    "file": "BarWidget.qml",
+    "find": "          text: \"A look replaces your motion and decoration settings; your own are copied to Tracery's backups first.\"\n",
+    "replace": "          text: \"\"\n",
+    "why": "the dropdown never says a look replaces the settings"
   }
 ]
