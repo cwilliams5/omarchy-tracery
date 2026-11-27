@@ -1620,3 +1620,8 @@ a real Lua parse (all safe) and a nested burst (5 events, 0 evals).
   config.reloaded Lua events instead. Offscreen suites and 3 nested runs
   green. Next: the full mutation check, then round 10 (prompts focus on
   the record and the count).
+- 2026-11-27 (morning): round 10 (fresh safety and fit reviewers on
+  892b299): no critical or high in either; one medium (R10-S-M1, a folder
+  per Hyprland instance) and the lows fixed with tests and mutants
+  (8ea7176, 170 mutants, the 12 touched killed with --all --confirm).
+  The full mutation check on 892b299 ran alongside.

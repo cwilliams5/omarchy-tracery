@@ -24,8 +24,10 @@ round 6, saved profiles (C4), "Try it" (C3) and Undo were taken out with
 Cody (2026-11-26); a look worn over settings of one's own copies them to
 the backups first. After round 9, the after-reload decision was
 redesigned with Cody (2026-11-27): one record of each load, read in one
-place, no clocks (PLAN, "Redesign"); fresh review rounds follow. Go-public
-is later, with Cody (LICENSE,
+place, no clocks (PLAN, "Redesign"; its premise of one reload event per
+reload was wrong, fixed by counting Hyprland's own reload events, D-R6).
+Round 10 reviewed it: no critical or high, its findings fixed (a folder
+per Hyprland instance among them). Go-public is later, with Cody (LICENSE,
 README, the commits' author address).
 The maintainer's machine still runs Tracery's prototype, the no-plugin
 "Motion playground" (`docs/research/playground/`), which Tracery replaces
