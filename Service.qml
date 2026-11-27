@@ -63,7 +63,8 @@ Item {
   // --- Hyprland ---------------------------------------------------------
 
   // "" before the first answer, "applied", "waiting" (a reload Tracery needs
-  // is held back), "error". (Not `state`: that's every Item's own.)
+  // is held back, or Hyprland's config has errors the line couldn't load
+  // past), "error". (Not `state`: that's every Item's own.)
   property string applyState: ""
   // Tracery's own summary from Hyprland ("applied 4", "applied 0, stood
   // down: ..."), or what went wrong.
@@ -348,9 +349,10 @@ Item {
       root.lastPasteLength = text.length
       root.importMessage = root.importProfileText(text)
       console.log("tracery: import from the clipboard: " + root.importMessage)
-      // (The name is someone else's text: no markup reaches the notification.)
+      // (The name, and a refusal that quotes the clipboard, are someone
+      // else's text: no markup reaches the notification.)
       if (root.importMessage.indexOf("imported") === 0) root.notify("Profile imported", "Tracery " + root.importMessage.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") + ".")
-      else root.notify("Profile not imported", "The clipboard's text wasn't imported: " + root.importMessage.replace(/^not saved: /, ""))
+      else root.notify("Profile not imported", "The clipboard's text wasn't imported: " + root.importMessage.replace(/^not saved: /, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"))
     }
   }
   function importProfile() {
@@ -548,7 +550,11 @@ Item {
     var disk = root.diskText
     root.readText(text)
     root.diskText = disk
+    root.saveError = ""
     settingsFile.setText(text)
+    // Writes block, so a write that failed has already said so (and rolled
+    // memory back): nothing that depends on this save may follow it.
+    if (root.saveError !== "") return "not saved: " + root.settingsPath + ": " + root.saveError
     if (created) {
       root.fileExists = true
       Qt.callLater(root.reattachSettingsFile)
@@ -578,7 +584,7 @@ Item {
     blockWrites: true
     onSaveFailed: function(error) {
       root.lookWritten = ""
-      console.warn("tracery: couldn't write " + root.lookPath + " (" + FileViewError.toString(error) + ")")
+      root.lookFileFailed(FileViewError.toString(error))
     }
   }
   Process {
@@ -586,16 +592,31 @@ Item {
     command: ["mkdir", "-p", root.lookPath.replace(/\/[^\/]*$/, "")]
     onExited: function(exitCode) {
       root.lookFolderReady = exitCode === 0
+      if (exitCode !== 0) root.lookFileFailed("its folder couldn't be made")
       var text = root.lookPending
       root.lookPending = ""
       if (text !== "") {
         lookFileView.path = root.lookPath
         lookFileView.setText(text)
       }
+      // Tried once: a folder that can't be made holds no look.lua for the
+      // line to load, so the reload goes anyway.
       var waiting = root.reloadAfterFolder
       root.reloadAfterFolder = null
-      if (waiting) root.send(waiting)
+      if (waiting) {
+        waiting.folderTried = true
+        root.send(waiting)
+      }
     }
+  }
+  // Said once, and only with the line in place (without it, look.lua is
+  // never read): the line may load an older look at the next reload.
+  function lookFileFailed(why) {
+    console.warn("tracery: couldn't write " + root.lookPath + " (" + why + ")")
+    var line = root.startupLineState()
+    if (line !== "ours" && line !== "theirs") return
+    root.notifyOnce("look-file", "Tracery couldn't write its look file",
+      root.lookPath + ": " + why + ". The startup line may load an older look at Hyprland's next reload.")
   }
   property var reloadAfterFolder: null
   // Settings unreadable before anything was applied in this run: Hyprland
@@ -785,7 +806,7 @@ Item {
   function send(request) {
     // A reload that empties the line's file waits for this copy to have
     // made that file's folder, so the line can't load the old look.
-    if (request.kind === "reload" && typeof request.lookText === "string" && !root.lookFolderReady) {
+    if (request.kind === "reload" && typeof request.lookText === "string" && !root.lookFolderReady && !request.folderTried) {
       root.reloadAfterFolder = request
       root.writeLookFile(request.lookText)
       if (!lookFolder.running) lookFolder.running = true
@@ -1147,7 +1168,38 @@ Item {
       root.readStatus()
       return
     }
+    // The line is in place but didn't load the look in this reload:
+    // Hyprland refused the config (a syntax error keeps the old state,
+    // Tracery's look in it) or the config failed before the line. Its
+    // errors are listed now, and an eval would empty that list, which the
+    // line is there to keep: with errors listed, Tracery waits for a reload
+    // that works (read with `configerrors`, which leaves the list alone).
+    var line = root.startupLineState()
+    if (line === "ours" || line === "theirs") {
+      if (!configErrorsCheck.running) configErrorsCheck.running = true
+      return
+    }
     root.applyLook("config reloaded")
+  }
+  Process {
+    id: configErrorsCheck
+    command: ["timeout", "3", "hyprctl", "-j", "configerrors"]
+    stdout: StdioCollector { id: configErrorsOut }
+    onExited: {
+      var errors = []
+      try {
+        errors = JSON.parse(String(configErrorsOut.text || "")).filter(function(e) { return typeof e === "string" && e.trim() !== "" })
+      } catch (e) {
+        errors = []
+      }
+      if (errors.length === 0) {
+        root.applyLook("config reloaded")
+        return
+      }
+      console.log("tracery: Hyprland's config has errors and the startup line didn't run; waiting for a reload that works")
+      root.applyState = "waiting"
+      root.statusText = "Hyprland's config has errors (hyprctl configerrors), so the startup line didn't run: Tracery waits for a reload that works and leaves the errors listed"
+    }
   }
 
   // Opens the panel through Omarchy's shell (a plugin may summon its own).
@@ -1314,8 +1366,10 @@ Item {
   // (A moment first: an apply this instance sent just before may still be
   // landing, and the check must see it.)
   // How long a teardown waits for a new Tracery to take over, in quarter
-  // seconds: 3 s (a plugin reload takes well under 1, a shell restart 1-2).
-  // Tests shorten it.
+  // seconds: 3 s (a plugin reload takes well under 1). A shell restart can
+  // take much longer (Omarchy's waits for the old shell to exit, then for
+  // every plugin to load), so a teardown whose shell has exited doesn't
+  // reload at all. Tests shorten it.
   readonly property int takeoverChecks: {
     var n = parseInt(Quickshell.env("TRACERY_TAKEOVER_CHECKS") || "", 10)
     return isFinite(n) && n >= 0 && n <= 400 ? n : 12
@@ -1329,12 +1383,17 @@ Item {
   }
   function undoOnTeardown() {
     Quickshell.execDetached(["sh", "-c",
-    "exec 9>\"$1/lock\"; flock -w 2 9; t=; read -r t p < \"$1/running\" 2>/dev/null; [ \"$t\" = \"$2\" ] && rm -f \"$1/running\"; exec 9>&-; sleep 0.2; "
+    "exec 9>\"$1/lock\"; flock -w 2 9; t=; sp=; read -r t p < \"$1/running\" 2>/dev/null; [ \"$t\" = \"$2\" ] && { rm -f \"$1/running\"; sp=$p; }; exec 9>&-; sleep 0.2; "
     // A new Tracery taking over (a shell restart, a plugin update: its own
     // marker, a new token) keeps the look: no reload, no flash of Omarchy's
     // look. Only when none comes is Tracery really off.
     + "n=0; while [ \"$n\" -lt \"$4\" ]; do t=; read -r t p < \"$1/running\" 2>/dev/null; "
     + "[ -n \"$t\" ] && [ \"$t\" != \"$2\" ] && exit 0; sleep 0.25; n=$((n + 1)); done; "
+    // The shell itself has exited (a restart, a logout): no reload. The
+    // next copy, if any, applies its own look; with none, the look goes at
+    // Hyprland's next reload, as after a crash. Only a plugin turned off or
+    // removed in a shell that lives on reloads.
+    + "[ -n \"$sp\" ] && [ ! -d \"/proc/$sp\" ] && exit 0; "
     // Nothing of Tracery's in Hyprland by its status file: no repl at all,
     // which would empty Hyprland's config errors.
     + "s=; read -r s < \"$1/status\" 2>/dev/null; case \"$s\" in \"\"|\"applied 0\"|\"applied 0,\"*) exit 0 ;; esac; "
@@ -1349,6 +1408,7 @@ Item {
     // said.
     + "sh -c \"$3\" && { n=0; while [ \"$n\" -lt $(($4 * 5)) ]; do t=; read -r t p < \"$1/running\" 2>/dev/null; "
     + "[ -n \"$t\" ] && [ \"$t\" != \"$2\" ] && exit 0; sleep 0.25; n=$((n + 1)); done; "
+    + "[ -n \"$sp\" ] && [ ! -d \"/proc/$sp\" ] && exit 0; "
     + "notify-send -a Tracery \"Tracery is off; its look stays for now\" "
     + "\"Hyprland's reloads are held (an Omarchy update, or auto-reload switched off), so the look goes at Hyprland's next reload.\"; exit 0; }; "
     + "timeout 3 hyprctl reload >/dev/null 2>&1; sleep 0.3; "

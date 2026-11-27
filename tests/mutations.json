@@ -135,8 +135,8 @@
   {
     "name": "no-reapply-after-reload",
     "file": "Service.qml",
-    "find": "    root.applyLook(\"config reloaded\")",
-    "replace": "",
+    "find": "    root.applyLook(\"config reloaded\")\n  }\n  Process {\n",
+    "replace": "  }\n  Process {\n",
     "why": "every config reload silently drops the look"
   },
   {
@@ -474,7 +474,7 @@
   {
     "name": "r2-widget-polls",
     "file": "BarWidget.qml",
-    "find": "    running: !root.serviceReady\n",
+    "find": "    running: !root.serviceReady && root.lookups < 64\n",
     "replace": "    running: true\n",
     "why": "the widget keeps looking for the service every 250 ms forever (rule 10)"
   },
@@ -881,7 +881,7 @@
   {
     "name": "r4-overwrite-silent",
     "file": "Panel.qml",
-    "find": "    if (trimmed !== Looks.KEPT && root.profileList.indexOf(trimmed) >= 0 && root.overwriteAsked !== trimmed) {\n",
+    "find": "    if (trimmed !== Looks.KEPT && root.profileList.indexOf(trimmed) >= 0) {\n",
     "replace": "    if (false) {\n",
     "why": "a taken name is replaced without asking (R4-F2)"
   },
@@ -937,8 +937,8 @@
   {
     "name": "r5-held-no-longer-wait",
     "file": "Service.qml",
-    "find": "    + \"[ -n \\\"$t\\\" ] && [ \\\"$t\\\" != \\\"$2\\\" ] && exit 0; sleep 0.25; n=$((n + 1)); done; \"\n    + \"notify-send",
-    "replace": "    + \"sleep 0.25; n=$((n + 1)); done; \"\n    + \"notify-send",
+    "find": "    + \"[ -n \\\"$t\\\" ] && [ \\\"$t\\\" != \\\"$2\\\" ] && exit 0; sleep 0.25; n=$((n + 1)); done; \"\n    + \"[ -n \\\"$sp\\\" ] && [ ! -d \\\"/proc/$sp\\\" ] && exit 0; \"\n    + \"notify-send",
+    "replace": "    + \"sleep 0.25; n=$((n + 1)); done; \"\n    + \"[ -n \\\"$sp\\\" ] && [ ! -d \\\"/proc/$sp\\\" ] && exit 0; \"\n    + \"notify-send",
     "why": "a shell restarted slowly while reloads are held is told Tracery is off (R5-L5)"
   },
   {
@@ -958,8 +958,8 @@
   {
     "name": "r5f-delete-unasked",
     "file": "Panel.qml",
-    "find": "    if (root.deleteAsked !== name) {\n",
-    "replace": "    if (false) {\n",
+    "find": "    root.askFirst(\"delete\", name)\n",
+    "replace": "    root.deleteProfileNow(name)\n",
     "why": "Delete removes a profile at once (R5 fit F3)"
   },
   {
@@ -996,5 +996,110 @@
     "find": "    // it (two saves in one tick lost the first).\n    blockWrites: true\n",
     "replace": "    // it (two saves in one tick lost the first).\n    blockWrites: false\n",
     "why": "two saves in one tick lose the first: the second's re-read finds the old text on disk (R5-M1; the only guard since the `writing` flag was dropped)"
+  },
+  {
+    "name": "r6-folder-retry-loop",
+    "file": "Service.qml",
+    "find": " && !request.folderTried) {",
+    "replace": ") {",
+    "why": "R6-M1: an uncreatable state folder spins mkdir for ever and the reload never goes"
+  },
+  {
+    "name": "r6-look-file-unsaid",
+    "file": "Service.qml",
+    "find": "    root.notifyOnce(\"look-file\",",
+    "replace": "    if (false) root.notifyOnce(\"look-file\",",
+    "why": "R6-L2: a look file that can't be written is only logged, with the line in place"
+  },
+  {
+    "name": "r6-refused-reload-evals",
+    "file": "Service.qml",
+    "find": "      if (errors.length === 0) {\n",
+    "replace": "      if (true) {\n",
+    "why": "R6-M2: a reload the line couldn't load past still gets an eval, emptying configerrors"
+  },
+  {
+    "name": "r6-failed-save-said-saved",
+    "file": "Service.qml",
+    "find": "    if (root.saveError !== \"\") return \"not saved: \" + root.settingsPath + \": \" + root.saveError\n",
+    "replace": "",
+    "why": "R6-L1: a failed save answers saved, and icon show puts the widget back on it"
+  },
+  {
+    "name": "r6-shell-gone-reloads",
+    "file": "Service.qml",
+    "find": "    + \"[ -n \\\"$sp\\\" ] && [ ! -d \\\"/proc/$sp\\\" ] && exit 0; \"\n    // Nothing of Tracery's in Hyprland",
+    "replace": "    // Nothing of Tracery's in Hyprland",
+    "why": "R6-F2: a clean shell quit reloads Hyprland (a flash at every shell restart)"
+  },
+  {
+    "name": "r6-indented-return-added",
+    "file": "StartupLine.js",
+    "find": "    if (depth <= 0) return /^return\\b/.test(line)\n",
+    "replace": "    if (depth <= 0) return /^return\\b/.test(lines[i])\n",
+    "why": "R6-L3: an indented top-level return takes the block after it, and looknfeel.lua stops compiling"
+  },
+  {
+    "name": "r6-borderless-dressed",
+    "file": "Generator.js",
+    "find": "    BORDERLESS_TAGS.forEach(function(tag) {",
+    "replace": "    [].forEach(function(tag) {",
+    "why": "R6-F1: the floating border dresses Omarchy's PiP and Sash-maximized windows"
+  },
+  {
+    "name": "r6-apps-rows-remade",
+    "file": "Panel.qml",
+    "find": "              model: root.s ? root.s.apps.length : 0\n",
+    "replace": "              model: root.s ? root.s.apps.map(function(a, i) { return i }) : []\n",
+    "why": "R6-F4: every save remakes the app rows, and the focus in one is lost"
+  },
+  {
+    "name": "r6-esc-closes-over-confirm",
+    "file": "Panel.qml",
+    "find": "      Keys.onEscapePressed: if (root.confirmAction) root.answerConfirm(false); else root.dismiss()\n",
+    "replace": "      Keys.onEscapePressed: root.dismiss()\n",
+    "why": "R6-F5: Esc on the confirm dialog closes the panel instead of cancelling"
+  },
+  {
+    "name": "r6-lastgood-not-emptied",
+    "file": "Service.qml",
+    "find": "        root.lastGoodCode = \"\"\n      }\n      root.reloadPending = true",
+    "replace": "      }\n      root.reloadPending = true",
+    "why": "round 5 nit: a refused smaller look brings back the bigger one the user just reduced"
+  },
+  {
+    "name": "fit6-shadow-check-always",
+    "file": "Service.qml",
+    "find": "&& root.stylesShadow()) floatingChanged.restart()",
+    "replace": "&& true) floatingChanged.restart()",
+    "why": "cost: a shadow check for every window opened, shadow styled or not"
+  },
+  {
+    "name": "fit6-shelljson-xdg",
+    "file": "Service.qml",
+    "find": "    path: Quickshell.env(\"HOME\") + \"/.config/omarchy/shell.json\"",
+    "replace": "    path: (Quickshell.env(\"XDG_CONFIG_HOME\") || (Quickshell.env(\"HOME\") + \"/.config\")) + \"/omarchy/shell.json\"",
+    "why": "R2-G5: shell.json read from XDG_CONFIG_HOME, where Omarchy doesn't keep it"
+  },
+  {
+    "name": "fit6-warning-ignores-object-entries",
+    "file": "Service.qml",
+    "find": "(entry && typeof entry === \"object\" ? entry.id : \"\")",
+    "replace": "\"\"",
+    "why": "a plugins entry with inline settings (an object) read as Tracery missing: a wrong warning"
+  },
+  {
+    "name": "fit6-icon-keeps-height",
+    "file": "BarWidget.qml",
+    "find": "  implicitHeight: showIcon ? button.implicitHeight : 0\n",
+    "replace": "  implicitHeight: button.implicitHeight\n",
+    "why": "the hidden icon keeps its height (a slot on a vertical bar)"
+  },
+  {
+    "name": "fit6-try-hold-fixed",
+    "file": "Service.qml",
+    "find": "    root.tryHold = spring ? Math.min(2, root.settings.motion.duration * 1.6 + 0.15) : 0.7\n",
+    "replace": "    root.tryHold = 0.7\n",
+    "why": "Try it puts a window back before a slow spring has settled"
   }
 ]

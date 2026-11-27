@@ -129,6 +129,22 @@ test("a border of their own for floating windows: one rule on Omarchy's tag", ()
   assert.strictEqual(r.config["general.border_size"], 2, "tiled windows keep Omarchy's border")
 })
 
+test("the floating border leaves windows other rules keep borderless alone (Omarchy's PiP, Sash's maximized)", () => {
+  const s = look({ "floating.border.same": false, "floating.border.width": 4 })
+  const r = steps(s, { HOME: home() })
+  const border = r.rule_order.indexOf("tracery-floating-border")
+  assert.ok(border >= 0)
+  for (const tag of ["pip", "sash-maximized"]) {
+    const name = "tracery-floating-border-keep-" + tag
+    assert.deepStrictEqual(r.rules[name], { match: { tag }, effects: [{ border_size: 0 }] })
+    assert.ok(r.rule_order.indexOf(name) > border, name + " comes after the floating border: in Hyprland the last rule wins")
+  }
+  const gaps = steps(s, { HOME: home(["window-no-gaps"]) })
+  assert.strictEqual(gaps.rules["tracery-floating-border-keep-pip"], undefined, "stands down with the border (No Gaps)")
+  const plain = steps(look({ "tiled.border.enabled": true }), { HOME: home() })
+  assert.deepStrictEqual(Object.keys(plain.rules || {}).filter((n) => n.startsWith("tracery-")), [], "no rules without a floating border")
+})
+
 test("an unchanged rule isn't made again (Hyprland would append its effects)", () => {
   const s = look({ "floating.border.same": false, "floating.border.width": 4 })
   const r = run(["dofile:" + OMARCHY_LOOK, "eval:" + writeChunk(chunk(s)), "eval:" + writeChunk(chunk(s))], { HOME: home() })

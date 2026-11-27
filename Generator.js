@@ -68,6 +68,11 @@ var TOGGLES = { animationsOff: "no-animations", noGaps: "window-no-gaps" }
 // (default/hypr/workspace-modes.lua).
 var FLOATING_TAG = "omarchy-floating-workspace"
 
+// Tags whose windows other rules keep borderless, which the floating border
+// leaves alone: Omarchy's picture-in-picture (default/hypr/apps/pip.lua)
+// and Sash's maximized windows. Re-check at each Omarchy update.
+var BORDERLESS_TAGS = ["pip", "sash-maximized"]
+
 // Theme colour names (Settings.PALETTE), checked again here.
 var PALETTE = [
   "accent", "selection", "muted",
@@ -307,6 +312,15 @@ function plan(settings, env) {
       args: { name: "tracery-floating-border", match: match,
         border_size: int(fBorder.width, 0, 10, 2),
         border_color: gradient(fBorder.colors, null, int(fBorder.angle, 0, 359, 45), "active") } })
+    // Windows other rules keep borderless stay so: in Hyprland the rule
+    // registered last wins, and Tracery's come after the whole config.
+    // Omarchy's picture-in-picture windows (its `pip` tag) and Sash's
+    // maximized windows. By tag only (rule 1: no titles), so Omarchy's
+    // title-matched Meet and Hermes HUD windows do get the border.
+    BORDERLESS_TAGS.forEach(function(tag) {
+      steps.push({ key: "rule:floating-border-keep-" + tag, unless: [TOGGLES.noGaps], kind: "rule",
+        args: { name: "tracery-floating-border-keep-" + tag, match: { tag: tag }, border_size: 0 } })
+    })
   }
   // Floating windows never dim.
   if (dimOn && fDim.same === false) {

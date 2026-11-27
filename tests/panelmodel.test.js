@@ -22,10 +22,19 @@ test("every choice the panel offers is one tracery.json takes, with a label", ()
   }
 })
 
-test("the always-sweeping choice says it costs battery (rule 6)", () => {
+test("the always-sweeping choice says it costs battery (rule 6), and only on windows opened from then on (R6-F3)", () => {
   for (const list of [M.SWEEPS, M.BORDER_SWEEPS]) {
     assert.match(list.find((i) => i.value === "loop").label, /battery/)
+    assert.match(list.find((i) => i.value === "loop").label, /from now on/)
   }
+})
+
+test("\"omarchy\" choices say they leave things as configured; Instant is its own choice (R6-F7)", () => {
+  assert.match(M.WORKSPACES.find((i) => i.value === "omarchy").label, /^As configured/)
+  assert.match(M.OPEN.find((i) => i.value === "omarchy").label, /^As configured/)
+  assert.strictEqual(M.WORKSPACES.find((i) => i.value === "instant").label, "Instant")
+  // For an app it does set something: Omarchy's pop-in.
+  assert.strictEqual(M.APP_OPEN.find((i) => i.value === "omarchy").label, "Omarchy's pop in")
 })
 
 test("every colour the panel offers is one tracery.json takes", () => {

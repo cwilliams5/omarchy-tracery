@@ -137,7 +137,8 @@ ShellRoot {
       // (No panel while hidden: Omarchy destroys it.)
       return JSON.stringify({ opened: !!panel && panel.opened, tab: panel ? panel.tab : "", message: panel ? panel.message : "",
         menu: panel ? panel.menuState : "", status: panel ? panel.statusLine() : "", summons: fakeShell.summons, hides: fakeShell.hides,
-        svcState: svc.applyState, card: !!find(panel, "card"), scrollY: panel ? Math.round(panel.flickItem.contentY) : -1 })
+        svcState: svc.applyState, card: !!find(panel, "card"), scrollY: panel ? Math.round(panel.flickItem.contentY) : -1,
+        confirm: (function() { var c = find(panel, "confirm"); return c && c.opened ? c.message : "" })() })
     }
     function visible(prefix: string): string { return names(panel, prefix, []).join(" ") }
     function click(name: string): string { var c = find(panel, name); if (!c) return "none"; c.clicked(); return "ok" }
@@ -197,6 +198,14 @@ ShellRoot {
       held = b; return "ok"
     }
     function letGo(): string { if (held) tc.mouseRelease(win.contentItem, held.x, held.y); held = null; return "ok" }
+    // A real click on one of the confirm dialog's buttons, by its words.
+    function confirmTap(words: string): string {
+      var c = find(panel, "confirm"); if (!c || !c.opened) return "none"
+      var hit = null
+      function walk(item) { if (hit || !item) return; if (item.text === words && item.parent && item.parent.width > 0 && item !== c) { hit = item.parent; return } var k = item.children || []; for (var i = 0; i < k.length; i++) walk(k[i]) }
+      walk(c); if (!hit) return "none"
+      var at = centre(hit); tc.mouseMove(win.contentItem, at.x, at.y); tc.wait(100); tc.mouseClick(win.contentItem, at.x, at.y); return "ok"
+    }
     function type(text: string): string { for (var i = 0; i < text.length; i++) tc.keyClick(text.charAt(i)); return "ok" }
     function scrollTo(y: int): string { panel.flickItem.contentY = y; return "ok" }
     function scrolls(): string { return String(panel.scrolls) }
@@ -204,9 +213,12 @@ ShellRoot {
     function tab(): string { tc.keyClick(Qt.Key_Tab); var f = win.activeFocusItem; return f ? String(f.objectName) : "" }
     function key(k: string): string {
       if (k === "clear") { tc.keyClick(Qt.Key_Backspace, Qt.ControlModifier); return "ok" }
-      tc.keyClick(k === "right" ? Qt.Key_Right : k === "left" ? Qt.Key_Left : k === "esc" ? Qt.Key_Escape : k); return "ok"
+      tc.keyClick(k === "right" ? Qt.Key_Right : k === "left" ? Qt.Key_Left : k === "esc" ? Qt.Key_Escape : k === "enter" ? Qt.Key_Return : k); return "ok"
     }
     function focused(): string { var f = win.activeFocusItem; return f ? String(f.objectName) : "" }
+    // What has the focus: its name, "(unnamed)" for a control without one,
+    // or "(none)" when nothing has it.
+    function focusName(): string { var f = win.activeFocusItem; return !f ? "(none)" : (f.objectName ? String(f.objectName) : "(unnamed)") }
     // Whether the focused control is inside the card's visible part.
     function focusInView(): string {
       var f = win.activeFocusItem; if (!f) return "none"
@@ -272,7 +284,7 @@ printf '%s\n' "$(jq '.tiled.glow.colors = ["accent", "red"]' "$cfg")" > "$cfg"; 
 check "a gradient set by hand shows as 'Your own', unchanged" "$(pt value choice:tiled.glow.colors),$(file .tiled.glow.colors)" 'custom,["accent","red"]'
 pt pick choice:tiled.glow.colors accent >/dev/null; sleep 0.4
 pt pick choice:tiled.glow.sweep loop >/dev/null; sleep 0.3
-check "the always-sweeping choice says it uses battery, and saves" "$(file .tiled.glow.sweep)" '"loop"'
+check "the always-sweeping choice saves (its label is checked in node)" "$(file .tiled.glow.sweep)" '"loop"'
 
 # Scrolling the card with the pointer over a slider scrolls; it never
 # changes the setting (R2-G1). Real wheel events, through Qt's delivery.
@@ -369,9 +381,11 @@ check "Paste adds it back under a free name" "$(ev 'Evening 2' .name),$(st .mess
 echo 'not a profile' > "$dir/clipboard"; pt tap profile-paste >/dev/null; sleep 0.8
 check "...and refuses text that isn't a profile, changing nothing" "$(file '.profiles | length'),$(st .message | cut -c1-12)" "3,Not imported"
 pt tap profile-delete >/dev/null; sleep 0.3
-check "Delete asks first (R5 fit F3)" "$(st .message | cut -c1-19),$(ev Evening .name)" 'Delete the profile ,"Evening"'
-pt tap profile-delete >/dev/null; sleep 0.4
-check "Delete takes the worn profile off the list" "$(file '[.profiles[].name] | join(",")'),$(file .profile)" '"Before the last look,Evening 2",null'
+check "Delete asks first, in Omarchy's confirm dialog (R6-F5)" "$(st .confirm),$(ev Evening .name)" 'Delete the profile “Evening”?,"Evening"'
+pt key esc >/dev/null; sleep 0.3
+check "...Esc cancels it: nothing deleted, the panel still open" "$(st .confirm),$(ev Evening .name),$(st .opened)" ',"Evening",true'
+pt tap profile-delete >/dev/null; sleep 0.3; pt confirmTap Delete >/dev/null; sleep 0.4
+check "...its Delete button takes the worn profile off the list" "$(st .confirm),$(file '[.profiles[].name] | join(",")'),$(file .profile)" ',"Before the last look,Evening 2",null'
 # Picking a profile wears nothing; Delete and Copy act on the one picked,
 # worn or not (R4-F2).
 pt slide slider:motion.duration 0.6 >/dev/null; pt esc >/dev/null; sleep 0.4; pt open >/dev/null; sleep 0.3
@@ -381,16 +395,19 @@ pt slide slider:motion.duration 0.7 >/dev/null; pt esc >/dev/null; sleep 0.4; pt
 mine=$(jq -c '[.motion, .tiled, .floating]' "$cfg"); kept=$(ev 'Before the last look' '')
 pt pick choice:profiles Spare >/dev/null; sleep 0.4
 check "picking a profile wears nothing" "$(jq -c '[.motion, .tiled, .floating]' "$cfg"),$(file .profile)" "$mine,null"
-pt tap profile-delete >/dev/null; sleep 0.2; pt tap profile-delete >/dev/null; sleep 0.4
-check "...Delete on it, not worn: gone, and the settings in use and the kept slot untouched" \
+pt tap profile-delete >/dev/null; sleep 0.3; pt key enter >/dev/null; sleep 0.4
+check "...Delete on it (confirmed with Enter), not worn: gone, and the settings in use and the kept slot untouched" \
   "$(ev Spare .name),$(jq -c '[.motion, .tiled, .floating]' "$cfg"),$([ "$(ev 'Before the last look' '')" = "$kept" ] && echo kept)" "null,$mine,kept"
-# The kept slot's name can't be typed; a taken name needs Save pressed twice.
+# The kept slot's name can't be typed; a taken name asks before replacing.
 pt tap profile-name >/dev/null; pt type "Before the last look" >/dev/null; pt tap profile-save >/dev/null; sleep 0.3
 check "the kept slot's name can't be typed for a profile" "$(st .message | cut -c1-9)" "not saved"
+e2=$(ev 'Evening 2' '')
 pt tap profile-name >/dev/null; pt key clear >/dev/null; pt type "Evening 2" >/dev/null; pt tap profile-save >/dev/null; sleep 0.3
-check "a taken name: asked first, nothing replaced" "$(st .message | cut -c1-30)" "There's already a profile call"
-pt tap profile-save >/dev/null; sleep 0.4
-check "...Save again replaces it" "$(st .message)" "Saved as “Evening 2”."
+check "a taken name: asked first, nothing replaced" "$(st .confirm | cut -c1-31),$([ "$(ev 'Evening 2' '')" = "$e2" ] && echo same)" "Replace the profile “Evening 2”,same"
+pt confirmTap Cancel >/dev/null; sleep 0.3
+check "...Cancel replaces nothing" "$(st .confirm),$([ "$(ev 'Evening 2' '')" = "$e2" ] && echo same)" ",same"
+pt tap profile-save >/dev/null; sleep 0.3; pt confirmTap Replace >/dev/null; sleep 0.4
+check "...Replace replaces it" "$(st .message)" "Saved as “Evening 2”."
 pt open >/dev/null; sleep 0.3
 
 # Try a look, fiddle, go back to one's own (R3-G2): nothing lost.
@@ -454,6 +471,13 @@ pt scrollTo 0 >/dev/null; reached=" "
 for _ in $(seq 1 160); do reached="$reached$(pt tab) "; done
 check "Tab reaches the menu row's and the line's buttons, Undo and an app's Remove" \
   "$(for n in menu line undo app-remove:0 profile-name try; do case "$reached" in *" $n "*) printf '%s,' "$n" ;; esac; done)" "menu,line,undo,app-remove:0,profile-name,try,"
+# Space on an app's switch saves and keeps the focus there: the rows aren't
+# remade by the save (R6-F4), so the next Tab goes on from it.
+pt scrollTo 0 >/dev/null
+for _ in $(seq 1 160); do [ "$(pt tab)" = "app-dim:0" ] && break; done
+pt key " " >/dev/null; sleep 0.4
+check "Space on an app's switch: saved, and the focus stays on it" "$(file '.apps[0].dim'),$(pt focused)" "true,app-dim:0"
+pt tab >/dev/null; t=$(pt focusName); check "...the next Tab goes on from there, not back to the top" "$([ "$t" != "(none)" ] && [ "$t" != looks ] && echo on)" "on"
 pt tap app-remove:0 >/dev/null; sleep 0.4
 check "Remove takes it off the list" "$(file '.apps | length')" "0"
 

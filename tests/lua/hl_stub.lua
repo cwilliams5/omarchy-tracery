@@ -311,7 +311,7 @@ M.json = json
 function M.dump(extra)
   local tree = {}
   for leaf in pairs(parents) do tree[leaf] = M.effective(leaf) end
-  local out = { tree = tree, config = M.config, errors = M.errors, curves = M.curves, rules = M.rules }
+  local out = { tree = tree, config = M.config, errors = M.errors, curves = M.curves, rules = M.rules, rule_order = M.rule_order }
   for k, v in pairs(extra or {}) do out[k] = v end
   return json(out)
 end

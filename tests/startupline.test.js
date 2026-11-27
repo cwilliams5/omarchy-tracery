@@ -17,7 +17,8 @@ const META = { version: "0.1.0" }
 let n = 0
 // A stand-in for the shell that writes the marker: a process named "qs"
 // (sleep, by another name), as the line checks /proc/<pid>/comm.
-const { spawn } = require("node:child_process")
+const { spawn, spawnSync } = require("node:child_process")
+const os = require("node:os")
 const qsLink = path.join(scratch, "qs")
 fs.symlinkSync("/usr/bin/sleep", qsLink)
 const shell = spawn(qsLink, ["600"], { stdio: "ignore" })
@@ -203,6 +204,19 @@ test("a looknfeel.lua with a multi-line top-level return is refused too (R4-M1)"
   }
   // A return inside a function (indented) is no top-level return.
   assert.strictEqual(L.add("local function f()\n  return 1\nend\nhl.config({})\n").ok, true)
+})
+
+test("an indented top-level return is refused too (R6-L3), and a file it adds to still compiles", () => {
+  for (const text of ["local M = {}\nM.x = 1\n  return {\n    a = M.x,\n  }\n", "local x = 1\n  return x\n", "  return {\n  f = function() return 1 end,\n}\n"]) {
+    assert.strictEqual(L.add(text).ok, false, JSON.stringify(text))
+  }
+  for (const text of ["hl.config({\n  decoration = { rounding = 4 },\n})\n", "local function f()\n  return 1\nend\nhl.config({ general = { gaps_in = f() } })\n", "hl.config({ a = 1 })\n-- } a note\n"]) {
+    const r = L.add(text)
+    assert.strictEqual(r.ok, true, JSON.stringify(text))
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "tracery-line-")), "looknfeel.lua")
+    fs.writeFileSync(file, r.text)
+    assert.strictEqual(spawnSync("luac5.5", ["-p", file]).status, 0, "compiles: " + JSON.stringify(text))
+  }
 })
 
 test("each load's note has a nonce of its own (R5-L2)", () => {

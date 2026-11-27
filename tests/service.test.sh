@@ -139,7 +139,7 @@ ShellRoot {
       return JSON.stringify({ loaded: true, version: svc.version, state: svc.applyState, status: svc.statusText,
         problem: svc.settingsProblem, settingsError: svc.settingsError, saveError: svc.saveError,
         hasSettings: svc.settings !== null, moves: svc.settings ? svc.settings.motion.moves : "", open: svc.settings ? svc.settings.motion.open : "",
-        notes: svc.notes.length, lastGood: svc.lastGoodCode.length })
+        notes: svc.notes.length, lastGood: svc.lastGoodCode.length, tryHold: svc.tryHold })
     }
     function service(on: bool): string { svcLoader.active = on; return String(!!svc) }
     function reloaded(): string { svc.configReloaded(); return "ok" }
@@ -331,13 +331,19 @@ before=$(grep -c "settings file has a problem" "$dir/calls.txt")
 text=$(cat "$cfg"); printf '{"motion": ' > "$cfg"; sleep 0.15; printf '%s\n' "$text" > "$cfg"; settle 1
 check "a half-written save doesn't notify" "$(( $(grep -c "settings file has a problem" "$dir/calls.txt") - before ))" "0"
 
-# A failed save: rolled back to what's on disk, and said.
+# A failed save: rolled back to what's on disk, and said at once (writes
+# block), so nothing that depends on it follows (R6-L1).
+tt setting icon false >/dev/null; settle 0.4
 chmod 444 "$cfg"; chmod 555 "$home/.config/omarchy"
-check "a save that fails..." "$(tt setting motion.open '"grow"')" "saved"
+check "a save that fails answers not saved" "$(tt setting motion.open '"grow"' | cut -c1-9)" "not saved"
 settle 0.4
 check "...rolls back and says so" "$(st '.saveError | test("couldn.t be saved")'),$(file .motion.open)" 'true,"slide"'
 check "...memory too: the look in use is what's on disk" "$(st .open)" "slide"
+p0=$(calls 'omarchy-shell shell putBarWidget')
+shown=$(tt iconShow | cut -c1-9); settle 0.4
+check "...icon show on it: not saved, and the widget isn't put back on the bar" "$shown,$(( $(calls 'omarchy-shell shell putBarWidget') - p0 )),$(file .icon)" "not saved,0,false"
 chmod 755 "$home/.config/omarchy"; chmod 644 "$cfg"
+tt setting icon true >/dev/null; settle 0.4
 tt setting motion.open '"grow"' >/dev/null; settle 0.4
 check "...until a save works" "$(st .saveError),$(file .motion.open)" ',"grow"'
 
@@ -443,8 +449,10 @@ ipc deleteProfile 'Before the last look' >/dev/null; settle 0.4
 
 # Try it (C3): the focused window, maximized and back, by address; never a
 # fullscreen window; an address that isn't hex never reaches the Lua.
+ipc set motion.moves '"spring"' >/dev/null; ipc set motion.duration 0.4 >/dev/null; settle 0.6
 echo '{"address": "0x55d0e8c1a2b0", "fullscreen": 0}' > "$dir/active-window"; rm -f "$dir/dispatches.txt"
 check "tryMotion" "$(ipc tryMotion)" "trying"
+check "...held as long as the spring takes to settle (0.4 s: 0.79 s), not a fixed time" "$(st '.tryHold * 100 | round')" "79"
 settle 2.4
 check "...the focused window is maximized and put back, by its address (set, then unset)" \
   "$(sed -n 's/.*action = "\([a-z]*\)", window = "address:0x55d0e8c1a2b0".*/\1/p' "$dir/dispatches.txt" 2>/dev/null | tr '\n' ,)" "set,unset,"
@@ -489,6 +497,11 @@ rm -f "$dir/run/tracery/shadow"; echo '16|3|35000000 0deg' > "$dir/shadow-live";
 tt event openwindow >/dev/null; settle 0.9
 check "...no record (the shadow step stood down or is missing): nothing sent" "$(( $(evals) - n ))" "0"
 rm -f "$dir/shadow-live"
+# No shadow styled: no shadow check at all when a window opens (the cost
+# is only for those who style it).
+printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 0.9; b0=$(calls 'hyprctl --batch')
+tt event openwindow >/dev/null; settle 0.6
+check "no shadow styled: a window opening costs no shadow check" "$(( $(calls 'hyprctl --batch') - b0 ))" "0"
 # A window Hyprland maximized (fullscreen 1): not tried, called maximized.
 echo '{"address": "0x1a", "fullscreen": 1, "floating": false}' > "$dir/active-window"; rm -f "$dir/dispatches.txt"; m0=$(grep -c 'The focused window is maximized' "$dir/calls.txt")
 ipc tryMotion >/dev/null; settle 1.2
@@ -593,9 +606,47 @@ check "...no note from the line (it isn't there): applied as before" "$(( $(eval
 mkdir -p "$home/.config/hypr"; cp /usr/share/omarchy/config/hypr/looknfeel.lua "$home/.config/hypr/looknfeel.lua"; cp "$home/.config/hypr/looknfeel.lua" "$dir/lnf-before"
 check "line add: the block goes at the end of looknfeel.lua, with a backup" "$(ipc line add),$(sleep 0.4; tail -1 "$home/.config/hypr/looknfeel.lua"),$(cmp -s "$dir/lnf-before" "$home/.local/state/tracery/backups/looknfeel.lua" && echo backup),$(ls "$home/.config/hypr" | grep -c backup)" "added,-- <<< tracery <<<,backup,0"
 check "...line state says ours; adding again changes nothing" "$(ipc line state),$(ipc line add)" "ours,already there"
+# With the line in place, a reload it didn't load (Hyprland refused the
+# config, or it failed before the line): with config errors listed, nothing
+# is sent, which would empty that list (R6-M2); with none, applied.
+rm -f "$dir/run/tracery/loaded"; echo '["hyprland.lua:3: unexpected symbol near ("]' > "$dir/config-errors"; n=$(evals)
+tt reloaded >/dev/null; settle 0.6
+check "with the line, a reload it didn't load and config errors listed: nothing sent, waiting, said" \
+  "$(( $(evals) - n )),$(st .state),$(st '.status | test("config has errors")')" "0,waiting,true"
+rm -f "$dir/config-errors"; tt reloaded >/dev/null; settle 0.6
+check "...the errors gone at the next reload: applied" "$(( $(evals) - n )),$(st .state)" "1,applied"
+# A look file that can't be written, with the line in place: said once
+# (the line may load an older look: R6-L2).
+chmod 555 "$home/.local/state/tracery"
+printf '{"motion": {"moves": "spring", "workspaces": "fade"}}\n' > "$cfg"; settle 0.9
+printf '{"motion": {"moves": "spring", "workspaces": "slidefade"}}\n' > "$cfg"; settle 0.9
+check "with the line, a look file that can't be written: said, once" "$(grep -c "couldn't write its look file" "$dir/calls.txt")" "1"
+chmod 755 "$home/.local/state/tracery"
+printf '{"motion": {"moves": "spring", "workspaces": "slide"}}\n' > "$cfg"; settle 0.9
 echo "line $sig $(date +%s)" > "$dir/run/tracery/loaded"
 check "line remove: looknfeel.lua is byte for byte what it was" "$(ipc line remove),$(sleep 0.4; cmp -s "$dir/lnf-before" "$home/.config/hypr/looknfeel.lua" && echo same)" "removed,same"
 check "...and the line's last note goes with it (the next reload doesn't read it as fresh: R4-L1)" "$(cat "$dir/run/tracery/loaded")" ""
+# A state folder that can't be made (a file in its place): a reload that
+# takes something off is still sent, once, and the shell doesn't spin on
+# mkdir (R6-M1).
+tt service false >/dev/null; settle 1.2
+mv "$home/.local/state/tracery" "$dir/state-saved"; : > "$home/.local/state/tracery"
+tt service true >/dev/null; settle 1.2
+echo 'error: tracery: reload needed' > "$dir/reply-eval"; r=$(calls 'hyprctl reload')
+printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 1.5
+check "a state folder that can't be made: the reload that takes something off is still sent, once" "$(( $(calls 'hyprctl reload') - r ))" "1"
+rm -f "$dir/reply-eval" "$home/.local/state/tracery"; mv "$dir/state-saved" "$home/.local/state/tracery"
+tt reloaded >/dev/null; settle 0.6
+# A smaller look refused right after the reload that took the bigger one
+# off: the bigger one (just reduced) doesn't stand in for it; Omarchy's does.
+printf '{"motion": {"moves": "spring", "workspaces": "slide"}}\n' > "$cfg"; settle 0.9
+echo 'error: tracery: reload needed' > "$dir/reply-eval"
+printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 0.9
+o0=$(grep -c "Omarchy's look is shown meanwhile" "$dir/calls.txt"); l0=$(grep -c "The last look that worked is shown meanwhile" "$dir/calls.txt")
+echo 'error: hl.animation: a style refused for this test' > "$dir/reply-eval"; tt reloaded >/dev/null; settle 0.6
+check "a smaller look refused after the reload that took the bigger one off: Omarchy's look stands in, not the bigger one" \
+  "$(( $(grep -c "Omarchy's look is shown meanwhile" "$dir/calls.txt") - o0 )),$(( $(grep -c "The last look that worked is shown meanwhile" "$dir/calls.txt") - l0 ))" "1,0"
+rm -f "$dir/reply-eval"; tt reloaded >/dev/null; settle 0.6
 
 # Round 2 regressions (docs/PLAN.md, R2).
 # A refused look never reaches the startup line's file (R2-F1).

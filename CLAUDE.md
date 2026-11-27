@@ -14,14 +14,14 @@ Cody's work setup.
 Built and tested, not installed anywhere (the repo is private): phase A
 except A8 (the first deploy, with Cody), phase B's engine (border, glow
 colours, dim, floating overrides, shadow style, per-app rules, missing
-options), C1 (the panel), C2 (shipped looks), C3 (the spring editor and
-"Try it"), C4 (profiles, with clipboard export and import), C5 (the
-commands), C6 (the optional top-bar widget), C7 (the opt-in menu row and
-its marker), D (the optional startup line). Strict review rounds 1 to 5
-ran and their findings are fixed (PLAN, "Strict review, round N"); rounds
-4 and 5 found no critical or high issue. A confirming round 6 waits for
-the maintainer's go. Go-public is
-later, with Cody (LICENSE, README, the commits' author address).
+options), C1 (the panel), C2 (shipped looks; their values still to tune
+with Cody), C3 (the spring editor and "Try it"), C4 (profiles, with
+clipboard export and import), C5 (the commands), C6 (the optional top-bar
+widget), C7 (the opt-in menu row and its marker), D (the optional startup
+line). Strict review rounds 1 to 6 ran and their findings are fixed or
+recorded as accepted (PLAN, "Strict review, round N"); rounds 4, 5 and 6
+found no critical or high issue. Go-public is later, with Cody (LICENSE,
+README, the commits' author address).
 The maintainer's machine still runs Tracery's prototype, the no-plugin
 "Motion playground" (`docs/research/playground/`), which Tracery replaces
 at A8.
@@ -250,7 +250,7 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
    after `omarchy plugin remove`.) One exception, on purpose: while
    Omarchy's reload guard holds reloads (an update in progress, or one that
    replaced Hyprland's binary), the undo waits for Hyprland's next reload
-   rather than reload a compositor Omarchy is keeping still (R1-H1).
+   rather than reload a compositor Omarchy is keeping still.
 4. **Omarchy's switches win.** Appearance > Animations Off (the
    `no-animations` toggle), the no-gaps and corner toggles, and the theme's
    colours stay authoritative. Settings applied at runtime land *after* the
@@ -261,8 +261,10 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
    `set_up_floating`). Set colour and size, or add rules scoped by the
    floating tag.
 6. **Nothing animates forever by default.** A looping `borderangle` or
-   `glowangle` (`style = "loop"`) redraws every window edge every frame for
-   as long as you're logged in. Offer it labelled as a battery cost, off by
+   `glowangle` (`style = "loop"`) redraws the edges of every window opened
+   after it's applied, every frame, while they're open (Hyprland starts the
+   loop when a window maps, `Window.cpp` `onMap`, so windows already open
+   only sweep once on focus). Offer it labelled as a battery cost, off by
    default; the default sweep is `once`.
 7. **Check an option exists before using it,** and skip a missing one with
    one notification (Sash rule 2). Hyprland 0.57 is already out and renames
@@ -289,7 +291,7 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   key's last good value, or its default at start-up, and pauses saving)
   and notes (unknown keys, kept on save). An unreadable file gives nothing
   to apply: the look in Hyprland stays as it was (Omarchy's, at start-up,
-  when the startup line's file is emptied too, R4-L3).
+  when the startup line's file is emptied too).
 - **`Generator.js`** turns the values into a *plan* (curves, then steps:
   each an animation leaf or an option group, with the toggles that make it
   stand down) and the plan into one Lua chunk. Only "omarchy" choices add
@@ -313,7 +315,9 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   `tracery.json` settles (250 ms after a change). An empty look is never
   sent when nothing of Tracery's is in Hyprland (the last look applied was
   empty, or the status file is missing or says `applied 0`: the runtime
-  folder is new at each login), so with nothing set Tracery never evals and
+  folder is usually new at each login; a lingering user session keeps it,
+  and what's left then costs one extra eval at most), so with nothing set
+  Tracery never evals and
   Hyprland's config errors stay listed. "ok" means applied (it then reads the status file, not a
   `repl`, which would empty `hyprctl configerrors`); "reload needed" means
   a reload, and the `configreloaded` that follows applies the smaller look
@@ -326,16 +330,20 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   guard's state file exists). Three unanswered requests in a row, or a
   reload that fails, are notified once. On destruction (plugin off or
   removed, shell restart) it waits 200 ms (an apply in flight), then up to
-  3 s for a new copy's marker (a shell restart or plugin update: the new
-  copy keeps the look, no reload, no flash), then, unless the status file
+  3 s for a new copy's marker (a plugin update: the new copy keeps the
+  look, no reload, no flash). If the shell itself has exited by then (a
+  restart: Omarchy's waits for the old shell to exit before starting the
+  next, which may take ten seconds or more to load its plugins; a
+  logout), it stops there: no reload, the next copy applies its own look.
+  Otherwise (Tracery turned off or removed in a shell that lives on),
+  unless the status file
   says nothing is applied, reloads Hyprland only if the `tracery` global
   sets something, and not past the guard; when the guard holds reloads it
   waits 15 s more for a new copy (an update restarting the shell; no
   reload could happen anyway), then says the look stays until the next
   reload, as it does when Hyprland doesn't answer. After its reload it
   reads `hyprctl configerrors` (which leaves the list as it is) and says
-  so if the config has errors: a refused reload keeps the old look (R2-F6,
-  R5-L1).
+  so if the config has errors: a refused reload keeps the old look.
   A hyprctl that can't start (Quickshell sends no "exited") is caught by a
   7 s watchdog, and a look over 120 KB (one argument; Linux's limit is
   128 KiB) is refused, not sent. Rule fingerprints are hashes.
@@ -356,31 +364,39 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   which the service writes from the last look Hyprland took (never from a
   refused one): the same chunk, run in `pcall` (an error at config load
   would stop the rest of hyprland.lua), only while Tracery's running marker
-  exists and names a live Quickshell (a crash leaves the marker; the line
-  checks the pid in `/proc`). At login the shell starts after Hyprland, so
+  exists and names a live process called `quickshell` or `qs` (a crash
+  leaves the marker; the line checks the pid in `/proc`: only a crashed
+  shell's pid taken by another Quickshell would fool it). At login the shell starts after Hyprland, so
   the first load finds no marker and the service applies the look as
   usual; the line takes over from the first reload on. It notes the look's
   fingerprint and the load's time in `$XDG_RUNTIME_DIR/tracery/loaded`
   (deleting the last load's note first); when that's fresh (5 s) and the
   current look, the service sends nothing after the reload: no eval
   (config errors stay listed across reloads; a shell start, a plugin
-  reload, a settings change or Try it still sends one), no flash of Omarchy's look, and Omarchy's
-  toggles load after it. (All of this when the line ran in that reload:
-  the note is trusted for 5 s, and each load's note carries a nonce the
-  service takes once, again only within 1.5 s for the same load's second
-  event (R5-L2); removing the line through Tracery clears it.) A
+  reload, a settings change, Try it, or the shadow styled again after a
+  window opens or floats still sends one), no flash of Omarchy's look, and
+  Omarchy's toggles load after it. (All of this when the line ran in that
+  reload: the note is trusted for 5 s, and each load's note carries a
+  nonce the service takes once, again only within 1.5 s for the same
+  load's second event; removing the line through Tracery clears it.) When
+  the line is in place but didn't run (Hyprland refused the config, a
+  syntax error, which keeps the old state; or the config failed before the
+  line), the service reads `hyprctl configerrors` (which leaves the list
+  alone): with errors listed it sends nothing and waits for a reload that
+  works, saying so in its status, so the errors stay listed for whoever
+  checks; with none, it applies as usual. A
   change that takes something away still costs
   one reload with Omarchy's look for a moment: that reload empties
-  `look.lua` first (R3-H1: the line would load the old look back), and the
+  `look.lua` first (the line would load the old look back), and the
   new look goes in by eval, then into the file. Omarchy's floating set-up
   runs after `looknfeel.lua` when a workspace is saved as floating, and
   sets its own shadow: the line styles it again on Hyprland's
-  `config.reloaded` Lua event (`hl.on`, R3-M1). A window that floats or
+  `config.reloaded` Lua event (`hl.on`). A window that floats or
   opens while Tracery styles the shadow makes the service read the shadow's
   size, power and colours (`getoption`, which leaves the error list alone)
   and compare them with the chunk's record of what it set
   (`$XDG_RUNTIME_DIR/tracery/shadow`, as Hyprland read them back): it
-  applies again only when they differ (R3-G8, R4-L2). No record (the
+  applies again only when they differ. No record (the
   shadow step stood down or is missing), no check.
 - **The panel and the widget** edit `tracery.json` only through the
   service (`setSetting`, `wearLook`, `wearProfile`, `saveProfile`,
@@ -395,13 +411,15 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   look or profile worn as it is), they're kept as the profile "Before the
   last look" (one slot, replaced each time, not counted in the 20, refused
   as a typed name); wearing that profile over settings of one's own swaps
-  the two (R3-G2). So the last hand tuning a click replaced is always
+  the two. So the last hand tuning a click replaced is always
   there; an older one isn't (tune, wear a look, tune again, wear another:
   the first tuning is gone). Any change to motion, tiled or floating drops
   the worn look's or profile's name, and a name is shown (and cycled from)
-  only while the settings match it (R4-F8). In the panel a profile is
+  only while the settings match it. In the panel a profile is
   picked, then worn, copied or deleted (none has to be worn first), and
-  Save asks before replacing a name that's taken (R4-F2). Export and import go through the clipboard (`wl-copy`;
+  Delete, and Save over a name that's taken, ask first in Omarchy's own
+  confirm dialog (`ConfirmDialog`: Cancel or Delete/Replace, by keyboard
+  or pointer). Export and import go through the clipboard (`wl-copy`;
   `wl-paste` under a 2 s deadline and a 64 KB limit) as JSON marked
   `"tracery-profile": 1`, checked like the file, keeping only what Tracery
   knows; a copy is reported once wl-copy answers. The name is typed into
@@ -410,7 +428,7 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   open style without the spring, it uses Omarchy 4.5's speeds and curve
   (`Generator.js`: 3.79/4.1/1.49, easeOutQuint), since Lua can't read an
   animation leaf back. Omarchy's `main` retunes every duration: re-check at
-  each Omarchy update (PLAN E2; R1-L4, R5 fit F7).
+  each Omarchy update (PLAN E2).
 - **Three ways back** overlap on purpose: Undo (one step, this session),
   the profile "Before the last look" (the last settings of one's own a look
   replaced, kept in the file), and profiles saved by name.
@@ -421,32 +439,34 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   "maximized", action = "set"|"unset", window = "address:..." })`); a
   floating one is moved 80 px and back (`hl.dsp.window.move({ x, y = 0,
   relative = true, ... })`), since Sash takes a maximize on a floating
-  workspace over, without motion (R4-F4). The address is checked to be
+  workspace over, without motion. The address is checked to be
   hex; the command that puts the window back is kept until it's sent, so
   a teardown in between, a `set` with no answer or the watchdog send it.
   Never a fullscreen or maximized window (Sash's `sash-maximized` tag:
-  moving it is Sash's drag-to-restore, R5-M2); nothing without a focused
+  moving it is Sash's drag-to-restore); nothing without a focused
   one; a failed put-back is said.
 - **`tracery.json` is written with blocking writes,** so the re-read
   before each save finds the last save on disk: with asynchronous writes a
   second save straight after a first found the old text and reverted the
-  first (R5-M1).
+  first.
 - **`look.lua` has one writer** (a blocking file write, so the emptied file
-  is in place before the reload that follows it, R4-L5; its folder is made
-  at start, and that reload waits for it, R5-L4); the running
+  is in place before the reload that follows it; its folder is made
+  at start, and that reload waits for it, once: a folder that can't be
+  made holds no look.lua, so the reload goes anyway; with the line in
+  place, a look file that can't be written is said once); the running
   marker is written and removed under `flock` on the runtime folder's
   lock, since a plugin reload runs the old copy's teardown and the new
   copy's start at once.
 - **The shadow check** after a window opens or floats is one `hyprctl
   --batch` of three `getoption`s (two processes), not one each.
 - **The panel** sits at the right, with nothing dimming the screen, so the
-  windows being styled stay in sight (R3-G6), its card opaque (under
+  windows being styled stay in sight, its card opaque (under
   Window Glassy the theme's background is see-through, and Omarchy blurs
   behind its own overlays only); its layer fades with the user's layer
   animation (Omarchy's own overlays opt out through layer rules in
   Omarchy's config; a plugin can't add one without editing the user's
   config or evaluating Lua); messages and the state's reasons wrap under
-  the header, which says only a few words (R4-F3); profiles are a dropdown; every button is reachable by Tab, and
+  the header, which says only a few words; profiles are a dropdown; every button is reachable by Tab, and
   what Tab reaches scrolls into view. The widget's dropdown takes the
   arrows, Enter and Tab as Omarchy's bar panels do. Backups of
   `looknfeel.lua` and the menu file (the file before Tracery's last change
@@ -554,6 +574,15 @@ Qt 6.12, 2026-11-24.
   load the titlebars plugin (`omarchy-hyprland-titlebars`, a hyprbars fork,
   `bar_part_of_window` and `bar_precedence_over_border` both true), and
   turn on shadows for those windows only.
+- **Window rules: the one registered last wins** for a property (one
+  priority; `desktop/rule/Engine.cpp` appends), and Tracery's come after
+  the whole config (by eval, or from `looknfeel.lua` before Sash's). So the
+  floating border would beat other rules' `border_size = 0`: right after
+  it, Tracery re-asserts 0 for the `pip` tag (Omarchy's picture-in-picture,
+  `default/hypr/apps/pip.lua`) and `sash-maximized` (`Generator.js`
+  `BORDERLESS_TAGS`; re-check at each Omarchy update). Omarchy's
+  title-matched borderless windows (Google Meet's PiP, Hermes's HUD) still
+  get the floating border: rule 1 keeps titles out of Tracery's rules.
 - **Hyprland 0.57.0** was released 2026-10-28; Omarchy 4.5 is still on
   0.56.2 (Arch `hyprland 0.56.2-4`).
 - **The Omarchy menu** reads `~/.config/omarchy/extensions/omarchy-menu.jsonc`

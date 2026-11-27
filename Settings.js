@@ -59,8 +59,10 @@ var SCHEMA = {
         // The same glow on unfocused windows, this much as strong (0: none).
         unfocused: { type: "number", min: 0, max: 1, digits: 2, value: 0 },
         // A sweep around the window when it gains focus. "loop" never stops:
-        // it redraws every window edge every frame for as long as you're
-        // logged in (a battery cost; the UI says so).
+        // it redraws the edges of every window opened after it's applied,
+        // every frame, while those windows are open (a battery cost; the UI
+        // says so). Hyprland starts the loop when a window opens, so windows
+        // already open only sweep once on focus.
         sweep: { type: "choice", values: ["once", "off", "loop"], value: "once" },
         sweep_time: { type: "number", min: 0.2, max: 5, digits: 1, value: 1 }
       }

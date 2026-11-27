@@ -239,11 +239,11 @@ Design notes (2026-11-25, from Hyprland 0.56.2's source, before building):
   looks wait for C4 profiles.)
 - [x] C3 The spring editor: speed and bounce sliders with a drawn curve;
   a "try it" that moves a real window once (with Cody's go on the desktop).
-  (2026-11-25: the sliders and drawn curve came with C1; "Try it" maximizes the focused window and puts it back with the motion as set, the panel stepping aside meanwhile (never a fullscreen window, the address checked to be hex). Tested offscreen (the script's dispatches, refusals) and on a real window in the nested Hyprland. Not pressed on Cody's desktop.)
+  (2026-11-25: the sliders and drawn curve came with C1; "Try it" maximizes the focused window and puts it back with the motion as set (since R4-F4 a floating window is moved 80 px and back instead; since R5-M2 a maximized one isn't tried), the panel stepping aside meanwhile (never a fullscreen window, the address checked to be hex). Tested offscreen (the script's dispatches, refusals) and on a real window in the nested Hyprland. Not pressed on Cody's desktop.)
 - [x] C4 Profiles: save, apply, export/import (import validated exactly
   like the settings file; bounded size and time if it comes from the
   clipboard, as Tricky Tiles' and Rice Bar's reviews found).
-  (2026-11-25: `profiles` in tracery.json, up to 20, checked like the settings; save, wear, delete, export to the clipboard and import from it (2 s, 64 KB, `"tracery-profile": 1`, checked like the file, a taken name gets a number). R2-G3 answered here: settings of one's own are kept as "My own settings" before a look or profile replaces them. Panel section "Your profiles"; commands in CLAUDE.md. Tests: tests/profiles.test.js, the panel test with real clicks and typing, the service test; nine mutants.)
+  (2026-11-25: `profiles` in tracery.json, up to 20, checked like the settings; save, wear, delete, export to the clipboard and import from it (2 s, 64 KB, `"tracery-profile": 1`, checked like the file, a taken name gets a number). R2-G3 answered here: settings of one's own are kept as "My own settings" (renamed "Before the last look" in R4-F2) before a look or profile replaces them. Delete and overwrite ask in Omarchy's ConfirmDialog since R6-F5. Panel section "Your profiles"; commands in CLAUDE.md. Tests: tests/profiles.test.js, the panel test with real clicks and typing, the service test; nine mutants.)
 - [x] C5 IPC: `omarchy-shell tracery status | apply | look <name> |
   nextLook | icon show|hide | open`.
   (2026-11-25: all of these, plus profiles, tryMotion, menu and line; the list is in CLAUDE.md, "How it works".)
@@ -902,6 +902,113 @@ Fit (every rice-review class holds; no critical or high):
   hold ended; the self-comparing check fixed; `tests/sash.test.sh` runs
   Try it with Sash loaded (and `mutate.js --all` runs it).
 
+## Strict review, round 6 (2026-11-26)
+
+Reports: `~/Work/tracery-review/tracery-review6-safety.md`,
+`tracery-review6-fit.md`. Reviewed tree: 58f90fb (round 5's survivors
+closed, IDs out of code comments). Meant as the confirming round.
+
+Safety (every rice-review class holds; no critical or high):
+
+- [x] R6-M1 (medium, verified offscreen): an uncreatable
+  `~/.local/state/tracery` turns "reload needed" into an endless `mkdir`
+  loop in the shell (~590 a second), the reload never sent, nothing said.
+  Fix: one folder attempt per reload; a failure sends the reload anyway
+  (no folder, no look.lua for the line to load) and is said once.
+  Fixed: the folder is tried once per reload (`folderTried`); a failure sends the reload anyway and, with the line in place, is said once. Test: service (a file in the folder's place: the reload goes, once); mutant `r6-folder-retry-loop`.
+- [x] R6-M2 (medium, verified in nested): with the startup line, a reload
+  Hyprland refuses (a syntax error) or one that fails before the line still
+  gets Tracery's eval, which empties `hyprctl configerrors`: the case the
+  line was adopted for. Fix: after a reload the line didn't load, with the
+  line in place, read `configerrors` first (read-only); when it lists
+  anything, don't eval: wait for a reload that works, and say so in the
+  status. (Fourth round touching the line's reload handling, but the
+  detection is right this time: the question is what to do when it
+  didn't run.)
+  Fixed: `configErrorsCheck` after a reload the line didn't load, with the line in place; errors listed: no eval, state "waiting" and said. Tests: service (errors listed: nothing sent; gone: applied), nested (a real syntax error in looknfeel.lua stays listed, Tracery waits; fixed: the line loads it again); mutants `r6-refused-reload-evals`, `no-reapply-after-reload` repointed.
+- [x] R6-L1 (low, verified): `change()` says "saved" for a write that
+  failed (read-only tracery.json), and `icon show` puts the widget back on
+  that word; `service.test.sh` pinned "saved". Fix: blocking writes report
+  the failure before `setText` returns: answer "not saved".
+  Fixed: `change()` clears `saveError` before the blocking write and answers "not saved" when it failed. Test: service (read-only tracery.json: not saved, and `icon show` puts nothing back); mutant `r6-failed-save-said-saved`.
+- [x] R6-L2 (low, read): a failed look.lua write is only logged; with the
+  line, an older look loads at every reload. Fix: said once (shared with
+  R6-M1's notice).
+  Fixed: `lookFileFailed` (a failed write or folder), said once with the line in place. Test: service (a read-only state folder with the line: said once); mutant `r6-look-file-unsaid`.
+- [x] R6-L3 (low, verified): `line add` still breaks a looknfeel.lua whose
+  top-level `return` is indented. Fix: refuse it too.
+  Fixed: the last statement is read back to where its brackets open, indented or not. Test: node (three indented returns refused; three files added to still compile with luac5.5); mutant `r6-indented-return-added`.
+- [x] R6-S claims: "names a live Quickshell" (any `quickshell`/`qs`);
+  "the runtime folder is new at each login" (usually); the shadow re-style
+  missing from what still evals with the line; "fully fixed with the
+  line" (not for refused reloads, until R6-M2).
+  Fixed in CLAUDE.md (a live `quickshell`/`qs`; the runtime folder usually new; the shadow re-style in the list; the refused-reload behaviour) and PLAN.
+- [x] R6-S tests: `r5-icon-before-save` still survived on 58f90fb (fixed
+  meanwhile in cf1f128); `r6-lastgood-not-emptied` survives (the round 5
+  nit fix, no test); the nested "errors stay listed" check uses an error
+  that never stops the line; nothing makes a folder or file Tracery writes
+  uncreatable or read-only.
+  Done: `r6-lastgood-not-emptied` has a behaviour test (a smaller look refused after the reload: Omarchy's look stands in, not the bigger one); the nested syntax-error check; folder and file failures (R6-M1, R6-L2).
+
+Fit (every rice-review class holds; no critical or high):
+
+- [x] R6-F1 (medium on Sash setups, verified in nested): the floating
+  border's rule beats other rules' `border_size = 0` (the last rule
+  registered wins): Omarchy's PiP windows and Sash's maximized windows get
+  the border. Fix: keep-borderless rules after it, by tag (`pip`,
+  `sash-maximized`); title-matched windows (Meet PiP, Hermes HUD) aren't
+  covered (rule 1: no titles).
+  Fixed (`BORDERLESS_TAGS`, a keep rule per tag after the floating border, standing down with it). Tests: node (order, zero, No Gaps, none without the border), nested (a window tagged `pip` under a zero-border rule registered first keeps 0); mutant `r6-borderless-dressed`.
+- [x] R6-F2 (low): the 3 s takeover is marginal on a big bar, and a missed
+  takeover reloads Hyprland at every graceful shell restart. Fix: when the
+  old shell's process is gone (Omarchy's restart waits for it to exit),
+  no reload: the next copy applies its look; only a plugin turned off or
+  removed in a live shell reloads.
+  Fixed: the teardown keeps its shell's pid from the marker and, after the takeover wait (and the held wait), stops without a reload when that process is gone. Test: nested (`qs kill`: the teardown ran, no reload after 4 s, the next shell carries on); mutant `r6-shell-gone-reloads`. (A shell slower than 3 s to exit still reloads.)
+- [x] R6-F3 (low, read): "Always sweeping" loops only on windows opened
+  after it's applied (Hyprland arms the loop when a window maps). Fix: say
+  so (label, Settings.js, CLAUDE.md rule 6).
+  Fixed: the label says "windows opened from now on"; Settings.js and rule 6 say what Hyprland does. Test: node; label mutants.
+- [x] R6-F4 (low, verified): Space on an app's switch saves and loses the
+  focus (the app rows are a Repeater over a JS array, remade on every
+  save). Fix: a count-based Repeater.
+  Fixed: a count-based Repeater reading `root.s.apps[index]`. Test: panel (Tab to an app's switch, Space: saved, the focus stays, the next Tab goes on); mutant `r6-apps-rows-remade`.
+- [x] R6-F5 (low): Delete and Save confirm by "press again", the question
+  in a note that can be scrolled away. Fix: Omarchy's `ConfirmDialog`.
+  Fixed: one `confirmAction` (replacing `overwriteAsked` and `deleteAsked`), Omarchy's `ConfirmDialog` over the card, its keys routed from the key catcher, Esc cancels. Tests: panel (Esc cancels; its Delete, Cancel and Replace buttons by real clicks; Enter confirms); mutants `r6-esc-closes-over-confirm`, `r5f-delete-unasked` and `r4-overwrite-silent` repointed.
+- [x] R6-F6 (low): every plugin reload evals (empties `configerrors`), even
+  with the line. Accepted for now: nothing read-only tells a new copy that
+  Hyprland still has the current look; see "Weight" below.
+  Accepted (see above).
+- [x] R6-F7 (low): "Instant (Omarchy)" and "Pop in (Omarchy)" mean "as
+  configured". Fix: the labels.
+  Fixed: "As configured (Omarchy: instant / pop in)", and Instant as a choice of its own (the panel no longer shows the file's "instant" as Omarchy's); for an app, "Omarchy's pop in". Test: node.
+- [x] R6-F8 (low): a user who turned auto-reload off themselves has every
+  take-away change held. Accepted (R4-F5's choice; Omarchy's own
+  replaced-binary check is a possible later refinement).
+  Accepted (see above).
+- [x] R6-F9 (low, release): nothing says an update needs a shell restart.
+  For go-public / the first update (Legato 1.1's version check).
+  Left for go-public (ship-update has the version check).
+- [x] R6-F nits: Paste's message when already reading; the failed-import
+  notice unescaped; NameField has no caret (accepted); the widget's lookup
+  timer never stops; i18n (later); the kept slot's name.
+  Fixed: Paste says "Still reading" when it is; the failed-import notice escaped; the widget's lookup stops after about two minutes (mutant `r2-widget-polls` repointed). Accepted: NameField's caret, i18n (later), the kept slot's name (CLAUDE.md "Three ways back").
+- [x] R6-F claims: "a shell restart 1-2 s"; the loop's cost; a panel check's
+  name; R2-G5 unguarded; PLAN C2/C3/C4 notes stale; 20 finding IDs in
+  CLAUDE.md's "How it works".
+  Fixed: the takeover comment; the loop's cost; the panel check renamed; R2-G5 guarded (widget test with its own XDG_CONFIG_HOME); PLAN C3/C4 notes; CLAUDE.md's finding IDs taken out; C2 "values still to tune" in the status.
+- [x] R6-F tests (5 of the reviewer's 10 mutants survived): the shadow
+  check for every window; `plugins[]` object entries; shell.json read from
+  XDG_CONFIG_HOME; the hidden icon's height; Try it's hold ignoring the
+  spring.
+  Done: service (no shadow styled: no check on open; the hold follows the spring), widget (its own XDG_CONFIG_HOME, object entries, height 0); mutants `fit6-*` added. Also seen: the unmodified nested suite failed once under load (a settings save read half-written at the decoration step), passed on the rerun: the fixed sleeps again.
+- Weight (for Cody, not fixed here): "is Tracery's look in Hyprland, and is
+  it the current one?" is answered in seven places (one record written by
+  the chunk and the line would do); profiles, the kept slot and Undo had 8
+  findings across rounds, Try it 5 (dropping Undo, deferring clipboard
+  sharing, reconsidering Try it would cut the area that keeps failing).
+
 ## Findings to decide with Cody
 
 - **Decided with Cody, 2026-11-26:** the startup line stays optional for
@@ -910,8 +1017,9 @@ Fit (every rice-review class holds; no critical or high):
   it at A8 (step 5), captured in the dotfiles. The finding below is kept
   for the record.
 - **`hyprctl configerrors` can read clean while Tracery runs** (found
-  2026-11-25; partly fixed in round 1, R1-M2; fully fixed with the
-  startup line, D). Decide: offer the line as the recommended setup (the
+  2026-11-25; partly fixed in round 1, R1-M2; fixed with the
+  startup line, D, and for reloads the line couldn't load past since
+  R6-M2; a plugin reload still evals, R6-F6). Decide: offer the line as the recommended setup (the
   README and the panel say so), or only as an option. Any `hyprctl eval` empties Hyprland's error list, and
   Tracery evals ~25 ms after every reload. Hyprland's red error bar still
   shows at load, but a script or agent checking `hyprctl reload` then
@@ -963,3 +1071,10 @@ Fit (every rice-review class holds; no critical or high):
   Rerun of the four: two still survived (a count that could never match;
   a race test that only failed under load); both tests fixed, all four
   killed. Two new classes in the strict-review checklist.
+- 2026-11-26 (evening): round 6 (the confirming round): no critical or
+  high in either report; mediums R6-M1, R6-M2, R6-F1 and the lows fixed
+  with tests and mutants, two lows and one release item recorded. Weight:
+  code +~130 net lines; state: one Panel field (`confirmAction`) for two
+  removed, one Process (`configErrorsCheck`), a per-request flag
+  (`folderTried`). A small fresh review of the post-round-6 diff before
+  A8 (Cody's call), with the full mutation check (157 mutants, `--all`).

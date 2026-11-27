@@ -2,7 +2,10 @@
 // spring curve it draws. node-tested (tests/panelmodel.test.js).
 
 var WORKSPACES = [
-  { value: "omarchy", label: "Instant (Omarchy)" },
+  // "omarchy" sets nothing: whatever the config says (Omarchy's own:
+  // instant). "instant" switches the animation off whatever it says.
+  { value: "omarchy", label: "As configured (Omarchy: instant)" },
+  { value: "instant", label: "Instant" },
   { value: "slide", label: "Slide" },
   { value: "slidevert", label: "Slide up and down" },
   { value: "fade", label: "Fade" },
@@ -11,7 +14,7 @@ var WORKSPACES = [
 ]
 
 var OPEN = [
-  { value: "omarchy", label: "Pop in (Omarchy)" },
+  { value: "omarchy", label: "As configured (Omarchy: pop in)" },
   { value: "springpop", label: "Pop in on the spring" },
   { value: "bigpop", label: "Pop in from small" },
   { value: "fade", label: "Fade" },
@@ -21,7 +24,9 @@ var OPEN = [
 
 // An app's own rule sets a style only; the spring is every window's curve,
 // so "Pop in on the spring" isn't offered per app (tracery.json refuses it).
-var APP_OPEN = [{ value: "same", label: "Like other windows" }].concat(OPEN.filter(function(o) { return o.value !== "springpop" }))
+// For an app, "omarchy" sets Omarchy's pop-in on its windows.
+var APP_OPEN = [{ value: "same", label: "Like other windows" }].concat(OPEN.filter(function(o) { return o.value !== "springpop" })
+  .map(function(o) { return o.value === "omarchy" ? { value: "omarchy", label: "Omarchy's pop in" } : o }))
 
 // One colour per choice here; tracery.json takes up to three for a gradient.
 var COLORS = [
@@ -42,13 +47,13 @@ var COLORS = [
 var SWEEPS = [
   { value: "once", label: "Sweep once on focus" },
   { value: "off", label: "Still" },
-  { value: "loop", label: "Always sweeping (uses battery)" }
+  { value: "loop", label: "Always sweeping, windows opened from now on (uses battery)" }
 ]
 
 var BORDER_SWEEPS = [
   { value: "off", label: "Still" },
   { value: "once", label: "Sweep once on focus" },
-  { value: "loop", label: "Always sweeping (uses battery)" }
+  { value: "loop", label: "Always sweeping, windows opened from now on (uses battery)" }
 ]
 
 // The dropdown value for a colours setting: its first colour, or "custom"

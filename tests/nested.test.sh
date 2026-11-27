@@ -177,13 +177,15 @@ check "...a file that appears is read on the next config reload" "$(applied)" "4
 
 # Decoration: a border in a palette colour, dimming, a border of their own
 # for floating windows, and the shadow's style.
+# (Omarchy's PiP rule first, as its pip.lua sets it before Tracery's look.)
+h eval 'hl.window_rule({ name = "test-pip", match = { tag = "pip" }, border_size = 0 })' >/dev/null
 jq '.tiled.border = {"enabled": true, "width": 4, "colors": ["accent"]}
   | .tiled.dim = {"enabled": true, "strength": 0.3}
   | .floating.border = {"same": false, "width": 1, "colors": ["magenta"]}
   | .floating.shadow = {"enabled": true, "range": 33, "colors": ["#ff0000"], "opacity": 0.5}' "$cfgfile" > "$dir/t.json" && cat "$dir/t.json" > "$cfgfile"
-wait_for 5 is_applied 10
+wait_for 5 is_applied 12
 accent=$(sed -n 's/^accent *= *"#\([0-9a-fA-F]\{6\}\)".*/\1/p' "$home/.local/state/omarchy/current/theme/colors.toml" | tr 'A-F' 'a-f')
-check "decoration applied in place (10 things set)" "$(applied)" "10"
+check "decoration applied in place (12 things set)" "$(applied)" "12"
 check "...the border: 4 px in the theme's accent" "$(opt general:border_size .int),$(opt general:col.active_border .gradient)" "4,ff$accent 45deg"
 check "...dimming at 0.3" "$(opt decoration:dim_inactive .bool),$(opt decoration:dim_strength .float | cut -c1-4)" "true,0.30"
 check "...the shadow's size, while shadows stay off (no workspace floats yet)" "$(opt decoration:shadow:range .int),$(opt decoration:shadow:enabled .bool)" "33,false"
@@ -202,6 +204,13 @@ check "...shadows on only through Omarchy's scoping (no_shadow on everything els
 floaty=$(h clients -j | jq -r '.[] | select(.title == "floaty") | .address')
 check "...the floating window has Omarchy's tag" "$(h clients -j | jq -r '.[] | select(.title == "floaty") | .tags | index("omarchy-floating-workspace") != null')" "true"
 check "...and Tracery's floating border: 1 px" "$(h getprop "address:$floaty" border_size 2>/dev/null | tr -d '\n')" "1"
+# A window another rule keeps borderless (Omarchy's PiP rule, registered
+# before Tracery's) stays so: in Hyprland the last rule wins.
+"$nested" window pippy 1 >/dev/null; sleep 0.3
+pippy=$(h clients -j | jq -r '.[] | select(.title == "pippy") | .address')
+h dispatch "hl.dsp.window.tag({ tag = \"+pip\", window = \"address:$pippy\" })" >/dev/null; sleep 0.2
+check "...but a window Omarchy's PiP rule keeps borderless stays at 0" "$(h getprop "address:$pippy" border_size 2>/dev/null | tr -d '\n')" "0"
+h dispatch "hl.dsp.window.close({ window = \"address:$pippy\" })" >/dev/null; sleep 0.3
 
 # Try it (C3) on a real window: the focused one is maximized, then put back.
 h dispatch "hl.dsp.focus({ window = \"address:$floaty\" })" >/dev/null
@@ -265,7 +274,7 @@ cat "$dir/before-colour.json" > "$cfgfile"; wait_for 5 shadow_back
 # real RE2 (Hyprland's) checks the escaping: it matches itself only.
 "$nested" window a.b 1 >/dev/null; "$nested" window aXb 1 >/dev/null
 jq '.apps = [{"class": "test-a.b", "dim": false}]' "$cfgfile" > "$dir/t.json" && cat "$dir/t.json" > "$cfgfile"
-wait_for 5 is_applied 11
+wait_for 5 is_applied 13
 addr() { h clients -j | jq -r --arg t "$1" '.[] | select(.title == $t) | .address'; }
 check "an app's own rule applies to its windows only (RE2 takes the escaped class)" \
   "$(h getprop "address:$(addr a.b)" no_dim | tr -d '\n'),$(h getprop "address:$(addr aXb)" no_dim | tr -d '\n')" "true,false"
@@ -277,8 +286,8 @@ h dispatch "hl.dsp.window.close({ window = \"address:$(addr a.b)\" })" >/dev/nul
 wait_for 5 is_applied 8
 check "No Gaps on: Tracery's border, its sweep and the floating border stand down" "$(applied),$(opt general:border_size .int)" "8,0"
 "$nested" toggle window-no-gaps off
-wait_for 5 is_applied 11
-check "No Gaps off: they're back" "$(applied),$(opt general:border_size .int)" "11,4"
+wait_for 5 is_applied 13
+check "No Gaps off: they're back" "$(applied),$(opt general:border_size .int)" "13,4"
 
 # Omarchy's reload guard holds reloads during an update (R1-H1): with its
 # runtime values set as omarchy-hyprland-reload-guard pause sets them,
@@ -290,13 +299,13 @@ tt service false >/dev/null
 noticed() { [ "$(cat "$dir/calls.txt" 2>/dev/null | grep -c "Hyprland's reloads are held")" -ge 1 ]; }
 wait_for 20 noticed
 check "turned off while Omarchy's guard holds reloads: no reload, the guard's values kept" \
-  "$(applied),$(opt misc:disable_autoreload .bool),$(opt debug:suppress_errors .bool)" "11,true,true"
+  "$(applied),$(opt misc:disable_autoreload .bool),$(opt debug:suppress_errors .bool)" "13,true,true"
 check "...and that's said (R3-L4)" "$(cat "$dir/calls.txt" 2>/dev/null | grep -c "Hyprland's reloads are held")" "1"
 h reload >/dev/null; wait_for 5 is_applied none
 check "...the next reload takes the look off" "$(applied)" "none"
 tt service true >/dev/null
-wait_for 10 is_applied 11
-check "...and back on, it's applied again" "$(applied)" "11"
+wait_for 10 is_applied 13
+check "...and back on, it's applied again" "$(applied)" "13"
 
 # The startup line (PLAN D): added through Tracery's command; Hyprland
 # reloads on the save and loads the look itself; Tracery sends nothing
@@ -306,7 +315,7 @@ loaded_by() { h repl 'type(rawget(_G, "tracery")) == "table" and tracery.loaded_
 check "line add" "$(ipc line add)" "added"
 by_line() { [ "$(loaded_by)" = line ]; }
 wait_for 5 by_line
-check "...Hyprland reloaded on the save and loaded the look itself" "$(loaded_by),$(applied)" "line,11"
+check "...Hyprland reloaded on the save and loaded the look itself" "$(loaded_by),$(applied)" "line,13"
 check "...and Tracery sent nothing after that reload" "$(grep -c 'the startup line loaded the look; nothing to send' "$dir/log.txt")" "1"
 printf 'hl.config({ general = { not_an_option = 1 } })\n' >> "$home/.config/hypr/looknfeel.lua"
 sleep 1
@@ -316,27 +325,42 @@ import sys
 p = sys.argv[1]; s = open(p).read().replace('hl.config({ general = { not_an_option = 1 } })\n', ''); open(p, 'w').write(s)
 PY
 sleep 1
+# A config the line can't load past (a syntax error in looknfeel.lua stops
+# the whole file, the line with it): Tracery sends nothing, since an eval
+# would empty the error list the line is there to keep (R6-M2).
+# (Past the 1.5 s in which a load's note still counts for its second event.)
+sleep 1
+printf 'local broken = (((\n' >> "$home/.config/hypr/looknfeel.lua"
+h reload >/dev/null; sleep 1.2
+check "with the line, a syntax error it can't load past: the error stays listed, Tracery waits" \
+  "$([ "$(h configerrors | grep -ci 'expected')" -ge 1 ] && echo listed),$(ipc status | jq -r .state)" "listed,waiting"
+python3 - "$home/.config/hypr/looknfeel.lua" <<'PY'
+import sys
+p = sys.argv[1]; s = open(p).read().replace('local broken = (((\n', ''); open(p, 'w').write(s)
+PY
+h reload >/dev/null; wait_for 5 by_line
+check "...fixed: the next reload's line loads the look again" "$(loaded_by),$(applied),$(ipc status | jq -r .state)" "line,13,applied"
 # With the line, taking something away still applies (R3-H1): workspace
 # switches back to Omarchy's, then nothing set at all, then the whole look
 # back. (After each apply, a moment for the line's file to be written.)
 cp "$cfgfile" "$dir/full.json"
 reloads=$(grep -c "take off what the new look doesn't set" "$dir/log.txt")
 jq '.motion.workspaces = "omarchy"' "$dir/full.json" > "$dir/t.json" && cat "$dir/t.json" > "$cfgfile"
-fewer() { a=$(applied); [ "$a" != none ] && [ "$a" -lt 11 ]; }
+fewer() { a=$(applied); [ "$a" != none ] && [ "$a" -lt 13 ]; }
 wait_for 6 fewer
 n=$(applied)
 check "with the line, taking a setting away applies (one reload, then the smaller look)" \
-  "$([ "$n" != none ] && [ "$n" -lt 11 ] && echo fewer),$(anim workspaces | jq -r .e),$(( $(grep -c "take off what the new look doesn't set" "$dir/log.txt") - reloads ))" "fewer,false,1"
+  "$([ "$n" != none ] && [ "$n" -lt 13 ] && echo fewer),$(anim workspaces | jq -r .e),$(( $(grep -c "take off what the new look doesn't set" "$dir/log.txt") - reloads ))" "fewer,false,1"
 sleep 0.5; h reload >/dev/null; wait_for 5 by_line
 check "...and from the next reload the line loads that look" "$(loaded_by),$(applied)" "line,$n"
 echo '{}' > "$cfgfile"
 wait_for 6 is_applied 0
 check "...nothing set at all: Omarchy's look" "$(applied),$(anim windowsMove)" "0,$OMARCHY_MOVE"
 cat "$dir/full.json" > "$cfgfile"
-wait_for 10 is_applied 11
-check "...and the whole look back" "$(applied)" "11"
+wait_for 10 is_applied 13
+check "...and the whole look back" "$(applied)" "13"
 sleep 0.5; h reload >/dev/null; wait_for 5 by_line
-check "...the line loads it again" "$(loaded_by),$(applied)" "line,11"
+check "...the line loads it again" "$(loaded_by),$(applied)" "line,13"
 
 # A workspace saved as floating: Omarchy's floating setup runs after the
 # line while the config loads and sets its own shadow; the line styles it
@@ -353,7 +377,7 @@ h reload >/dev/null; sleep 0.5; wait_for 5 by_line
 check "with the line and a saved floating workspace, Tracery's shadow style survives the reload" "$(loaded_by),$(opt decoration:shadow:range .int),$(opt decoration:shadow:enabled .bool)" "line,33,true"
 rm -f "$home/.local/state/omarchy/workspace-layouts/7.lua"
 cat "$dir/full.json" > "$cfgfile"
-wait_for 10 is_applied 11; h reload >/dev/null; sleep 0.5; wait_for 5 by_line
+wait_for 10 is_applied 13; h reload >/dev/null; sleep 0.5; wait_for 5 by_line
 
 # The shell crashes with the line in place: its marker stays, but the
 # line sees its shell is gone and loads nothing at the next reload (R2-F2).
@@ -362,30 +386,42 @@ check "the shell crashed: its marker is still there" "$([ -e "$XDG_RUNTIME_DIR/t
 h reload >/dev/null; sleep 0.5
 check "...but the line loads nothing at the next reload: Omarchy's look" "$(applied),$(anim windowsMove)" "none,$OMARCHY_MOVE"
 start_qs
-wait_for 10 is_applied 11
-check "the shell back: the look is back" "$(applied)" "11"
+wait_for 10 is_applied 13
+check "the shell back: the look is back" "$(applied)" "13"
 h reload >/dev/null; wait_for 5 by_line
-check "...and from the next reload, the line loads it again" "$(loaded_by),$(applied)" "line,11"
+check "...and from the next reload, the line loads it again" "$(loaded_by),$(applied)" "line,13"
 tt service false >/dev/null
 wait_for 5 is_applied none
 check "turned off with the line in place: Omarchy's look (the line loads nothing without Tracery)" "$(applied),$(anim windowsMove)" "none,$OMARCHY_MOVE"
 tt service true >/dev/null
-wait_for 10 is_applied 11
-check "...back on: applied again" "$(applied)" "11"
+wait_for 10 is_applied 13
+check "...back on: applied again" "$(applied)" "13"
 check "line remove: looknfeel.lua as it was" "$(ipc line remove),$(sleep 1; grep -c tracery "$home/.config/hypr/looknfeel.lua")" "removed,0"
-wait_for 5 is_applied 11
-check "...and the service applies the look again after that reload" "$(applied),$(loaded_by)" "11,plugin"
+wait_for 5 is_applied 13
+check "...and the service applies the look again after that reload" "$(applied),$(loaded_by)" "13,plugin"
 
 # The shell dies (a crash): the look stays until the next config reload,
 # which then gives Omarchy's back with nothing to re-apply it.
 kill -9 "$qs_pid"; qs_pid=""
 sleep 0.3
-check "the shell gone: the look stays until the next reload" "$(applied)" "11"
+check "the shell gone: the look stays until the next reload" "$(applied)" "13"
 h reload >/dev/null; sleep 0.3
 check "...and the next reload takes it off" "$(applied),$(anim windowsMove)" "none,$OMARCHY_MOVE"
 start_qs
-wait_for 10 is_applied 11
-check "the shell back: so is the look" "$(applied)" "11"
+wait_for 10 is_applied 13
+check "the shell back: so is the look" "$(applied)" "13"
+
+# The shell quits cleanly (Omarchy's restart: `quickshell kill`, then a new
+# shell once the old one has exited): the teardown runs (the marker goes)
+# but sees its shell gone and doesn't reload, so the look stays for the
+# next copy, with no flash of Omarchy's (R6-F2).
+qs kill -p "$dir/cfg" >/dev/null 2>&1; wait "$qs_pid" 2>/dev/null; qs_pid=""
+sleep 4
+check "the shell quit cleanly: its teardown ran, but no reload after the takeover wait" \
+  "$([ -e "$XDG_RUNTIME_DIR/tracery/running" ] && echo marker || echo gone),$(applied)" "gone,13"
+start_qs
+wait_for 10 is_applied 13
+check "...and the next shell carries on with it" "$(applied)" "13"
 
 grep -v "Hyprland's reloads are held" "$dir/calls.txt" | sed 's/^/# CALL /'
 check "no notifications along the way but the one turning off during an update gives (R3-L4)" "$(cat "$dir/calls.txt" 2>/dev/null | grep -vc "Hyprland's reloads are held")" "0"

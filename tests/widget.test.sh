@@ -22,7 +22,7 @@ mkdir -p "$dir/repo"
 # tests/panel.test.sh).
 sed -i '/WlrLayershell.namespace/d' "$dir/repo/Panel.qml"
 home="$dir/home"
-mkdir -p "$dir/cfg/Ui" "$home/.config/omarchy" "$home/.local/state" "$home/.cache" "$home/.local/share" "$dir/bin" "$dir/run"
+mkdir -p "$dir/cfg/Ui" "$home/.config/omarchy" "$home/xdg-config/omarchy" "$home/.local/state" "$home/.cache" "$home/.local/share" "$dir/bin" "$dir/run"
 [ -e "${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/current" ] && ln -s "$(readlink -f "${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/current")" "$home/.config/omarchy/current"
 ln -s /usr/share/omarchy/shell/Commons "$dir/cfg/Commons"
 for f in /usr/share/omarchy/shell/Ui/*; do
@@ -119,7 +119,7 @@ ShellRoot {
     target: "tracery.widgettest"
     function state(): string {
       return JSON.stringify({ loaded: !!w, ready: !!w && w.serviceReady, copies: svc.widgetCopies,
-        shown: svc.topBarIconShown, visible: !!w && w.visible, width: w ? w.implicitWidth : -1,
+        shown: svc.topBarIconShown, visible: !!w && w.visible, width: w ? w.implicitWidth : -1, height: w ? w.implicitHeight : -1,
         warn: svc.onlyThroughWidget, summons: fakeShell.summons, opened: !!w && w.opened, looking: !!w && w.looking })
     }
     function widget(on: bool): string { widgetLoader.active = on; return String(svc.widgetCopies) }
@@ -144,7 +144,10 @@ EOF
 
 export PATH="$dir/bin:$PATH"
 unset HYPRLAND_INSTANCE_SIGNATURE
-HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_STATE_HOME="$home/.local/state" \
+# XDG_CONFIG_HOME isn't HOME/.config: tracery.json follows it, Omarchy's
+# shell.json stays in HOME/.config whatever it says (R2-G5).
+[ -e "$home/.config/omarchy/current" ] && ln -s "$(readlink -f "$home/.config/omarchy/current")" "$home/xdg-config/omarchy/current"
+HOME="$home" XDG_CONFIG_HOME="$home/xdg-config" XDG_STATE_HOME="$home/.local/state" \
   XDG_CACHE_HOME="$home/.cache" XDG_DATA_HOME="$home/.local/share" XDG_RUNTIME_DIR="$dir/run" TRACERY_TAKEOVER_CHECKS=0 \
   QT_QPA_PLATFORM=offscreen qs -p "$dir/cfg" > "$dir/log.txt" 2>&1 &
 qs_pid=$!
@@ -153,7 +156,7 @@ fail=0
 wt() { XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" call tracery.widgettest "$@" 2>/dev/null; }
 ipc() { XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" call tracery "$@" 2>/dev/null; }
 st() { wt state | jq -r "$1"; }
-cfg="$home/.config/omarchy/tracery.json"
+cfg="$home/xdg-config/omarchy/tracery.json"
 file() { jq -c "$1" "$cfg" 2>/dev/null; }
 check() { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "not ok - $1"; echo "    got:  $2"; echo "    want: $3"; fail=1; fi; }
 for _ in $(seq 1 60); do [ "$(st .ready 2>/dev/null)" = "true" ] && break; sleep 0.25; done
@@ -171,7 +174,7 @@ wt click open >/dev/null; sleep 0.2
 check "Open Tracery's panel summons it and closes the dropdown" "$(st .summons),$(st .opened)" "1,false"
 
 wt openDropdown >/dev/null; wt click icon-switch >/dev/null; sleep 0.4
-check "the switch hides the icon: saved, invisible and zero-sized, still on the bar" "$(file .icon),$(st .visible),$(st .width),$(st .copies)" "false,false,0,1"
+check "the switch hides the icon: saved, invisible and zero-sized both ways, still on the bar" "$(file .icon),$(st .visible),$(st .width),$(st .height),$(st .copies)" "false,false,0,0,1"
 check "...without putting anything on the bar (it's there)" "$(cat "$dir/calls.txt" 2>/dev/null | grep -c putBarWidget)" "0"
 check "icon show brings it back" "$(wt iconCmd true),$(sleep 0.4; st .visible),$(file .icon)" "saved,true,true"
 
@@ -185,6 +188,9 @@ check "...and the widget back counts itself again" "$(st .copies),$(st .visible)
 
 jq '.plugins = ["io.github.cwilliams5.tracery"]' "$home/.config/omarchy/shell.json" > "$dir/s.json" && cat "$dir/s.json" > "$home/.config/omarchy/shell.json"; sleep 0.6
 check "with Tracery in plugins, no warning" "$(st .warn),$(wt openDropdown >/dev/null; wt description icon-switch | grep -c 'turns Tracery off')" "false,0"
+# Omarchy writes an object for a plugin with settings of its own.
+jq '.plugins = [{"id": "io.github.cwilliams5.tracery", "x": 1}]' "$home/.config/omarchy/shell.json" > "$dir/s.json" && cat "$dir/s.json" > "$home/.config/omarchy/shell.json"; sleep 0.6
+check "...listed as an object (inline settings): no warning either" "$(st .warn)" "false"
 
 # The dropdown by keyboard (R3-G7): the first arrow shows the cursor, the
 # arrows move it through the looks, the panel button and the icon switch,

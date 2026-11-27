@@ -146,12 +146,22 @@ Item {
   readonly property string pickedName: root.profileList.indexOf(root.picked) >= 0 ? root.picked
     : root.service && root.service.wornProfile !== "" ? root.service.wornProfile
     : (root.profileList.length > 0 ? root.profileList[0] : "")
-  // A name already taken: Save asks to be pressed again; Delete
-  // asks the same. Either question lapses once the name or the
-  // pick changes.
-  property string overwriteAsked: ""
-  property string deleteAsked: ""
-  onPickedNameChanged: root.deleteAsked = ""
+  // Delete, and Save over a name already taken, ask first in Omarchy's
+  // confirm dialog: { kind: "delete" | "overwrite", name }, or null.
+  property var confirmAction: null
+  function askFirst(kind, name) {
+    confirmDialog.selectedIndex = 1
+    root.confirmAction = { kind: kind, name: name }
+    keyCatcher.forceActiveFocus()
+  }
+  function answerConfirm(yes) {
+    var action = root.confirmAction
+    root.confirmAction = null
+    keyCatcher.forceActiveFocus()
+    if (!yes || !action) return
+    if (action.kind === "delete") root.deleteProfileNow(action.name)
+    else root.saveProfileNow(action.name)
+  }
   function keptNote() {
     return root.service && root.service.lastKept ? "Your own settings are kept as the profile \u201c" + Looks.KEPT + "\u201d." : ""
   }
@@ -165,24 +175,24 @@ Item {
     if (!root.service) return
     root.flush()
     var trimmed = String(name).replace(/^\s+|\s+$/g, "")
-    if (trimmed !== Looks.KEPT && root.profileList.indexOf(trimmed) >= 0 && root.overwriteAsked !== trimmed) {
-      root.overwriteAsked = trimmed
-      root.message = "There's already a profile called \u201c" + trimmed + "\u201d: press Save again to replace it."
+    if (trimmed !== Looks.KEPT && root.profileList.indexOf(trimmed) >= 0) {
+      root.askFirst("overwrite", trimmed)
       return
     }
-    root.overwriteAsked = ""
+    root.saveProfileNow(trimmed)
+  }
+  function saveProfileNow(trimmed) {
+    if (!root.service) return
     var result = root.service.saveProfile(trimmed)
     root.message = result.indexOf("not saved") === 0 ? result : "Saved as \u201c" + trimmed + "\u201d."
     if (result.indexOf("not saved") !== 0) profileName.text = ""
   }
   function deleteProfile(name) {
     if (!root.service) return
-    if (root.deleteAsked !== name) {
-      root.deleteAsked = name
-      root.message = "Delete the profile \u201c" + name + "\u201d? Press Delete again."
-      return
-    }
-    root.deleteAsked = ""
+    root.askFirst("delete", name)
+  }
+  function deleteProfileNow(name) {
+    if (!root.service) return
     var result = root.service.deleteProfile(name)
     root.message = result.indexOf("not saved") === 0 ? result : "Deleted \u201c" + name + "\u201d."
   }
@@ -193,8 +203,8 @@ Item {
   }
   function pasteProfile() {
     if (!root.service) return
-    root.service.importProfile()
-    root.message = "Reading the clipboard..."
+    var r = root.service.importProfile()
+    root.message = r === "reading the clipboard" ? "Reading the clipboard..." : "Still reading the clipboard..."
   }
   Connections {
     target: root.service
@@ -469,7 +479,9 @@ Item {
       objectName: "keys"
       anchors.fill: parent
       focus: true
-      Keys.onEscapePressed: root.dismiss()
+      Keys.onEscapePressed: if (root.confirmAction) root.answerConfirm(false); else root.dismiss()
+      // The confirm dialog's keys (the arrows, Tab, Enter) while it's open.
+      Keys.onPressed: function(event) { if (confirmDialog.handleKey(event)) event.accepted = true }
       // Whatever Tab reaches stays in view.
       property var focused: Window.activeFocusItem
       onFocusedChanged: if (focused && focused !== keyCatcher) root.ensureVisible(focused)
@@ -638,7 +650,6 @@ Item {
                 foreground: root.fg
                 onAccepted: root.saveProfile(profileName.text)
                 onEscaped: root.dismiss()
-                onTextChanged: root.overwriteAsked = ""
               }
               Button {
                 objectName: "profile-save"
@@ -745,7 +756,7 @@ Item {
             ChoiceRow { panel: root;
               label: "Switching workspaces"
               path: "motion.workspaces"
-              current: root.s ? (root.s.motion.workspaces === "instant" ? "omarchy" : root.s.motion.workspaces) : "omarchy"
+              current: root.s ? root.s.motion.workspaces : "omarchy"
               options: Model.WORKSPACES
             }
             ChoiceRow { panel: root;
@@ -874,17 +885,19 @@ Item {
             // --- apps ---
             PanelSectionHeader { text: "Apps"; foreground: root.fg; Layout.fillWidth: true }
             Note { text: "Apps that open their own way, never animate, or never dim (a video player)." }
+            // A count, not the array: a new array (every save makes one)
+            // would remake every row and lose the focus in it.
             Repeater {
-              model: root.s ? root.s.apps : []
+              model: root.s ? root.s.apps.length : 0
               delegate: ColumnLayout {
                 id: appRow
-                required property var modelData
                 required property int index
+                readonly property var app: root.s && root.s.apps[appRow.index] ? root.s.apps[appRow.index] : ({})
                 Layout.fillWidth: true
                 spacing: Style.spacing.sm
                 RowLayout {
                   Layout.fillWidth: true
-                  Label { text: appRow.modelData.class; font.bold: true; elide: Text.ElideRight; wrapMode: Text.NoWrap }
+                  Label { text: appRow.app.class || ""; font.bold: true; elide: Text.ElideRight; wrapMode: Text.NoWrap }
                   Button {
                     objectName: "app-remove:" + appRow.index
                     text: "Remove"
@@ -896,7 +909,7 @@ Item {
                 ChoiceRow { panel: root;
                   label: "Opens"
                   path: "apps." + appRow.index + ".open"
-                  current: appRow.modelData.open
+                  current: appRow.app.open
                   options: Model.APP_OPEN
                   save: function(v) { root.changeApp(appRow.index, "open", v) }
                 }
@@ -904,15 +917,15 @@ Item {
                   objectName: "app-animate:" + appRow.index
                   Layout.fillWidth: true
                   label: "Animates"
-                  checked: appRow.modelData.animate
-                  onClicked: root.changeApp(appRow.index, "animate", !appRow.modelData.animate)
+                  checked: appRow.app.animate
+                  onClicked: root.changeApp(appRow.index, "animate", !appRow.app.animate)
                 }
                 Toggle {
                   objectName: "app-dim:" + appRow.index
                   Layout.fillWidth: true
                   label: "Dims when unfocused"
-                  checked: appRow.modelData.dim
-                  onClicked: root.changeApp(appRow.index, "dim", !appRow.modelData.dim)
+                  checked: appRow.app.dim
+                  onClicked: root.changeApp(appRow.index, "dim", !appRow.app.dim)
                 }
               }
             }
@@ -984,6 +997,22 @@ Item {
             }
             Note { text: "Settings: " + (root.service ? root.service.settingsPath : "~/.config/omarchy/tracery.json") + ". Esc closes." }
           }
+        }
+
+        ConfirmDialog {
+          id: confirmDialog
+          objectName: "confirm"
+          anchors.fill: parent
+          z: 10
+          opened: root.confirmAction !== null
+          message: !root.confirmAction ? ""
+            : root.confirmAction.kind === "delete" ? "Delete the profile \u201c" + root.confirmAction.name + "\u201d?"
+            : "Replace the profile \u201c" + root.confirmAction.name + "\u201d with the settings in use?"
+          confirmText: root.confirmAction && root.confirmAction.kind === "delete" ? "Delete" : "Replace"
+          background: card.color
+          foreground: root.fg
+          onCanceled: root.answerConfirm(false)
+          onConfirmed: root.answerConfirm(true)
         }
       }
     }

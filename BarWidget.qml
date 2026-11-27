@@ -40,17 +40,19 @@ Panel {
     }
     if (!found) {
       root.lookups++
-      if (root.lookups === 40) console.log("tracery: the widget hasn't found Tracery's service yet; looking every 5 s")
+      if (root.lookups === 40) console.log("tracery: the widget hasn't found Tracery's service yet; looking every 5 s for two minutes")
+      if (root.lookups === 64) console.log("tracery: the widget never found Tracery's service; it stops looking (restart the shell)")
     }
     return !!found
   }
   property bool counted: false
-  // Whether it's still looking (it stops once found: nothing polls, rule 10).
+  // Whether it's still looking: it stops once found, or after about two
+  // minutes without (nothing polls for ever, rule 10).
   readonly property alias looking: lookupTimer.running
   Timer {
     id: lookupTimer
     interval: root.lookups < 40 ? 250 : 5000
-    running: !root.serviceReady
+    running: !root.serviceReady && root.lookups < 64
     repeat: true
     triggeredOnStart: true
     onTriggered: root.findService()

@@ -38,21 +38,30 @@ function state(text) {
 // { ok, changed, text } or { ok: false, why }.
 // Whether the file has a top-level `return` (a module that returns a
 // table): nothing may follow it, and a block appended after it stops the
-// whole file compiling (Hyprland then skips all of looknfeel.lua). Its last
-// line being a return, or any unindented line starting with one (a
-// multi-line `return {` ... `}`). A `return` inside a function is
-// indented in any file a person wrote; one that isn't makes this refuse,
-// which is safe: `omarchy-shell tracery line text` prints the lines to add
-// by hand.
+// whole file compiling (Hyprland then skips all of looknfeel.lua). Any
+// unindented line starting with `return`, or the file's last statement
+// starting with one, indented or not: from its last line back to where its
+// brackets open (a multi-line `return {` ... `}`). A `return` inside a
+// function is indented in any file a person wrote; one that isn't makes
+// this refuse, which is safe: `omarchy-shell tracery line text` prints the
+// lines to add by hand.
 function endsInReturn(text) {
   var lines = String(text).split("\n")
   for (var j = 0; j < lines.length; j++) {
     if (/^return\b/.test(lines[j])) return true
   }
+  var depth = 0
+  var started = false
   for (var i = lines.length - 1; i >= 0; i--) {
-    var line = lines[i].replace(/^\s+|\s+$/g, "")
-    if (line === "" || line.indexOf("--") === 0) continue
-    return /^return\b/.test(line)
+    var line = lines[i].replace(/--.*$/, "").replace(/^\s+|\s+$/g, "")
+    if (line === "" && !started) continue
+    started = true
+    for (var k = line.length - 1; k >= 0; k--) {
+      var c = line.charAt(k)
+      if (c === "}" || c === ")" || c === "]") depth++
+      else if (c === "{" || c === "(" || c === "[") depth--
+    }
+    if (depth <= 0) return /^return\b/.test(line)
   }
   return false
 }
