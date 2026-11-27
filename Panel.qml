@@ -347,6 +347,7 @@ Item {
     property bool on: false
     objectName: "switch:" + sw.path
     checked: sw.on
+    foreground: sw.panel ? sw.panel.fg : Commons.Color.popups.text
     Layout.fillWidth: true
     onClicked: if (sw.panel) sw.panel.set(sw.path, !sw.on)
   }
@@ -468,6 +469,7 @@ Item {
             PanelSectionHeader { text: "Motion"; foreground: root.fg; Layout.fillWidth: true }
             Toggle {
               objectName: "switch:motion.moves"
+              foreground: root.fg
               Layout.fillWidth: true
               label: "Spring motion"
               description: "Windows move and resize on a spring: tiles making room, swaps, maximize."
@@ -698,6 +700,7 @@ Item {
                 }
                 Toggle {
                   objectName: "app-animate:" + appRow.index
+                  foreground: root.fg
                   Layout.fillWidth: true
                   label: "Animates"
                   checked: appRow.app.animate
@@ -705,6 +708,7 @@ Item {
                 }
                 Toggle {
                   objectName: "app-dim:" + appRow.index
+                  foreground: root.fg
                   Layout.fillWidth: true
                   label: "Dims when unfocused"
                   checked: appRow.app.dim
@@ -724,6 +728,7 @@ Item {
             PanelSectionHeader { text: "Top-bar icon"; foreground: root.fg; Layout.fillWidth: true }
             Toggle {
               objectName: "switch:icon"
+              foreground: root.fg
               Layout.fillWidth: true
               label: "Show Tracery's icon on the top bar"
               // On only when it's shown and on a bar: with no copy on any bar
@@ -732,7 +737,7 @@ Item {
               description: root.service && root.service.widgetCopies === 0
                 ? "It isn't on any bar now: switching this on puts it back."
                 : root.service && root.service.onlyThroughWidget
-                ? "Hide it here, not by dragging it off: on this install, dragging it off the bar turns Tracery off."
+                ? "Hide it here, not by dragging it off: on this install, dragging it off the bar turns Tracery off (omarchy plugin enable io.github.cwilliams5.tracery brings it back)."
                 : "Hidden, Tracery keeps working; this switch, or omarchy-shell tracery icon show, brings it back."
               checked: onBar
               onClicked: if (root.service) root.message = (function(r) { return r.indexOf("not saved") === 0 ? r : "" })(root.service.setIcon(!onBar))
@@ -764,7 +769,7 @@ Item {
               Layout.fillWidth: true
               spacing: root.gap
               Note {
-                text: root.lineState === "ours" ? "Hyprland loads your look itself, before Omarchy's switches: no flash of Omarchy's look after a reload, and Hyprland's config errors stay listed across reloads. Remove takes the three lines out of looknfeel.lua again."
+                text: root.lineState === "ours" ? "Hyprland loads your look itself, before Omarchy's switches: no flash of Omarchy's look after a reload, and Tracery leaves Hyprland's config errors listed across reloads (another plugin that evals after a reload can still empty them). Remove takes the three lines out of looknfeel.lua again."
                   : root.lineState === "theirs" ? "looknfeel.lua has a Tracery block that was changed since; it's left alone."
                   : "Optional: three lines at the end of ~/.config/hypr/looknfeel.lua make Hyprland load your look itself. No flash of Omarchy's look after a reload, and Tracery no longer empties Hyprland's list of config errors after one."
               }

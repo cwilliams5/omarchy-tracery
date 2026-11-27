@@ -537,7 +537,7 @@
   {
     "name": "r2-menurow-always-shown",
     "file": "MenuRow.js",
-    "find": "  when: \"[ -e \\\"$XDG_RUNTIME_DIR/tracery/running\\\" ]\",",
+    "find": "  when: \"[ -e \\\"$XDG_RUNTIME_DIR/tracery/$HYPRLAND_INSTANCE_SIGNATURE/running\\\" ]\",",
     "replace": "  when: \"true\",",
     "why": "the menu row shows while Tracery isn't running"
   },
@@ -1070,7 +1070,7 @@
   {
     "name": "r9-widget-looks-note-gone",
     "file": "BarWidget.qml",
-    "find": "          text: \"A look replaces your motion and decoration settings; your own are copied to Tracery's backups first.\"\n",
+    "find": "          text: \"A look replaces your motion and decoration settings; your own are copied to Tracery's backups first (the last ones only).\"\n",
     "replace": "          text: \"\"\n",
     "why": "the dropdown never says a look replaces the settings"
   },
@@ -1115,5 +1115,83 @@
     "find": "    if old then events = tonumber((old:read(\\\"l\\\") or \\\"\\\"):match(\\\"^%S+ %S+ %d+ (%d+) \\\")) or 0 old:close() end",
     "replace": "    if old then events = 0 old:close() end",
     "why": "the count starts again at every load and eval: a load's event can look already taken, and the line's look is applied again"
+  },
+  {
+    "name": "r10-pip-dims",
+    "file": "Generator.js",
+    "find": "    steps.push({ key: \"rule:dim-keep-pip\", unless: [], kind: \"rule\",\n      args: { name: \"tracery-dim-keep-pip\", match: { tag: \"pip\" }, no_dim: true } })\n",
+    "replace": "",
+    "why": "R10-F1: with dimming on, picture-in-picture videos play dimmed"
+  },
+  {
+    "name": "r10-line-ignores-instance",
+    "file": "Generator.js",
+    "find": "indent + \"local dir = run .. \\\"/tracery\\\" .. (sig and (\\\"/\\\" .. sig) or \\\"\\\")\"",
+    "replace": "indent + \"local dir = run .. \\\"/tracery\\\"\"",
+    "why": "R10-S-M1: another Hyprland of the same user runs the line on this one's marker and overwrites its record"
+  },
+  {
+    "name": "r10-service-ignores-instance",
+    "file": "Service.qml",
+    "nested": true,
+    "find": " + \"/tracery\" + (root.instance !== \"\" ? \"/\" + root.instance : \"\")",
+    "replace": " + \"/tracery\"",
+    "why": "R10-S-M1: the service's marker and record aren't in its Hyprland's folder: the line never finds the marker"
+  },
+  {
+    "name": "r10-record-in-place",
+    "file": "Generator.js",
+    "find": "  lines.push(\"    local file = io.open(path .. \\\".tmp\\\", \\\"w\\\")\")\n  lines.push(\"    if file then file:write(\" + luaString(line ? \"line\" : \"plugin\")",
+    "replace": "  lines.push(\"    local file = io.open(path, \\\"w\\\")\")\n  lines.push(\"    if file then file:write(\" + luaString(line ? \"line\" : \"plugin\")",
+    "why": "R10-F4: the record rewritten in place: a read mid-write finds it empty and the count stays one ahead"
+  },
+  {
+    "name": "r10-teardown-lock-fatal",
+    "file": "Service.qml",
+    "find": "\"{ command exec 9>\\\"$1/lock\\\"; } 2>/dev/null; flock -w 2 9 2>/dev/null; t=; sp=;",
+    "replace": "\"exec 9>\\\"$1/lock\\\"; flock -w 2 9; t=; sp=;",
+    "why": "R10-S-L1: with the runtime folder gone the teardown dies on its first line: no undo"
+  },
+  {
+    "name": "r10-teardown-folder-gone-trusted",
+    "file": "Service.qml",
+    "find": " [ -d \\\"$1\\\" ] || s=unknown;",
+    "replace": "",
+    "why": "R10-S-L1: a runtime folder removed under Tracery reads as nothing applied: no undo"
+  },
+  {
+    "name": "r10-teardown-no-record-repls",
+    "file": "Service.qml",
+    "find": "case \\\"$s\\\" in \\\"\\\"|0) exit 0 ;; esac;",
+    "replace": "case \\\"$s\\\" in 0) exit 0 ;; esac;",
+    "why": "R10-S-T1: turning off with nothing ever applied runs a repl, emptying Hyprland's config errors"
+  },
+  {
+    "name": "r10-enter-twice",
+    "file": "BarWidget.qml",
+    "find": "      onActivateRequested: root.activateCursor()\n",
+    "replace": "      onActivateRequested: root.activateCursor()\n      onReturnRequested: root.activateCursor()\n",
+    "why": "R10-F2: one Enter in the dropdown runs the action twice (two notices for a refused look)"
+  },
+  {
+    "name": "r10-held-notice-says-save",
+    "file": "Service.qml",
+    "find": "so saving a file won't do it. It finishes when Omarchy's update ends, at your next login, or with hyprctl reload.",
+    "replace": "Saving any file in ~/.config/hypr, or logging out and in, finishes it.",
+    "why": "R10-F3: the held notice gives advice that can't work while auto-reload is off"
+  },
+  {
+    "name": "r10-stand-aside-no-status",
+    "file": "Service.qml",
+    "find": "      root.reloadedForApply = false\n      root.readStatus()\n      return\n    }\n    // The line is in place but no state",
+    "replace": "      root.reloadedForApply = false\n      return\n    }\n    // The line is in place but no state",
+    "why": "R10-T: after a stand-aside the status text is stale (Animations Off still reads applied)"
+  },
+  {
+    "name": "r10-widget-cursor-short",
+    "file": "BarWidget.qml",
+    "find": "Math.min(Looks.LOOKS.length + 1, root.cursor + step)",
+    "replace": "Math.min(Looks.LOOKS.length, root.cursor + step)",
+    "why": "R10-T: the dropdown's keyboard can't reach the icon switch"
   }
 ]

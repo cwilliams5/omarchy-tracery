@@ -23,7 +23,7 @@ var ROW = {
   label: "Tracery",
   aliases: ["tracery", "motion", "animations"],
   description: "Window motion and decoration: springs, styles, glow, border",
-  when: "[ -e \"$XDG_RUNTIME_DIR/tracery/running\" ]",
+  when: "[ -e \"$XDG_RUNTIME_DIR/tracery/$HYPRLAND_INSTANCE_SIGNATURE/running\" ]",
   action: "omarchy-shell tracery open"
 }
 

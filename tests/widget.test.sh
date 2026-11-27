@@ -130,6 +130,9 @@ ShellRoot {
     // into these signals; what Tracery does with them is tested here).
     function keyMove(dx: int, dy: int): string { var c = find(w, "keys"); if (!c) return "none"; c.moveRequested(dx, dy); return String(w.cursor) }
     function keyActivate(): string { var c = find(w, "keys"); if (!c) return "none"; c.activateRequested(); return "ok" }
+    // Enter, as Omarchy's PanelKeyCatcher sends it (Ui/PanelKeyCatcher.qml):
+    // returnRequested, then activateRequested.
+    function keyEnter(): string { var c = find(w, "keys"); if (!c) return "none"; c.returnRequested(); c.activateRequested(); return "ok" }
     function keyTab(): string { var c = find(w, "keys"); if (!c) return "none"; c.tabRequested(1); return String(fakeBar.panelSwitches) }
     function keyClose(): string { var c = find(w, "keys"); if (!c) return "none"; c.closeRequested(); return String(w.opened) }
     function click(name: string): string { var c = find(w, name); if (!c) return "none"; c.clicked(); return "ok" }
@@ -211,17 +214,26 @@ check "...listed as an object (inline settings): no warning either" "$(st .warn)
 wt openDropdown >/dev/null
 check "the first arrow shows the cursor, on the first look" "$(wt keyMove 0 1)" "0"
 check "...arrows move it" "$(wt keyMove 1 0),$(wt keyMove 1 0)" "1,2"
-wt keyActivate >/dev/null; sleep 0.4
+wt keyEnter >/dev/null; sleep 0.4
 check "...Enter wears the look under it" "$(file .look)" '"glide"'
-s0=$(st .summons); wt keyMove 0 1 >/dev/null; wt keyMove 0 1 >/dev/null; wt keyMove 0 1 >/dev/null; wt keyActivate >/dev/null; sleep 0.2
+s0=$(st .summons); wt keyMove 0 1 >/dev/null; wt keyMove 0 1 >/dev/null; wt keyMove 0 1 >/dev/null; wt keyEnter >/dev/null; sleep 0.2
 check "...and past the looks, Enter on 'Open Tracery's panel' opens it" "$(( $(st .summons) - s0 ))" "1"
 check "Tab goes to the next bar panel, as Omarchy's do" "$(wt keyTab)" "1"
 wt openDropdown >/dev/null
 check "Esc closes the dropdown" "$(wt keyClose)" "false"
+# The arrows reach the icon switch after the panel button, and Enter there
+# hides the icon (R10-T).
+wt openDropdown >/dev/null; for _ in 1 2 3 4 5 6 7 8 9; do c=$(wt keyMove 0 1); done
+check "...the arrows go on past the panel button to the icon switch, and stop there" "$c" "6"
+wt keyEnter >/dev/null; sleep 0.4
+check "...Enter on the icon switch hides the icon" "$(st .shown),$(file .icon)" "false,false"
+wt iconCmd true >/dev/null; sleep 0.4
 # A look refused from the dropdown (the settings file broken) is said.
 cp "$cfg" "$dir/cfg-before"; printf '{nope\n' > "$cfg"; sleep 0.8; n0=$(grep -c "couldn't wear that look" "$dir/calls.txt" 2>/dev/null)
 wt openDropdown >/dev/null; wt pick looks lively >/dev/null; sleep 0.4
 check "a look refused from the dropdown is said (the dropdown has no message line)" "$(( $(grep -c "couldn't wear that look" "$dir/calls.txt") - n0 ))" "1"
+wt openDropdown >/dev/null; wt keyMove 0 1 >/dev/null; wt keyEnter >/dev/null; sleep 0.4
+check "...and once for one Enter, not twice (R10-F2)" "$(( $(grep -c "couldn't wear that look" "$dir/calls.txt") - n0 ))" "2"
 cat "$dir/cfg-before" > "$cfg"; sleep 0.8
 printf '{nope' > "$home/.config/omarchy/shell.json"; sleep 0.6
 check "shell.json unreadable: no warning (assume listed)" "$(st .warn)" "false"

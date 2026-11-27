@@ -111,7 +111,7 @@ test("dimming: strength, and how long it takes to change", () => {
 
 test("Animations Off keeps dimming and the border (they aren't animations), drops their fades and sweeps", () => {
   const r = steps(look({ "tiled.dim.enabled": true, "tiled.border.enabled": true, "tiled.border.sweep": "once" }), { HOME: home(["no-animations"]) })
-  assert.deepStrictEqual(r.tracery.keys, ["opt:general.border", "opt:decoration.dim"])
+  assert.deepStrictEqual(r.tracery.keys, ["opt:general.border", "opt:decoration.dim", "rule:dim-keep-pip"])
   assert.strictEqual(r.config["decoration.dim_inactive"], true)
 })
 
@@ -175,6 +175,12 @@ test("floating windows that never dim: only when dimming is on", () => {
   assert.deepStrictEqual(r.rules["tracery-floating-dim"].effects, [{ no_dim: true }])
 })
 
+test("with dimming on, Omarchy's picture-in-picture windows never dim; with it off, no rule (R10-F1)", () => {
+  const r = steps(look({ "tiled.dim.enabled": true }), { HOME: home() })
+  assert.deepStrictEqual(r.rules["tracery-dim-keep-pip"], { match: { tag: "pip" }, effects: [{ no_dim: true }] })
+  assert.strictEqual(G.plan(look({ "tiled.dim.enabled": false })).steps.some((s) => s.key === "rule:dim-keep-pip"), false)
+})
+
 test("no glow on floating windows: Hyprland 0.57's no_glow, and said to be missing on 0.56", () => {
   const s = look({ "tiled.glow.enabled": true, "floating.glow.same": false })
   const old = steps(s, { HOME: home() })
@@ -213,7 +219,7 @@ test("an animation leaf Hyprland doesn't have is left out, and the status says s
 test("an option Hyprland doesn't have: that step is skipped, the rest applies, no errors", () => {
   const s = look({ "tiled.glow.enabled": true, "tiled.dim.enabled": true })
   const r = steps(s, { HOME: home(), STUB_HIDE_OPTIONS: "decoration.glow.render_power" })
-  assert.deepStrictEqual(r.tracery.keys, ["anim:glowangle", "opt:decoration.dim", "anim:fadeDim"])
+  assert.deepStrictEqual(r.tracery.keys, ["anim:glowangle", "opt:decoration.dim", "anim:fadeDim", "rule:dim-keep-pip"])
   assert.match(r.tracery.status, /opt:decoration\.glow \(no decoration\.glow\.render_power\)/)
 })
 

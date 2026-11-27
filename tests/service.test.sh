@@ -391,6 +391,7 @@ printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 0.9
 check "a reload Tracery needs is held while Hyprland's auto-reload is off" "$(( $(calls 'hyprctl reload') - r )),$(st .state)" "0,waiting"
 settle 1.8
 check "...held that long (two minutes; 1.5 s here), it's said once" "$(grep -c 'Tracery is waiting for Hyprland to reload' "$dir/calls.txt")" "1"
+check "...and it doesn't suggest saving a file, which can't reload while auto-reload is off (R10-F3)" "$(grep 'Tracery is waiting for Hyprland to reload' "$dir/calls.txt" | grep -c 'Saving any file'),$(grep 'Tracery is waiting for Hyprland to reload' "$dir/calls.txt" | grep -c 'hyprctl reload')" "0,1"
 # Held, then a reload applies it before the notice is due: nothing said.
 echo 'error: tracery: reload needed' > "$dir/reply-eval"; : > "$dir/autoreload-off"; w0=$(grep -c 'Tracery is waiting for Hyprland to reload' "$dir/calls.txt")
 printf '{"motion": {"moves": "omarchy", "open": "fade"}}\n' > "$cfg"; settle 0.9
@@ -576,6 +577,9 @@ tt reloaded >/dev/null; settle 0.2; tt reloaded >/dev/null; settle 0.4
 check "...one reload that loads the config twice: nothing sent at either of its two events" "$(( $(evals) - n )),$(st .state)" "0,applied"
 tt reloaded >/dev/null; settle 0.4
 check "...and the reload after it, with no new count, applies" "$(( $(evals) - n ))" "1"
+line_load "$sig"; sed -i '2s/.*/applied 2, stood down: anim:windowsMove (no-animations)/' "$dir/run/tracery/state"; n=$(evals)
+tt reloaded >/dev/null; settle 0.4
+check "...standing aside, the status is the line's own (here Animations Off stood motion down: R10-T)" "$(( $(evals) - n )),$(st '.status | test("no-animations")')" "0,true"
 line_load 00000000-0; n=$(evals)
 tt reloaded >/dev/null; settle 0.4
 check "...an older look from the line: Tracery applies the current one" "$(( $(evals) - n ))" "1"
@@ -697,6 +701,15 @@ printf 'plugin - 4 0 %s ok\napplied 4\n' "$(date +%s)" > "$dir/run/tracery/state
 tt service false >/dev/null; settle 0.8
 check "...and when it says a look is applied, the repl asks Hyprland" "$(( $(calls 'hyprctl repl') - q ))" "1"
 tt service true >/dev/null; settle 1
+rm -f "$dir/run/tracery/state"; q=$(calls 'hyprctl repl')
+tt service false >/dev/null; settle 0.8
+check "...no record in its folder (nothing applied this session): no repl either (R10-S-T1)" "$(( $(calls 'hyprctl repl') - q ))" "0"
+tt service true >/dev/null; settle 1
+echo 4 > "$dir/hypr-keys"; rm -rf "$dir/run/tracery"; q=$(calls 'hyprctl repl'); r=$(calls 'hyprctl reload')
+tt service false >/dev/null; settle 0.8
+check "...its runtime folder removed under it: the teardown still runs, asks Hyprland and takes the look off (R10-S-L1)" \
+  "$(( $(calls 'hyprctl repl') - q )),$(( $(calls 'hyprctl reload') - r ))" "1,1"
+rm -f "$dir/hypr-keys"; tt service true >/dev/null; settle 1
 echo 4 > "$dir/hypr-keys"; mkdir -p "$dir/guard"; : > "$dir/guard/none"; r=$(calls 'hyprctl reload')
 tt service false >/dev/null; settle 0.8
 check "turned off during an Omarchy update (the reload guard's state file): no reload (R1-H1)" "$(( $(calls 'hyprctl reload') - r ))" "0"

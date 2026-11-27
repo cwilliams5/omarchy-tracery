@@ -147,8 +147,9 @@ Panel {
         var step = dx !== 0 ? dx : dy
         root.cursor = Math.max(0, Math.min(Looks.LOOKS.length + 1, root.cursor + step))
       }
+      // (Omarchy's catcher sends returnRequested and then activateRequested
+      // for one Enter: only the second is taken, as Omarchy's panels do.)
       onActivateRequested: root.activateCursor()
-      onReturnRequested: root.activateCursor()
       onTabRequested: function(direction) {
         if (root.bar && typeof root.bar.switchPanelFrom === "function") root.bar.switchPanelFrom(root, direction)
       }
@@ -191,7 +192,7 @@ Panel {
           width: parent.width
           textFormat: Text.PlainText
           wrapMode: Text.WordWrap
-          text: "A look replaces your motion and decoration settings; your own are copied to Tracery's backups first."
+          text: "A look replaces your motion and decoration settings; your own are copied to Tracery's backups first (the last ones only)."
           color: root.bar ? root.bar.foreground : Commons.Color.foreground
           opacity: 0.65
           font.family: Commons.Style.font.family

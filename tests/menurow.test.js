@@ -38,7 +38,7 @@ test("add puts the row in, and Omarchy's own reader sees it with the right paren
     assert.strictEqual(row.parent, "appearance", name)
     assert.strictEqual(row.kind, "action", name)
     assert.strictEqual(row.action, "omarchy-shell tracery open")
-    assert.strictEqual(row.when, '[ -e "$XDG_RUNTIME_DIR/tracery/running" ]')
+    assert.strictEqual(row.when, '[ -e "$XDG_RUNTIME_DIR/tracery/$HYPRLAND_INSTANCE_SIGNATURE/running" ]')
     const before = text ? omarchyRows(text) : []
     assert.strictEqual(rows.length, before.length + 1, name + ": every other row kept")
   }

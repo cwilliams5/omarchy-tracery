@@ -804,7 +804,7 @@ Item {
       return isFinite(n) && n > 0 ? n : 120000
     }
     onTriggered: if (root.applyState === "waiting") root.notifyOnce("held", "Tracery is waiting for Hyprland to reload",
-      "Part of your look waits for Hyprland's next reload: its auto-reload is off (Omarchy switches it off during an update, or you did). Saving any file in ~/.config/hypr, or logging out and in, finishes it.")
+      "Part of your look waits for Hyprland's next reload: its auto-reload is off (Omarchy switches it off during an update, or you did), so saving a file won't do it. It finishes when Omarchy's update ends, at your next login, or with hyprctl reload.")
   }
 
   // A notification, once per `key` until forgetNotices clears it.
@@ -1059,7 +1059,12 @@ Item {
   // itself without it). Each instance writes its own token and removes the
   // marker only if it still holds that token, so on a shell restart the old
   // instance can't remove the new one's marker, whichever runs first.
-  readonly property string runDir: (Quickshell.env("XDG_RUNTIME_DIR") || (Quickshell.env("HOME") + "/.cache")) + "/tracery"
+  // The folder is this Hyprland's own (tracery/<HYPRLAND_INSTANCE_SIGNATURE>,
+  // as the chunk and the startup line work it out): another Hyprland of the
+  // same user, a nested one or another login, keeps its marker, record and
+  // lock apart from this one's.
+  readonly property string instance: /^[A-Za-z0-9_]+$/.test(Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE") || "") ? Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE") : ""
+  readonly property string runDir: (Quickshell.env("XDG_RUNTIME_DIR") || (Quickshell.env("HOME") + "/.cache")) + "/tracery" + (root.instance !== "" ? "/" + root.instance : "")
   readonly property string runToken: String(Date.now()) + "-" + Math.floor(Math.random() * 1e9)
   // The marker holds the token and the shell's own pid ($PPID of this
   // child), so the startup line can tell a running shell from a marker a
@@ -1084,7 +1089,6 @@ Item {
     printErrors: false
     property int readError: -1
     onLoadFailed: function(error) { readError = error }
-    property string backupText: ""
     property string pendingWhat: ""
     onSaved: console.log("tracery: Omarchy menu: " + pendingWhat)
     onSaveFailed: function(error) {
@@ -1169,7 +1173,7 @@ Item {
   }
   function undoOnTeardown() {
     Quickshell.execDetached(["sh", "-c",
-    "exec 9>\"$1/lock\"; flock -w 2 9; t=; sp=; read -r t p < \"$1/running\" 2>/dev/null; [ \"$t\" = \"$2\" ] && { rm -f \"$1/running\"; sp=$p; }; exec 9>&-; sleep 0.2; "
+    "{ command exec 9>\"$1/lock\"; } 2>/dev/null; flock -w 2 9 2>/dev/null; t=; sp=; read -r t p < \"$1/running\" 2>/dev/null; [ \"$t\" = \"$2\" ] && { rm -f \"$1/running\"; sp=$p; }; exec 9>&-; sleep 0.2; "
     // A new Tracery taking over (a shell restart, a plugin update: its own
     // marker, a new token) keeps the look: no reload, no flash of Omarchy's
     // look. Only when none comes is Tracery really off.
@@ -1181,8 +1185,11 @@ Item {
     // removed in a shell that lives on reloads.
     + "[ -n \"$sp\" ] && [ ! -d \"/proc/$sp\" ] && exit 0; "
     // Nothing of Tracery's in Hyprland by the record (its keys field): no
-    // repl at all, which would empty Hyprland's config errors.
-    + "s=; read -r by sig s rest < \"$1/state\" 2>/dev/null; case \"$s\" in \"\"|0) exit 0 ;; esac; "
+    // repl at all, which would empty Hyprland's config errors. (No record
+    // in the folder: nothing was applied this session. No folder at all,
+    // removed under a running Tracery: unknown, so Hyprland is asked; the
+    // lock above then isn't to be had either, and isn't fatal.)
+    + "s=; read -r by sig s rest < \"$1/state\" 2>/dev/null; [ -d \"$1\" ] || s=unknown; case \"$s\" in \"\"|0) exit 0 ;; esac; "
     + "q='type(rawget(_G, \"tracery\")) == \"table\" and (tracery.loaded_by == \"plugin\" or tracery.loaded_by == \"line\") and #tracery.keys > 0'; "
     + "r=$(timeout 3 hyprctl repl \"$q\" 2>/dev/null); "
     // No answer, or reloads held by Omarchy's guard: the look stays until

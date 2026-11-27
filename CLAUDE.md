@@ -212,7 +212,7 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
     row it didn't write (one id, `appearance.tracery`).
   - **Its `when:` condition is "Tracery is running":** a marker file the
     service creates in `$XDG_RUNTIME_DIR` when it starts and deletes when
-    it's disabled (`when: "[ -e \"$XDG_RUNTIME_DIR/tracery/running\" ]"`,
+    it's disabled (`when: "[ -e \"$XDG_RUNTIME_DIR/tracery/$HYPRLAND_INSTANCE_SIGNATURE/running\" ]"`,
     or similar). Omarchy re-evaluates every `when:` each time the menu
     opens, so after Tracery is disabled or removed the row disappears, and
     comes back on re-enable. Never write the menu file on start, stop or
@@ -320,12 +320,18 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   records `tracery = { keys, skipped, loaded_by = "plugin", status }`,
   defines the curves and runs every step (a Lua error in one doesn't stop
   the rest; it's raised at the end). It writes **the record** of the load
-  to `$XDG_RUNTIME_DIR/tracery/state`, by eval and by the startup line
-  alike: `<by> <sig> <keys> <events> <time> <ok|error>`, then the status
+  to `$XDG_RUNTIME_DIR/tracery/<instance>/state` (one folder per Hyprland,
+  by `HYPRLAND_INSTANCE_SIGNATURE`: a second Hyprland of the same user, a
+  nested one tried on the same config or another login, keeps its marker,
+  record and lock apart; the service, the chunk and the line each work the
+  folder out the same way), by eval and by the startup line
+  alike, through a temporary file renamed into place (a read never finds it
+  half written): `<by> <sig> <keys> <events> <time> <ok|error>`, then the status
   in words; `events` counts the reload events seen by Lua states the
   startup line ran in (below), carried by every writer across loads and
-  evals. Every question about what's in Hyprland is read from it, through
-  `hyprlandLook()` in the service. Window rules are exact: an unchanged
+  evals. The service's every decision about what's in Hyprland reads it
+  through `hyprlandLook()`; the teardown, which runs after the service is
+  gone, reads its keys field in shell and then asks Hyprland itself. Window rules are exact: an unchanged
   one is left alone, a changed one asks for a reload (Hyprland appends a
   re-made rule's effects). Options are checked with `hl.get_config` and a
   missing one skipped (rule 7); a request that would be a multiple of 1023
@@ -388,7 +394,8 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   `pcall`),
   which the service writes from the last look Hyprland took (never from a
   refused one): the same chunk, run in `pcall` (an error at config load
-  would stop the rest of hyprland.lua), only while Tracery's running marker
+  would stop the rest of looknfeel.lua and be listed: Hyprland 0.56.2's
+  own `require` catches a module's error), only while Tracery's running marker
   exists and names a live process called `quickshell` or `qs` (a crash
   leaves the marker; the line checks the pid in `/proc`: only a crashed
   shell's pid taken by another Quickshell would fool it). At login the shell starts after Hyprland, so
@@ -411,7 +418,8 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   window opens or floats still sends one), no flash of Omarchy's look, and
   Omarchy's toggles load after it. (The service takes every count there
   is at its start, so events from before are never taken for its own; a
-  record started again, its folder emptied, is counted on from there.) A
+  record started again, its folder emptied, is counted on from the next
+  apply.) A
   syntax error in hyprland.lua keeps the old Lua state, and the line's
   state, if it was that one, counts the event too: its look is still in,
   so nothing is sent. When the line is in place, exactly as Tracery wrote
@@ -437,7 +445,7 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   opens while Tracery styles the shadow makes the service read the shadow's
   size, power and colours (`getoption`, which leaves the error list alone)
   and compare them with the chunk's record of what it set
-  (`$XDG_RUNTIME_DIR/tracery/shadow`, as Hyprland read them back): it
+  (`shadow` in the same folder, as Hyprland read them back): it
   applies again only when they differ. No record (the
   shadow step stood down or is missing), no check.
 - **The panel and the widget** edit `tracery.json` only through the
@@ -627,7 +635,10 @@ Qt 6.12, 2026-11-24.
   `BORDERLESS_TAGS`; re-check at each Omarchy update). Omarchy's
   title-matched borderless windows (Google Meet's PiP, Hermes's HUD) still
   get the floating border: rule 1 keeps titles out of Tracery's rules. The
-  same goes for the user's own per-window border rules.
+  same goes for the user's own per-window border rules. Dimming the same
+  way: Hyprland dims every unfocused window without `no_dim`, and a pinned
+  PiP video is almost never focused, so while dimming is on Tracery adds
+  `no_dim` for the `pip` tag.
 - **A sweep turns the border's or glow's gradient:** on a single colour
   nothing shows, though the angle still animates (the theme's border is
   often two colours; the panel's colour choices are single colours).

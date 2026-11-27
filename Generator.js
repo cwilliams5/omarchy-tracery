@@ -291,6 +291,11 @@ function plan(settings, env) {
     var fade = clamp(dim.fade, 0, 2, 0.3)
     if (fade === 0) animation({ leaf: "fadeDim", enabled: false })
     else animation({ leaf: "fadeDim", enabled: true, speed: speedFor(fade, 0.1, 2, 0.3), bezier: CURVES.ease })
+    // Omarchy's picture-in-picture windows (its `pip` tag) are pinned and
+    // almost never focused: a video would play dimmed while you work in
+    // another window. They never dim. By tag only (rule 1: no titles).
+    steps.push({ key: "rule:dim-keep-pip", unless: [], kind: "rule",
+      args: { name: "tracery-dim-keep-pip", match: { tag: "pip" }, no_dim: true } })
   }
 
   // --- floating workspaces (window rules on Omarchy's tag) ---
@@ -576,6 +581,20 @@ function lookSig(settings, meta) {
   return ("00000000" + h.toString(16)).slice(-8) + "-" + text.length.toString(16)
 }
 
+// Lua lines that set `dir`, this Hyprland's own folder for Tracery's
+// runtime files, from `run` ($XDG_RUNTIME_DIR):
+// $XDG_RUNTIME_DIR/tracery/<HYPRLAND_INSTANCE_SIGNATURE>, the folder the
+// service uses. A second Hyprland of the same user (a nested one tried on
+// the same config, another login) then never reads or writes this one's
+// marker, record or shadow record. Hyprland sets the signature in its own
+// environment.
+function dirLines(indent) {
+  return [
+    indent + "local sig = (os.getenv(\"HYPRLAND_INSTANCE_SIGNATURE\") or \"\"):match(\"^[%w_]+$\")",
+    indent + "local dir = run .. \"/tracery\" .. (sig and (\"/\" .. sig) or \"\")"
+  ]
+}
+
 // Lua lines that read the record's count of reload events (see `events`
 // in chunk) into the local `events`: carried by every writer, so it counts
 // on across loads and evals; 0 when there's no record yet.
@@ -588,7 +607,8 @@ var READ_EVENTS = [
 // The chunk for `hyprctl eval` (meta.loadedBy "plugin", the default), or the
 // body of the startup line's file (meta.loadedBy "line": run while Hyprland
 // loads its config, where a raised error would stop the rest of
-// hyprland.lua, so it never raises: failures go to the status file).
+// looknfeel.lua and be listed as a config error, so it never raises:
+// failures go to the record).
 // meta.version: Tracery's version; meta.leaves: the animation leaves this
 // Hyprland has (null: assume all).
 function chunk(settings, meta) {
@@ -678,12 +698,15 @@ function chunk(settings, meta) {
   // loaded which look, how many things it sets, the count of reload events
   // (`events`, below), the time, ok or not; then the status in words. One
   // record, both paths.
+  // (Written to a temporary file and renamed over the record, so a read
+  // never finds it half written.)
   lines.push("  local run = os.getenv(\"XDG_RUNTIME_DIR\")")
   lines.push("  if run and run ~= \"\" then")
-  lines.push("    local path = run .. \"/tracery/state\"")
+  dirLines("    ").forEach(function(l) { lines.push(l) })
+  lines.push("    local path = dir .. \"/state\"")
   READ_EVENTS.forEach(function(l) { lines.push(l) })
-  lines.push("    local file = io.open(path, \"w\")")
-  lines.push("    if file then file:write(" + luaString(line ? "line" : "plugin") + ", \" \", look, \" \", tostring(#keys), \" \", tostring(events), \" \", tostring(os.time()), \" \", #failed > 0 and \"error\" or \"ok\", \"\\n\", tracery.status .. (#failed > 0 and (\", failed: \" .. table.concat(failed, \"; \")) or \"\"), \"\\n\") file:close() end")
+  lines.push("    local file = io.open(path .. \".tmp\", \"w\")")
+  lines.push("    if file then file:write(" + luaString(line ? "line" : "plugin") + ", \" \", look, \" \", tostring(#keys), \" \", tostring(events), \" \", tostring(os.time()), \" \", #failed > 0 and \"error\" or \"ok\", \"\\n\", tracery.status .. (#failed > 0 and (\", failed: \" .. table.concat(failed, \"; \")) or \"\"), \"\\n\") file:close() os.rename(path .. \".tmp\", path) end")
   if (line) {
     // `events`: how many of Hyprland's config.reloaded events a Lua state
     // with this look loaded by the line has seen. Hyprland fires that event
@@ -702,7 +725,7 @@ function chunk(settings, meta) {
     lines.push("        local first, rest = f:read(\"l\"), f:read(\"a\")")
     lines.push("        f:close()")
     lines.push("        local bumped, n = (first or \"\"):gsub(\"^(%S+ %S+ %d+ )(%d+) \", function(head, c) return head .. tostring(tonumber(c) + 1) .. \" \" end, 1)")
-    lines.push("        if n == 1 then local w = io.open(path, \"w\") if w then w:write(bumped, \"\\n\", rest or \"\") w:close() end end")
+    lines.push("        if n == 1 then local w = io.open(path .. \".tmp\", \"w\") if w then w:write(bumped, \"\\n\", rest or \"\") w:close() os.rename(path .. \".tmp\", path) end end")
     lines.push("      end)")
     lines.push("    end")
   }
@@ -718,10 +741,10 @@ function chunk(settings, meta) {
   lines.push("      if type(c) == \"table\" and type(c.colors) == \"table\" then")
   lines.push("        for _, x in ipairs(c.colors) do cols[#cols + 1] = (string.lower(tostring(x)):gsub(\"^0x\", \"\")) end")
   lines.push("      end")
-  lines.push("      local shadow = io.open(run .. \"/tracery/shadow\", \"w\")")
+  lines.push("      local shadow = io.open(dir .. \"/shadow\", \"w\")")
   lines.push("      if shadow then shadow:write(tostring(hl.get_config(\"decoration.shadow.range\")), \" \", tostring(hl.get_config(\"decoration.shadow.render_power\")), \" \", table.concat(cols, \",\"), \"\\n\") shadow:close() end")
   lines.push("    else")
-  lines.push("      os.remove(run .. \"/tracery/shadow\")")
+  lines.push("      os.remove(dir .. \"/shadow\")")
   lines.push("    end")
   lines.push("  end")
   if (!line) lines.push("  if #failed > 0 then error(\"tracery: \" .. table.concat(failed, \"; \"), 0) end")
@@ -734,10 +757,11 @@ function chunk(settings, meta) {
     lines.push("if not ok_tracery then")
     lines.push("  local run = os.getenv(\"XDG_RUNTIME_DIR\")")
     lines.push("  if run and run ~= \"\" then")
-    lines.push("    local path = run .. \"/tracery/state\"")
+    dirLines("    ").forEach(function(l) { lines.push(l) })
+    lines.push("    local path = dir .. \"/state\"")
     READ_EVENTS.forEach(function(l) { lines.push(l) })
-    lines.push("    local file = io.open(path, \"w\")")
-    lines.push("    if file then file:write(\"line - 0 \", tostring(events), \" \", tostring(os.time()), \" error\\nerror: \", tostring(err_tracery), \"\\n\") file:close() end")
+    lines.push("    local file = io.open(path .. \".tmp\", \"w\")")
+    lines.push("    if file then file:write(\"line - 0 \", tostring(events), \" \", tostring(os.time()), \" error\\nerror: \", tostring(err_tracery), \"\\n\") file:close() os.rename(path .. \".tmp\", path) end")
     lines.push("  end")
     lines.push("end")
     return lines.join("\n")
@@ -767,9 +791,12 @@ function lookFile(settings, meta) {
     "-- written again on every change; edits here are lost.",
     "do",
     "  local run = os.getenv(\"XDG_RUNTIME_DIR\")",
+    "  if not run or run == \"\" then return end",
+  ].concat(dirLines("  "), [
     // (A load that stops here writes no record and counts no event: the
     // service then finds no new count, and knows the line didn't run.)
-    "  local marker = run and run ~= \"\" and io.open(run .. \"/tracery/running\", \"r\")",
+    // The marker of a Tracery running for this Hyprland (its own folder).
+    "  local marker = io.open(dir .. \"/running\", \"r\")",
     "  if not marker then return end",
     "  local text = marker:read(\"l\") or \"\"",
     "  marker:close()",
@@ -784,7 +811,7 @@ function lookFile(settings, meta) {
     "end",
     chunk(settings, m),
     ""
-  ].join("\n")
+  ]).join("\n")
 }
 
 if (typeof module !== "undefined") {

@@ -1,7 +1,7 @@
 // Tests for the startup line's file (Generator.lookFile): what Hyprland runs
 // from looknfeel.lua while it loads its config. Run in Lua 5.5 against the
 // stand-in hl (tests/lua/hl_stub.lua), as a config file is: with dofile, so
-// an error would surface (and in Hyprland stop the rest of hyprland.lua).
+// an error would surface (and in Hyprland stop the rest of looknfeel.lua).
 // Run: node --test tests/
 const { test } = require("node:test")
 const assert = require("node:assert")
@@ -76,7 +76,7 @@ test("the service's eval after the line's load changes nothing and needs no relo
   assert.deepStrictEqual(r.replies, ["ok"])
 })
 
-test("a failing step at load never raises (it would stop the rest of hyprland.lua): said in the status", () => {
+test("a failing step at load never raises (it would stop the rest of looknfeel.lua): said in the status", () => {
   const rt = runtime(true)
   const broken = writeChunk("hl.config = nil")
   const r = run(["dofile:" + OMARCHY_LOOK, "dofile:" + broken, "dofile:" + lookFile(LOOK)], { HOME: home(), XDG_RUNTIME_DIR: rt })
@@ -247,6 +247,34 @@ test("the line's Lua state counts each reload event it sees; the count carries a
   const before = fs.readFileSync(path.join(rt, "tracery/state"), "utf8")
   run(["dofile:" + OMARCHY_LOOK, "dofile:" + look, "event:config.reloaded"], { HOME: home(), XDG_RUNTIME_DIR: rt })
   assert.strictEqual(fs.readFileSync(path.join(rt, "tracery/state"), "utf8"), before)
+})
+
+test("each Hyprland keeps its own folder: the line reads only its own marker, and the record goes there (R10-S-M1)", () => {
+  // A second Hyprland of the same user (a nested one on the same config,
+  // another login) shares XDG_RUNTIME_DIR but not the signature.
+  const rt = path.join(scratch, "inst" + (n++))
+  fs.mkdirSync(path.join(rt, "tracery/sigA"), { recursive: true })
+  fs.writeFileSync(path.join(rt, "tracery/sigA/running"), "1795762669320-715677086 " + shell.pid + "\n")
+  const look = lookFile(LOOK)
+  const mine = run(["dofile:" + OMARCHY_LOOK, "dofile:" + look], { HOME: home(), XDG_RUNTIME_DIR: rt, HYPRLAND_INSTANCE_SIGNATURE: "sigA" })
+  assert.strictEqual(mine.tracery.loaded_by, "line")
+  assert.match(fs.readFileSync(path.join(rt, "tracery/sigA/state"), "utf8"), /^line /)
+  const other = run(["dofile:" + OMARCHY_LOOK, "dofile:" + look], { HOME: home(), XDG_RUNTIME_DIR: rt, HYPRLAND_INSTANCE_SIGNATURE: "sigB" })
+  assert.strictEqual(other.tracery, undefined, "another Hyprland's line does nothing on this one's marker")
+  assert.strictEqual(fs.existsSync(path.join(rt, "tracery/sigB/state")) || fs.existsSync(path.join(rt, "tracery/state")), false)
+  // The service's eval in that Hyprland writes to the same folder.
+  run(["dofile:" + OMARCHY_LOOK, "eval:" + writeChunk(chunk(LOOK))], { HOME: home(), XDG_RUNTIME_DIR: rt, HYPRLAND_INSTANCE_SIGNATURE: "sigA" })
+  assert.match(fs.readFileSync(path.join(rt, "tracery/sigA/state"), "utf8"), /^plugin /)
+  assert.strictEqual(fs.existsSync(path.join(rt, "tracery/sigA/state.tmp")), false)
+})
+
+test("the record is never rewritten in place: every writer writes a temporary file and renames it (R10-F4)", () => {
+  // A read in the middle of an in-place rewrite finds an empty file, and a
+  // reload event read that way leaves the count one ahead for good.
+  const line = G.lookFile(LOOK, META), evalChunk = chunk(LOOK)
+  for (const text of [line, evalChunk]) assert.doesNotMatch(text, /io\.open\(path, "w"\)/)
+  assert.strictEqual(evalChunk.split('os.rename(path .. ".tmp", path)').length - 1, 1, "the eval's record")
+  assert.strictEqual(line.split('os.rename(path .. ".tmp", path)').length - 1, 3, "the line's record, its event count, its error record")
 })
 
 test("two copies of the block are someone's own: line add and remove leave them alone (R8 mutant M)", () => {

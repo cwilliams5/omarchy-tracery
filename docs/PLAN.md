@@ -304,7 +304,7 @@ Design notes (2026-11-25, from Hyprland 0.56.2's source, before building):
   written by the service whenever it would change; it does nothing unless
   Tracery's running marker exists, so a disabled or removed Tracery loads
   nothing. Its chunk runs in `pcall` and never raises: an error at config
-  load would stop the rest of hyprland.lua. The line opens the file only if
+  load would stop the rest of looknfeel.lua (corrected in round 10: not of hyprland.lua; Hyprland's `require` catches it). The line opens the file only if
   it exists, then `dofile`s it.)
 - [x] D2 Stand-aside logic: when the line loaded the settings at startup,
   the service doesn't apply them twice (Sash loader's `loaded_by`).
@@ -1341,7 +1341,7 @@ the line's removal clearing the note, and the teardown's own parse of
   look and ok; when the line is ours and didn't run, the configerrors
   check; otherwise apply. (The same decisions as today, read from one
   record.)
-  Done, and simpler than planned (a side note to Cody pointed out the time rules were the part that kept failing): Hyprland posts one configreloaded per reload (ConfigManager postConfigReload, checked), so the 5 s freshness and the 1.5 s second-event window are gone. A load the service hasn't seen (it marks the record's load seen at its start and after each apply) means the line ran; a seen one means it didn't (then the configerrors check, with the line ours). No clocks.
+  Done, and simpler than planned (a side note to Cody pointed out the time rules were the part that kept failing): Hyprland posts one configreloaded per reload (ConfigManager postConfigReload, checked; **wrong: see D-R6**, a reload that changes the plugins posts several), so the 5 s freshness and the 1.5 s second-event window are gone. A load the service hasn't seen (it marks the record's load seen at its start and after each apply) means the line ran; a seen one means it didn't (then the configerrors check, with the line ours). No clocks.
 - [x] D-R4 The teardown reads the record's keys field (no separate status
   parse); its repl stays (the record can be stale after a reload without
   the line: the repl asks Hyprland itself).
@@ -1401,6 +1401,101 @@ the line's removal clearing the note, and the teardown's own parse of
 - Not changed: the loop guard (`reloadPending`/`reloadedForApply`), the
   refused-look stand-in (`lastGoodCode`/`failedCodes`/`lastGoodLook`), the
   shadow record (a different question each).
+
+## Strict review, round 10 (2026-11-27, after the redesign)
+
+Reports: `~/Work/tracery-review/tracery-review10-safety.md`,
+`tracery-review10-fit.md` (snapshot 892b299). **No critical or high in
+either.** Both traced the event count against Hyprland's sequence and
+found it sound; the safety reviewer ran 400 hostile app classes through to
+a real Lua parse (all safe) and a nested burst (5 events, 0 evals).
+
+- [x] R10-S-M1 (medium, rare; verified in the harness) Everything in
+  `$XDG_RUNTIME_DIR/tracery/` is per user, not per Hyprland: a second
+  Hyprland of the same user on the same config (a nested one tried from a
+  terminal, a second login) runs the line on the desktop shell's marker,
+  overwrites the record and pushes the count ahead; a 0-key record from it
+  makes turning Tracery off skip its undo (rule 3), silently; two sessions
+  take each other's marker for a takeover. Fix: one folder per Hyprland
+  instance, `$XDG_RUNTIME_DIR/tracery/<HYPRLAND_INSTANCE_SIGNATURE>/`
+  (Hyprland sets it in its own environment, so the chunk and the line read
+  it too; the menu row's guard as well).
+  Fixed: the service's `runDir`, the chunk, the line and the menu row's
+  guard all use `tracery/<signature>` (the shared folder only when there's
+  no signature). Tests: node (the line reads only its own instance's
+  marker; the record goes to its folder), nested (the marker in the
+  instance folder); mutants r10-line-ignores-instance,
+  r10-service-ignores-instance (nested).
+- [x] R10-S-L1 (low) `exec 9>"$1/lock"` ends the teardown at once when the
+  runtime folder is gone (a special built-in's redirection in POSIX sh):
+  no undo, no notice. Fix: a failed lock isn't fatal.
+  Fixed: the lock line in a brace group with `command exec` (not fatal,
+  stderr kept), and no folder at all reads as unknown, so Hyprland is
+  asked (no record in an existing folder still means nothing applied).
+  Test: service (the folder removed under it: one repl, one reload);
+  mutants r10-teardown-lock-fatal, r10-teardown-folder-gone-trusted.
+- [x] R10-S-L3 (low, status only) A count already taken (a plugin reload
+  between a load and its event) with any error listed reads "waiting" for
+  that reload while the line's look is in. Accept: the look is right, the
+  next reload sets the status straight, and taking counts at start is what
+  keeps a new copy from standing aside wrongly.
+  Accepted (as above).
+- [x] R10-S-T1 (test gap) The teardown's "no record: no repl" case has no
+  test (its mutant survives 151 of 151). Add one.
+  Test: service (no record in its folder: no repl); mutant
+  r10-teardown-no-record-repls.
+- [x] R10-F1 (low, plausible) "Dim unfocused windows" dims Omarchy's
+  picture-in-picture windows (the Calm look turns dim on). Fix: a `no_dim`
+  rule for the `pip` tag while dim is on, as the border keeps it borderless.
+  Fixed: `rule:dim-keep-pip` with the dim step. Tests: node (the rule with
+  dim, none without), nested (a pip-tagged window's `no_dim` is true);
+  mutant r10-pip-dims. The nested key counts went up by one.
+- [x] R10-F2 (low, reproduced) One Enter in the widget's dropdown runs the
+  action twice (Omarchy's catcher sends `returnRequested` then
+  `activateRequested`): two notices for a refused look. Fix: only
+  `onActivateRequested`, as Omarchy's panels.
+  Fixed. Tests: widget (`keyEnter` sends what the catcher sends for Enter;
+  a refused look by keyboard is said once); mutant r10-enter-twice.
+- [x] R10-F3 (low) The held-reload notice says saving a file finishes it,
+  but reloads are held exactly because auto-reload is off. Fix the words.
+  Fixed: "saving a file won't do it. It finishes when Omarchy's update
+  ends, at your next login, or with hyprctl reload." Test: service;
+  mutant r10-held-notice-says-save.
+- [x] R10-F4 (low, rare) The record is rewritten in place: a read inside a
+  multi-event reload can find it empty and leave the count one ahead for
+  good. Fix: write a temporary file and rename it, in all three writers.
+  Fixed: `state.tmp` then `os.rename`, in the chunk, the line's counting
+  handler and its error path. Test: node (no in-place open of the record;
+  three renames in the line's file, one in the eval's); mutant
+  r10-record-in-place.
+- [x] R10-N (nits) Fix: the panel's `--enable` warning names the way back
+  (N1); the panel's Toggles take the popup text colour (N2); the unused
+  `menuFile.backupText` goes (N5); the widget's look note says "the last
+  ones only", as the panel does (N7). Accept: two wheel speeds (N3), the
+  harmless looks-row re-binding (N4), the record's `time` field (kept for
+  people reading the file), notification markup (N6: cosmetic, Omarchy's
+  renderer is safe), the floating-glow switch that waits for Hyprland 0.57
+  (N8: labelled).
+  Done as listed (N1, N2, N5, N7); the rest accepted.
+- [x] R10-C (claims) "Every question … through `hyprlandLook()`" claims
+  more than one place for the decision; the startup line's `pcall` reason
+  is wrong for 0.56.2 (its safe `require` stops only looknfeel.lua);
+  D-R3's text still states the disproved premise; a nested comment names
+  the removed 1.5 s; the panel's line note says errors stay listed though
+  another plugin's eval empties them.
+  Corrected in CLAUDE.md, Generator.js, the panel's line note, PLAN D1
+  and D-R3, the nested comment and two node test names.
+- [x] R10-T (tests) No test walks the widget's keyboard to the icon switch;
+  no test checks the status text after a stand-aside (both mutants
+  survive). Add both.
+  Tests: widget (the arrows reach the icon switch and stop there; Enter
+  hides the icon), service (after a stand-aside the status is the line's);
+  mutants r10-widget-cursor-short, r10-stand-aside-no-status.
+- Weight of round 10's fixes: code +63 / -23 lines (Generator +39/-12,
+  mostly comments and the temporary-file writes; Service +13/-6; Panel,
+  BarWidget, MenuRow a few each); state: one read-only property
+  (`instance`), no new flags; one window rule (the PiP no-dim). Mutants:
+  11 added, 1 repointed (170).
 
 ## Findings to decide with Cody
 
