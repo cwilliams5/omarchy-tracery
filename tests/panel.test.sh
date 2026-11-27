@@ -138,6 +138,10 @@ ShellRoot {
       c.value = value; c.changed(value); return String(c.value)
     }
     function slide(name: string, value: real): string { var c = find(panel, name); if (!c) return "none"; c.moved(value); c.released(value); return "ok" }
+    // A slider moved and a look picked in the same moment (one IPC call: two
+    // calls can be 250 ms apart on a busy machine, and the slider's save
+    // would land before the look anyway).
+    function slideThenLook(name: string, value: real, look: string): string { var r = slide(name, value); return r === "ok" ? pick("looks", look) : r }
     function text(name: string): string { var c = find(panel, name); return c ? String(c.text) : "none" }
     function description(name: string): string { var c = find(panel, name); return c ? String(c.description) : "none" }
     function value(name: string): string { var c = find(panel, name); return c ? String(c.value !== undefined ? c.value : c.checked) : "none" }
@@ -341,9 +345,9 @@ check "reopened on the tab it was closed on" "$(st .tab)" "floating"
 
 check "the looks say what a look replaces, and where settings of one's own go first" "$(pt text looks-note | grep -c 'replaces.*backups/tracery.json')" "1"
 # A slider moved and a look picked straight after: the slider's value is
-# saved first, so it can't land on top of the look.
-pt slide slider:tiled.glow.range 0.4 >/dev/null
-check "a look is worn from the row of looks (a slider moved just before saved first)" "$(pt pick looks calm),$(sleep 0.6; file .look),$(file .tiled.dim.enabled)" 'calm,"calm",true'
+# saved first, so it can't land on top of the look. (20 px: a value the
+# glow's range takes; a refused one would never land at all.)
+check "a look is worn from the row of looks (a slider moved just before saved first)" "$(pt slideThenLook slider:tiled.glow.range 20 calm),$(sleep 0.6; file .look),$(file .tiled.dim.enabled)" 'calm,"calm",true'
 check "...the settings it replaced are copied to the backups first (R7-F1)" "$(jq -c .floating.border.same "$home/.local/state/tracery/backups/tracery.json")" "false"
 pt pick choice:tiled.glow.colors red >/dev/null; sleep 0.4
 check "a look changed afterwards loses its name (it isn't that look any more)" "$(file .look),$(file .tiled.glow.colors)" 'null,["red"]'

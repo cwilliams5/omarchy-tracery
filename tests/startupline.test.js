@@ -208,6 +208,9 @@ test("a looknfeel.lua with a multi-line top-level return is refused too (R4-M1)"
     const r = L.add(text)
     assert.strictEqual(r.ok, false, JSON.stringify(text))
   }
+  // A block comment after the return hides it from the scan back from the
+  // end; the unindented return still refuses.
+  assert.strictEqual(L.add("local M = {}\nreturn M\n--[[\n  a note\n]]\n").ok, false)
   // A return inside a function (indented) is no top-level return.
   assert.strictEqual(L.add("local function f()\n  return 1\nend\nhl.config({})\n").ok, true)
 })

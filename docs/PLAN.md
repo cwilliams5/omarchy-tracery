@@ -1496,6 +1496,27 @@ a real Lua parse (all safe) and a nested burst (5 events, 0 evals).
   BarWidget, MenuRow a few each); state: one read-only property
   (`instance`), no new flags; one window rule (the PiP no-dim). Mutants:
   11 added, 1 repointed (170).
+- Full mutation check (`--all --confirm`, two halves, on 892b299 while
+  the round ran): 152 of 159 killed. One mutant no longer parsed
+  (r6-borderless-dressed: a line starting with `[` joins the line before
+  in this no-semicolon code; now `;[]`, killed). Six survived, every one
+  a test that had stopped reaching its line, none a code fault:
+  - r4-return-multiline: no test had a block comment after the return,
+    which hides it from the scan back from the end (test added);
+  - r5-surrogate-class: the surrogate test went with the profile names in
+    the scope cut (test added for app classes);
+  - r7-app-proto-copied: the test's `__proto__` was a JS object literal,
+    which sets the prototype and is never written by JSON.stringify (raw
+    JSON now);
+  - r8-look-without-flush: the slider and the look were two IPC calls,
+    over 250 ms apart on a busy machine, so the save landed first anyway
+    (one call now);
+  - two equivalent, dropped (168): r6-apps-rows-remade (on Qt 6.12 a
+    Repeater handed an equal list keeps its rows, and a changed count
+    rebuilds them with either model) and fit-savefail-no-rollback (round
+    9's re-attach reloads the file after a failed save, which restores
+    memory in the same turn; the explicit rollback stays for a reload
+    that fails).
 
 ## Findings to decide with Cody
 

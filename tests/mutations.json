@@ -275,13 +275,6 @@
     "why": "the glow ignores the theme's gradient angle"
   },
   {
-    "name": "fit-savefail-no-rollback",
-    "file": "Service.qml",
-    "find": "      var disk = root.diskText\n      root.readText(disk)\n",
-    "replace": "      var disk = root.diskText\n",
-    "why": "after a failed save, the look in use isn't what's on disk"
-  },
-  {
     "name": "fit-version-not-skipped",
     "file": "Settings.js",
     "find": "  readLevel(SCHEMA, data, \"\", settings, problems, notes, \"version\", fallback)",
@@ -798,15 +791,8 @@
     "name": "r6-borderless-dressed",
     "file": "Generator.js",
     "find": "    BORDERLESS_TAGS.forEach(function(tag) {",
-    "replace": "    [].forEach(function(tag) {",
+    "replace": "    ;[].forEach(function(tag) {",
     "why": "R6-F1: the floating border dresses Omarchy's PiP and Sash-maximized windows"
-  },
-  {
-    "name": "r6-apps-rows-remade",
-    "file": "Panel.qml",
-    "find": "              model: root.s ? root.s.apps.length : 0\n",
-    "replace": "              model: root.s ? root.s.apps.map(function(a, i) { return i }) : []\n",
-    "why": "R6-F4: every save remakes the app rows, and the focus in one is lost"
   },
   {
     "name": "r6-lastgood-not-emptied",

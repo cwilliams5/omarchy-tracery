@@ -186,6 +186,25 @@ test("withChange sets one value, validated, keeping everything else", () => {
   assert.strictEqual(S.withChange({}, "motion.duration", 0.333).data.motion.duration, 0.33)
 })
 
+test("an app's class: a lone UTF-16 surrogate is refused, a real pair is kept", () => {
+  for (const cls of ["a\ud800", "\udc00b", "x\ud800y"]) {
+    const r = S.read(JSON.stringify({ apps: [{ class: cls }] }))
+    assert.strictEqual(r.settings.apps.length, 0, JSON.stringify(cls))
+    assert.strictEqual(r.problems.length, 1, JSON.stringify(cls))
+  }
+  assert.strictEqual(S.read(JSON.stringify({ apps: [{ class: "ok\ud83d\ude00" }] })).settings.apps[0].class, "ok\ud83d\ude00")
+})
+
+test("a hand-written __proto__ in an app entry never becomes its prototype", () => {
+  // Raw text: in a JS object literal __proto__ sets the prototype and
+  // JSON.stringify would never write the key.
+  const r = S.read('{"apps": [{"class": "mpv", "__proto__": {"open": "grow"}}]}')
+  assert.strictEqual(Object.getPrototypeOf(r.settings.apps[0]), Object.prototype, "the entry as read")
+  const w = S.withChange(r.data, "apps", r.settings.apps)
+  assert.ok(w.ok)
+  assert.strictEqual(Object.getPrototypeOf(w.data.apps[0]), Object.prototype, "the entry as saved")
+})
+
 test("an app entry's unknown keys survive a change to the list (R7-L2)", () => {
   const r = S.read(JSON.stringify({ apps: [{ class: "mpv", dim: false, future_field: 1, __proto__: { open: "grow" } }] }))
   assert.deepStrictEqual(r.problems, [])
