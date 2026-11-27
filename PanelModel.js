@@ -124,8 +124,27 @@ function peak(points) {
   return top
 }
 
+// "Add an open app": the open windows' classes, once each, sorted, without
+// the empty ones and those already listed.
+function openApps(classes, apps) {
+  // Maps with no prototype: a class could be called "__proto__".
+  var listed = Object.create(null)
+  for (var i = 0; i < apps.length; i++) listed[apps[i].class] = true
+  var seen = Object.create(null)
+  var out = []
+  for (var j = 0; j < classes.length; j++) {
+    var c = classes[j]
+    if (typeof c !== "string" || c === "" || listed[c] || seen[c]) continue
+    seen[c] = true
+    out.push(c)
+  }
+  out.sort()
+  return out
+}
+
 if (typeof module !== "undefined") {
   module.exports = {
+    openApps: openApps,
     WORKSPACES: WORKSPACES, OPEN: OPEN, APP_OPEN: APP_OPEN, COLORS: COLORS, SWEEPS: SWEEPS, BORDER_SWEEPS: BORDER_SWEEPS,
     colorValue: colorValue, colorOptions: colorOptions, ms: ms, percent: percent, springPoints: springPoints, peak: peak,
     overshoot: overshoot, overshootLabel: overshootLabel

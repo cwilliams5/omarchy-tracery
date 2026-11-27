@@ -306,11 +306,8 @@ check "...and Tracery sent nothing after that reload" "$(grep -c 'the startup li
 printf 'hl.config({ general = { not_an_option = 1 } })\n' >> "$home/.config/hypr/looknfeel.lua"
 sleep 1
 check "with the line, a config error stays listed even with a look applied (R1-M2 fixed)" "$(h configerrors | grep -c not_an_option),$(loaded_by)" "1,line"
-python3 - "$home/.config/hypr/looknfeel.lua" <<'PY'
-import sys
-p = sys.argv[1]; s = open(p).read().replace('hl.config({ general = { not_an_option = 1 } })\n', ''); open(p, 'w').write(s)
-PY
-sleep 1
+# (That error stays in looknfeel.lua for the checks below: an error that
+# doesn't stop the line, listed while it runs.)
 # A config the line can't load past (a syntax error in looknfeel.lua stops
 # the whole file, the line with it): Tracery sends nothing, since an eval
 # would empty the error list the line is there to keep (R6-M2).
@@ -318,8 +315,10 @@ sleep 1
 sleep 1
 printf 'local broken = (((\n' >> "$home/.config/hypr/looknfeel.lua"
 h reload >/dev/null; sleep 1.2
-check "with the line, a syntax error it can't load past: the error stays listed, Tracery waits" \
-  "$([ "$(h configerrors | grep -ci 'expected')" -ge 1 ] && echo listed),$(ipc status | jq -r .state)" "listed,waiting"
+# (An error in a module, looknfeel.lua here, gives a new state without
+# Tracery's look, which stays off until a reload that works: R7-L1.)
+check "with the line, a syntax error it can't load past: the error stays listed, Tracery waits, its look off with the file" \
+  "$([ "$(h configerrors | grep -ci 'expected')" -ge 1 ] && echo listed),$(ipc status | jq -r .state),$(applied)" "listed,waiting,none"
 python3 - "$home/.config/hypr/looknfeel.lua" <<'PY'
 import sys
 p = sys.argv[1]; s = open(p).read().replace('local broken = (((\n', ''); open(p, 'w').write(s)
@@ -335,10 +334,15 @@ jq '.motion.workspaces = "omarchy"' "$dir/full.json" > "$dir/t.json" && cat "$di
 fewer() { a=$(applied); [ "$a" != none ] && [ "$a" -lt 13 ]; }
 wait_for 6 fewer
 n=$(applied)
-check "with the line, taking a setting away applies (one reload, then the smaller look)" \
+check "with the line and an unrelated error listed, taking a setting away applies (one reload, then the smaller look: R7-M1)" \
   "$([ "$n" != none ] && [ "$n" -lt 13 ] && echo fewer),$(anim workspaces | jq -r .e),$(( $(grep -c "take off what the new look doesn't set" "$dir/log.txt") - reloads ))" "fewer,false,1"
 sleep 0.5; h reload >/dev/null; wait_for 5 by_line
 check "...and from the next reload the line loads that look" "$(loaded_by),$(applied)" "line,$n"
+python3 - "$home/.config/hypr/looknfeel.lua" <<'PY'
+import sys
+p = sys.argv[1]; s = open(p).read().replace('hl.config({ general = { not_an_option = 1 } })\n', ''); open(p, 'w').write(s)
+PY
+sleep 1
 echo '{}' > "$cfgfile"
 wait_for 6 is_applied 0
 check "...nothing set at all: Omarchy's look" "$(applied),$(anim windowsMove)" "0,$OMARCHY_MOVE"
@@ -411,8 +415,8 @@ check "...and the next shell carries on with it" "$(applied)" "13"
 
 grep -v "Hyprland's reloads are held" "$dir/calls.txt" | sed 's/^/# CALL /'
 check "no notifications along the way but the one turning off during an update gives (R3-L4)" "$(cat "$dir/calls.txt" 2>/dev/null | grep -vc "Hyprland's reloads are held")" "0"
-if grep -E "ReferenceError|TypeError|is not defined|Cannot assign|Unable to assign|Failed to load" "$dir/log.txt" >/dev/null; then
-  echo "not ok - QML errors in the log"; grep -E "ReferenceError|TypeError|is not defined|Cannot assign|Unable to assign|Failed to load" "$dir/log.txt" | head -10; fail=1
+if grep -E "ReferenceError|TypeError|Error:|Invalid write|is not defined|Cannot assign|Unable to assign|Failed to load" "$dir/log.txt" >/dev/null; then
+  echo "not ok - QML errors in the log"; grep -E "ReferenceError|TypeError|Error:|Invalid write|is not defined|Cannot assign|Unable to assign|Failed to load" "$dir/log.txt" | head -10; fail=1
 fi
 [ $fail = 0 ] || { echo "--- log"; grep "tracery:" "$dir/log.txt" | tail -40; }
 exit $fail

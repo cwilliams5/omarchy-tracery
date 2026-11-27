@@ -130,7 +130,7 @@ ShellRoot {
       return JSON.stringify({ loaded: true, version: svc.version, state: svc.applyState, status: svc.statusText,
         problem: svc.settingsProblem, settingsError: svc.settingsError, saveError: svc.saveError,
         hasSettings: svc.settings !== null, moves: svc.settings ? svc.settings.motion.moves : "", open: svc.settings ? svc.settings.motion.open : "",
-        notes: svc.notes.length, lastGood: svc.lastGoodCode.length })
+        notes: svc.notes.length, lastGood: svc.lastGoodCode.length, iconShown: svc.topBarIconShown })
     }
     function service(on: bool): string { svcLoader.active = on; return String(!!svc) }
     function reloaded(): string { svc.configReloaded(); return "ok" }
@@ -405,12 +405,15 @@ printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 0.9
 # Looks: worn through the command and cycled; the apps stay.
 ipc() { XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" call tracery "$@" 2>/dev/null; }
 printf '{"motion": {"open": "grow"}, "apps": [{"class": "mpv", "dim": false}], "_mine": 1}\n' > "$cfg"; settle 0.9
+before=$(cat "$cfg")
 check "a look is worn" "$(ipc look lively)" "saved"
 settle 0.4
+check "...over settings of one's own: the file before it is copied to the backups (R7-F1)" "$([ "$(cat "$home/.local/state/tracery/backups/tracery.json" 2>/dev/null)" = "$before" ] && echo kept)" "kept"
 check "...its settings replace motion and decoration; the apps and unknown keys stay" \
   "$(file .look),$(file .motion.open),$(file .tiled.glow.enabled),$(file '.apps[0].class'),$(file ._mine)" '"lively","springpop",true,"mpv",1'
 check "...and it's applied" "$(last_eval | grep -c 'popin 87%'),$(last_eval | grep -c 'leaf = "glowangle"')" "1,1"
 check "the next look after lively is calm" "$(ipc nextLook),$(file .look)" 'saved,"calm"'
+check "...a look over a look keeps the backup of one's own settings" "$([ "$(cat "$home/.local/state/tracery/backups/tracery.json" 2>/dev/null)" = "$before" ] && echo kept)" "kept"
 check "an unknown look is refused" "$(ipc look sparkly | cut -c1-9)" "not saved"
 check "the looks are listed" "$(ipc looks | jq -r '[.[].id] | join(",")')" "omarchy,spring,glide,lively,calm"
 
@@ -526,6 +529,14 @@ check "with the line, a reload it didn't load and config errors listed: nothing 
   "$(( $(evals) - n )),$(st .state),$(st '.status | test("config has errors")')" "0,waiting,true"
 rm -f "$dir/config-errors"; tt reloaded >/dev/null; settle 0.6
 check "...the errors gone at the next reload: applied" "$(( $(evals) - n )),$(st .state)" "1,applied"
+# ...but a fresh note naming another look means the line ran (the emptied
+# file before a reload that takes something away): applied by eval, an
+# unrelated error in the list or not (R7-M1).
+echo '["autostart.lua:2: something unrelated"]' > "$dir/config-errors"
+echo "line 00000000-0 $(date +%s) r7m1" > "$dir/run/tracery/loaded"; n=$(evals)
+tt reloaded >/dev/null; settle 0.6
+check "with the line, a fresh note naming another look and an unrelated error listed: applied by eval" "$(( $(evals) - n )),$(st .state)" "1,applied"
+rm -f "$dir/config-errors" "$dir/run/tracery/loaded"
 # A look file that can't be written, with the line in place: said once
 # (the line may load an older look: R6-L2).
 chmod 555 "$home/.local/state/tracery"
@@ -649,7 +660,20 @@ rm -f "$dir/reload-refused" "$dir/hypr-keys" "$dir/config-errors"
 printf '{nope\n' > "$cfg"; n=$(evals)
 tt service true >/dev/null; settle 1.2
 check "started on a broken file: nothing is applied" "$(st .hasSettings),$(( $(evals) - n ))" "false,0"
+check "...and the top-bar icon still shows (it's a way into the panel)" "$(st .iconShown)" "true"
 check "...and the line's file holds no look (not an earlier session's: R4-L3)" "$(grep -c 'local steps = {' "$home/.local/state/tracery/look.lua"),$(grep -c '{ key = "' "$home/.local/state/tracery/look.lua")" "1,0"
+# The same for a file that's there but can't be read (R7-L4).
+tt service false >/dev/null; settle 1.2
+printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; chmod 000 "$cfg"
+printf 'local steps = {\n  { key = "anim:windowsMove" },\n}\n' > "$home/.local/state/tracery/look.lua"
+tt service true >/dev/null; settle 1.2
+check "started on an unreadable file: the line's file holds no look (not an earlier session's)" "$(grep -c '{ key = "' "$home/.local/state/tracery/look.lua")" "0"
+chmod 644 "$cfg"; printf '{nope\n' > "$cfg"; settle 0.6
+# The same problem after a plugin reload (a new copy of the service): not
+# said again (R7-F2).
+settle 0.6; p0=$(grep -c "settings file has a problem" "$dir/calls.txt")
+tt service false >/dev/null; settle 1.2; tt service true >/dev/null; settle 1.2
+check "a broken file at a plugin reload: not notified again by the new copy" "$(( $(grep -c "settings file has a problem" "$dir/calls.txt") - p0 ))" "0"
 tt reloaded >/dev/null; settle 0.4
 check "...not even after a config reload" "$(( $(evals) - n ))" "0"
 p0=$(calls 'omarchy-shell shell putBarWidget')
@@ -658,8 +682,8 @@ check "icon show while the file is broken: refused, and the widget isn't put bac
 
 check "the command's status is JSON" "$(XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" call tracery status 2>/dev/null | jq -r .version)" "0.1.0"
 
-if grep -E "ReferenceError|TypeError|is not defined|Cannot assign|Unable to assign|unavailable|Failed to load|failed to load" "$dir/log.txt" >/dev/null; then
-  echo "not ok - QML errors in the log:"; grep -E "ReferenceError|TypeError|is not defined|Cannot assign|Unable to assign|unavailable|Failed to load|failed to load" "$dir/log.txt" | head -20 | sed 's/^/    /'; fail=1
+if grep -E "ReferenceError|TypeError|Error:|Invalid write|is not defined|Cannot assign|Unable to assign|unavailable|Failed to load|failed to load" "$dir/log.txt" >/dev/null; then
+  echo "not ok - QML errors in the log:"; grep -E "ReferenceError|TypeError|Error:|Invalid write|is not defined|Cannot assign|Unable to assign|unavailable|Failed to load|failed to load" "$dir/log.txt" | head -20 | sed 's/^/    /'; fail=1
 else
   echo "ok - no QML errors in the log"
 fi

@@ -48,11 +48,22 @@ test("an unknown look is refused, naming the ones there are", () => {
   }
 })
 
-test("next cycles through the looks, and starts at the first from anything else", () => {
+test("next cycles through the looks; from settings of one's own it starts at Spring, not Omarchy (R7-F1)", () => {
   assert.strictEqual(L.next("omarchy"), "spring")
   assert.strictEqual(L.next("calm"), "omarchy")
-  assert.strictEqual(L.next(""), "omarchy")
-  assert.strictEqual(L.next("custom"), "omarchy")
+  assert.strictEqual(L.next(""), "spring")
+  assert.strictEqual(L.next("custom"), "spring")
+})
+
+test("a look's name counts only while the settings are that look (R4-F8)", () => {
+  const worn = L.wear({ apps: [] }, "lively").data
+  assert.strictEqual(L.wornLook(worn), "lively")
+  const edited = JSON.parse(JSON.stringify(worn))
+  edited.motion.duration = 0.5
+  assert.strictEqual(L.wornLook(edited), "", "edited by hand: no longer the look")
+  assert.strictEqual(L.wornLook({ look: "lively" }), "", "a name with none of its settings")
+  assert.strictEqual(L.wornLook({ look: "sparkly", motion: {} }), "", "a name that isn't a look")
+  assert.strictEqual(L.wornLook(L.wear({ motion: { open: "grow" } }, "omarchy").data), "omarchy")
 })
 
 test("no shipped look animates forever (rule 6): every sweep is once or off", () => {

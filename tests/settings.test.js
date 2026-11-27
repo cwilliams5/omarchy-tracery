@@ -186,6 +186,17 @@ test("withChange sets one value, validated, keeping everything else", () => {
   assert.strictEqual(S.withChange({}, "motion.duration", 0.333).data.motion.duration, 0.33)
 })
 
+test("an app entry's unknown keys survive a change to the list (R7-L2)", () => {
+  const r = S.read(JSON.stringify({ apps: [{ class: "mpv", dim: false, future_field: 1, __proto__: { open: "grow" } }] }))
+  assert.deepStrictEqual(r.problems, [])
+  const list = r.settings.apps.concat([{ class: "vlc", open: "same", animate: true, dim: true }])
+  const w = S.withChange(r.data, "apps", list)
+  assert.ok(w.ok)
+  assert.strictEqual(w.data.apps[0].future_field, 1, "kept, as the note says")
+  assert.strictEqual(w.data.apps[0].open, "same", "never through a prototype")
+  assert.strictEqual(Object.getPrototypeOf(w.data.apps[0]), Object.prototype)
+})
+
 test("withChange refuses unknown paths and bad values", () => {
   assert.strictEqual(S.withChange({}, "motion", {}).ok, false)
   assert.strictEqual(S.withChange({}, "motion.wobble", 1).ok, false)

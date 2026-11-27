@@ -4,7 +4,7 @@
   "name": "Tracery",
   "version": "0.1.0",
   "author": "Cody Williams",
-  "description": "Window animations and decorations for Omarchy: spring motion with your choice of speed and bounce, workspace and open/close styles, and a glow on the focused window. Hyprland's own settings, applied on top of Omarchy's and undone when Tracery is turned off.",
+  "description": "Window animations and decorations for Omarchy: spring motion with your choice of settle time and bounce, workspace and open/close styles, and a glow on the focused window. Hyprland's own settings, applied on top of Omarchy's and undone when Tracery is turned off.",
   "kinds": [
     "service",
     "panel",
@@ -17,7 +17,7 @@
   },
   "barWidget": {
     "displayName": "Tracery",
-    "description": "Optional: the looks and Tracery's panel from the top bar. Tracery works without it; hide the icon from its own dropdown or panel rather than removing it (see the README).",
+    "description": "Optional: the looks and Tracery's panel from the top bar. Tracery works without it; hide the icon from its own dropdown or panel rather than dragging it off the bar.",
     "category": "System",
     "allowMultiple": false,
     "defaultSection": "right"

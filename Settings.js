@@ -319,6 +319,10 @@ function readList(field, value, where, problems, notes) {
       continue
     }
     for (var j = 0; j < itemProblems.length; j++) problems.push(itemProblems[j])
+    // Keys Tracery doesn't know stay with their entry (noted above), so a
+    // change to the list saves them back.
+    // ("__proto__" would set the entry's prototype: never copied.)
+    for (var k in value[i]) if (own(value[i], k) && !own(field.item, k) && k !== "__proto__") item[k] = copy(value[i][k])
     out.push(item)
   }
   return out

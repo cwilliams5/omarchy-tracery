@@ -82,3 +82,8 @@ test("Bounce reads as how far a window swings past its place", () => {
   assert.strictEqual(M.overshootLabel(0.6), "25% past its place")
   assert.ok(Math.abs(M.overshoot(0.4) - (M.peak(M.springPoints(0.4, 0.4, 1.2, 600)) - 1)) < 0.002, "the drawn curve agrees")
 })
+
+test("Add an open app lists each open class once, sorted, none listed already, none empty", () => {
+  assert.deepStrictEqual(M.openApps(["mpv", "", "firefox", "mpv", "__proto__", "vlc"], [{ class: "vlc" }]), ["__proto__", "firefox", "mpv"])
+  assert.deepStrictEqual(M.openApps([], []), [])
+})

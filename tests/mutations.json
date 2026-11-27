@@ -863,5 +863,124 @@
     "find": "  implicitHeight: showIcon ? button.implicitHeight : 0\n",
     "replace": "  implicitHeight: button.implicitHeight\n",
     "why": "the hidden icon keeps its height (a slot on a vertical bar)"
+  },
+  {
+    "name": "r7-wait-without-fresh-check",
+    "file": "Service.qml",
+    "find": "    if (!fresh && (line === \"ours\" || line === \"theirs\")) {\n",
+    "replace": "    if (line === \"ours\" || line === \"theirs\") {\n",
+    "why": "R7-M1: with the line, a take-away reload plus any unrelated listed error leaves the look off for good"
+  },
+  {
+    "name": "r7-unreadable-line-file-kept",
+    "file": "Service.qml",
+    "find": "        // either, so it never loads an earlier session's.\n        root.lineFileOmarchysIfNothingApplied()\n",
+    "replace": "        // either, so it never loads an earlier session's.\n",
+    "why": "R7-L4: an unreadable tracery.json at start-up leaves an earlier session's look for the line"
+  },
+  {
+    "name": "r7-app-unknown-dropped",
+    "file": "Settings.js",
+    "find": "    for (var k in value[i]) if (own(value[i], k) && !own(field.item, k) && k !== \"__proto__\") item[k] = copy(value[i][k])\n",
+    "replace": "",
+    "why": "R7-L2: an app edit from the panel drops the entry's unknown keys"
+  },
+  {
+    "name": "r7-app-proto-copied",
+    "file": "Settings.js",
+    "find": " && k !== \"__proto__\") item[k]",
+    "replace": ") item[k]",
+    "why": "a hand-edited __proto__ in an app entry becomes its prototype"
+  },
+  {
+    "name": "r7-backup-before-look-skipped",
+    "file": "Service.qml",
+    "find": "    if (result === \"saved\" && own) root.backup(\"tracery.json\", before)\n",
+    "replace": "",
+    "why": "R7-F1: a look wipes hand-tuned settings with no copy anywhere"
+  },
+  {
+    "name": "r7-next-starts-omarchy",
+    "file": "Looks.js",
+    "find": "  return LOOKS[1].id\n",
+    "replace": "  return LOOKS[0].id\n",
+    "why": "R7-F1: the first press of a cycle key wipes hand-tuned settings back to Omarchy's"
+  },
+  {
+    "name": "r7-problem-said-per-copy",
+    "file": "Service.qml",
+    "find": "      if (problem === \"\" || problem === Registry.notifiedProblem) return\n",
+    "replace": "      if (problem === \"\") return\n",
+    "why": "R7-F2: a broken file is notified again at every plugin reload"
+  },
+  {
+    "name": "r7-panel-tab-forgotten",
+    "file": "Panel.qml",
+    "find": "    if (root.service) root.tab = root.service.panelTab === \"floating\" ? \"floating\" : \"tiled\"\n",
+    "replace": "",
+    "why": "R7-F3: each reopen goes back to the Tiled tab"
+  },
+  {
+    "name": "r7-springpop-sliders-hidden",
+    "file": "Panel.qml",
+    "find": " || root.s.motion.open === \"springpop\")",
+    "replace": ")",
+    "why": "R7-F4: Pop in on the spring can't be tuned with the spring off"
+  },
+  {
+    "name": "r7-floating-dim-switch-noop",
+    "file": "Panel.qml",
+    "find": "                visible: !!root.s && root.s.tiled.dim.enabled\n                on: !root.s || root.s.floating.dim.same",
+    "replace": "                on: !root.s || root.s.floating.dim.same",
+    "why": "R7-F4: a floating dim switch that does nothing is shown"
+  },
+  {
+    "name": "f7-label-richtext",
+    "file": "Panel.qml",
+    "find": "  component Label: Text {\n    property var panel: null\n    textFormat: Text.PlainText\n",
+    "replace": "  component Label: Text {\n    property var panel: null\n",
+    "why": "an app's class shown as rich text (rule 9)"
+  },
+  {
+    "name": "f7-icon-hidden-when-unreadable",
+    "file": "Service.qml",
+    "find": "root.settings === null || root.settings.icon !== false",
+    "replace": "root.settings !== null && root.settings.icon !== false",
+    "why": "a broken tracery.json at start-up hides the icon, a way into the panel"
+  },
+  {
+    "name": "f7-looks-warning-gone",
+    "file": "Panel.qml",
+    "find": "              text: \"A look replaces your motion and decoration settings below",
+    "replace": "              text: \"A look changes your motion and decoration settings below",
+    "why": "the panel stops saying a look replaces the settings"
+  },
+  {
+    "name": "f7-open-apps-unfiltered",
+    "file": "PanelModel.js",
+    "find": "    if (typeof c !== \"string\" || c === \"\" || listed[c] || seen[c]) continue\n",
+    "replace": "    if (typeof c !== \"string\" || c === \"\") continue\n",
+    "why": "Add an open app offers apps already listed, and duplicates"
+  },
+  {
+    "name": "f7-widget-icon-dead",
+    "file": "BarWidget.qml",
+    "find": "    onPressed: function (pressedButton) { root.toggle() }\n",
+    "replace": "    onPressed: function (pressedButton) { }\n",
+    "why": "clicking the top-bar icon does nothing"
+  },
+  {
+    "name": "f7-panel-enable-warning-gone",
+    "file": "Panel.qml",
+    "find": "                : root.service && root.service.onlyThroughWidget\n",
+    "replace": "                : false\n",
+    "why": "the panel's --enable warning never shows"
+  },
+  {
+    "name": "f7-custom-colour-saved",
+    "file": "Panel.qml",
+    "find": "        if (v !== \"custom\") {\n",
+    "replace": "        if (true) {\n",
+    "why": "picking Your own colours saves \"custom\", which is refused"
   }
 ]

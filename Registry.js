@@ -4,3 +4,9 @@
 // `shell.serviceFor` doesn't answer (another plugin's bar). Declared here,
 // since a library refuses writes to names it doesn't declare.
 var service = null
+// What Tracery has said once (notifyOnce's keys, and the settings file's
+// problem): here, not in the service, so a plugin reload (Omarchy remakes
+// every plugin's service when any plugin folder changes) doesn't say it
+// again. Once per shell.
+var notified = {}
+var notifiedProblem = ""

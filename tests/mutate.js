@@ -4,11 +4,15 @@
 // mutant the suite survives is behaviour no test really covers.
 // (Transom's tests/mutate.js, for Tracery's suites.)
 //
-//   node tests/mutate.js            node tests and the offscreen service test
+//   node tests/mutate.js            node tests and the offscreen service,
+//                                   panel and widget tests
 //   node tests/mutate.js --all      also the nested Hyprland test (it runs its
 //                                   own nested Hyprland per mutant)
 //   node tests/mutate.js <name>...  only these mutants
 //   --full                          every suite for every mutant (slower)
+//   --confirm                       a kill counts only if the suite that made
+//                                   it fails again (a flake isn't a kill)
+// A mutant that no longer parses is reported as broken, never as killed.
 //
 // It copies only files git knows about (`git add` new tests first), runs the
 // unmutated suite first and stops if that fails (a red baseline would count
@@ -25,6 +29,9 @@ const args = process.argv.slice(2)
 const all = args.includes("--all")
 // --full: run every suite for every mutant (to count every check that kills it).
 const full = args.includes("--full")
+// --confirm: a kill counts only if the suite that killed the mutant fails
+// again on a second run (a flake on a busy machine isn't a kill).
+const confirm = args.includes("--confirm")
 const only = args.filter((arg) => !arg.startsWith("--"))
 const mutants = JSON.parse(fs.readFileSync(path.join(__dirname, "mutations.json"), "utf8"))
   .filter((mutant) => only.length === 0 || only.includes(mutant.name))
@@ -42,17 +49,22 @@ function copyRepo() {
   return dir
 }
 
-// Runs the suite in dir: { passed, failures: [names of failed checks] }.
-function runSuite(dir) {
-  const commands = [
+// Runs the suite in dir (or only its command `at`): { passed, failures:
+// [names of failed checks], failedAt: the command that failed first }.
+function runSuite(dir, at) {
+  let commands = [
     ["node", ["--test", "--test-reporter=tap", "tests/"]],
     ["bash", ["tests/service.test.sh"]],
     ["bash", ["tests/panel.test.sh"]],
     ["bash", ["tests/widget.test.sh"]]
   ]
   if (all) commands.push(["bash", ["tests/nested.test.sh"]])
+  if (at !== undefined) commands = [commands[at]]
   const failures = []
-  for (const [command, commandArgs] of commands) {
+  let failedAt
+  for (let i = 0; i < commands.length; i++) {
+    const [command, commandArgs] = commands[i]
+    const before = failures.length
     const run = spawnSync(command, commandArgs, {
       cwd: dir, encoding: "utf8", timeout: 300000,
       env: Object.assign({}, process.env, { TRACERY_NESTED: process.env.TRACERY_NESTED || "tracery-nested-mutant" })
@@ -63,11 +75,12 @@ function runSuite(dir) {
       if (match) failures.push(match[1].trim())
     }
     if (run.status !== 0 && failures.length === 0) failures.push(commandArgs.join(" ") + " exited " + run.status + (run.error ? " (" + run.error.message + ")" : ""))
+    if (failures.length > before && failedAt === undefined) failedAt = at !== undefined ? at : i
     // One failing suite kills the mutant: the slower suites after it aren't
     // needed (the baseline still runs them all).
     if (failures.length > 0 && !full) break
   }
-  return { passed: failures.length === 0, failures }
+  return { passed: failures.length === 0, failures, failedAt }
 }
 
 const baselineDir = copyRepo()
@@ -95,8 +108,20 @@ for (const mutant of mutants) {
       continue
     }
     fs.writeFileSync(file, text.replace(mutant.find, mutant.replace))
+    // A mutant that no longer parses fails everything for the wrong reason:
+    // reported as broken, never as killed.
+    const parse = mutant.file.endsWith(".qml") ? spawnSync("/usr/lib/qt6/bin/qmlformat", [file], { encoding: "utf8" })
+      : mutant.file.endsWith(".js") ? spawnSync("node", ["--check", file], { encoding: "utf8" }) : { status: 0 }
+    if (parse.status !== 0) {
+      console.log("BROKEN   " + mutant.name + ": the mutated " + mutant.file + " doesn't parse")
+      survivors++
+      continue
+    }
     const result = runSuite(dir)
-    if (result.passed) {
+    if (!result.passed && confirm && !runSuite(dir, result.failedAt).failures.length) {
+      survivors++
+      console.log("FLAKY    " + mutant.name + ": killed once by " + result.failures[0] + ", not on the second run")
+    } else if (result.passed) {
       survivors++
       console.log("SURVIVED " + mutant.name + " (" + mutant.why + ")")
     } else {

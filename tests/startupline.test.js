@@ -18,7 +18,6 @@ let n = 0
 // A stand-in for the shell that writes the marker: a process named "qs"
 // (sleep, by another name), as the line checks /proc/<pid>/comm.
 const { spawn, spawnSync } = require("node:child_process")
-const os = require("node:os")
 const qsLink = path.join(scratch, "qs")
 fs.symlinkSync("/usr/bin/sleep", qsLink)
 const shell = spawn(qsLink, ["600"], { stdio: "ignore" })
@@ -213,7 +212,7 @@ test("an indented top-level return is refused too (R6-L3), and a file it adds to
   for (const text of ["hl.config({\n  decoration = { rounding = 4 },\n})\n", "local function f()\n  return 1\nend\nhl.config({ general = { gaps_in = f() } })\n", "hl.config({ a = 1 })\n-- } a note\n"]) {
     const r = L.add(text)
     assert.strictEqual(r.ok, true, JSON.stringify(text))
-    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "tracery-line-")), "looknfeel.lua")
+    const file = path.join(fs.mkdtempSync(path.join(scratch, "line-")), "looknfeel.lua")
     fs.writeFileSync(file, r.text)
     assert.strictEqual(spawnSync("luac5.5", ["-p", file]).status, 0, "compiles: " + JSON.stringify(text))
   }

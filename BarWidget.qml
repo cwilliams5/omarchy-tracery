@@ -195,7 +195,7 @@ Panel {
           width: parent.width
           label: "Top-bar icon"
           description: root.serviceReady && root.service.onlyThroughWidget
-            ? "Hide it here, not by dragging it off: on this install, dragging it off the bar turns Tracery off. omarchy-shell tracery icon show brings it back."
+            ? "Hide it here, not by dragging it off: on this install, dragging it off the bar turns Tracery off (omarchy plugin enable io.github.cwilliams5.tracery brings it back)."
             : "Hidden, Tracery keeps working. omarchy-shell tracery icon show brings it back."
           checked: root.showIcon
           hasCursor: root.cursor === Looks.LOOKS.length + 1

@@ -25,8 +25,9 @@ import "StartupLine.js" as StartupLine
 // only be undone by a config reload, which gives back every value from the
 // config files: the chunk answers "reload needed", this reloads, and the
 // smaller look is applied on the configreloaded that follows. Turning the
-// plugin off (or removing it, or a shell restart) reloads too, so Omarchy's
-// look is back with nothing of Tracery's left.
+// plugin off (or removing it) reloads too, so Omarchy's look is back with
+// nothing of Tracery's left; a shell restart doesn't (the next copy applies
+// its look).
 Item {
   id: root
 
@@ -86,9 +87,9 @@ Item {
   // Failures that weren't Hyprland refusing the look (no answer, hyprctl
   // failing), in a row: the third is said once.
   property int unreachable: 0
-  // Errors already shown as a notification, so a broken look doesn't notify
-  // again on every config reload.
-  property var notified: ({})
+  // Errors already shown as a notification are kept in Registry.js
+  // (notifyOnce), so a broken look doesn't notify again on every config
+  // reload, nor on every plugin reload.
   // The animation leaves this Hyprland has (null until Hyprland says), so a
   // look never names one a newer or older Hyprland renamed (rule 7). They
   // change only with Hyprland itself, which restarts the shell.
@@ -120,6 +121,9 @@ Item {
         root.diskText = ""
         root.settingsData = null
         root.settingsError = "it couldn't be read (" + FileViewError.toString(error) + ")"
+        // As a broken file: at start-up the line's file holds no look
+        // either, so it never loads an earlier session's.
+        root.lineFileOmarchysIfNothingApplied()
         return
       }
       root.fileExists = false
@@ -169,11 +173,11 @@ Item {
   }
 
   // A problem is notified once it has lasted half a second (the same in-place
-  // save), and a later one again once the first has cleared.
-  property string notifiedProblem: ""
+  // save), and a later one again once the first has cleared (remembered in
+  // Registry.js: a plugin reload doesn't say it again).
   onSettingsProblemChanged: {
     if (root.settingsProblem === "") {
-      root.notifiedProblem = ""
+      Registry.notifiedProblem = ""
       problemNotice.stop()
     } else {
       problemNotice.restart()
@@ -184,8 +188,8 @@ Item {
     interval: 500
     onTriggered: {
       var problem = root.settingsProblem
-      if (problem === "" || problem === root.notifiedProblem) return
-      root.notifiedProblem = problem
+      if (problem === "" || problem === Registry.notifiedProblem) return
+      Registry.notifiedProblem = problem
       console.warn("tracery: " + root.settingsPath + ": " + problem)
       var effect = root.settingsError !== ""
         ? (root.settings === null ? "The look in Hyprland stays as it is until it's fixed."
@@ -246,11 +250,25 @@ Item {
   // The look the settings really are (a name in the file that doesn't match
   // them shows as none).
   readonly property string wornLook: Looks.wornLook(root.settingsData)
+  // The panel's tab, kept here (Omarchy destroys a hidden panel), so it
+  // opens again where it was.
+  property string panelTab: "tiled"
   // Wears a look (Looks.js): motion and decoration replaced, the apps and
   // everything else kept. Any of its settings can be changed back by hand;
   // the "omarchy" look is Omarchy's own.
+  // Settings of one's own (no shipped look as worn) are copied to the
+  // backups folder first (backups/tracery.json, one slot): no undo, but
+  // nothing tuned by hand is lost to a click.
   function wearLook(id) {
-    return root.change(function(data) { return Looks.wear(data, id) }, "look " + id)
+    root.refreshFromDisk()
+    var data = root.settingsData
+    var own = !!data && Looks.wornLook(data) === "" && Looks.SECTIONS.some(function(k) {
+      return data[k] !== null && typeof data[k] === "object" && Object.keys(data[k]).length > 0
+    })
+    var before = root.memoryText
+    var result = root.change(function(d) { return Looks.wear(d, id) }, "look " + id)
+    if (result === "saved" && own) root.backup("tracery.json", before)
+    return result
   }
   function nextLook() {
     root.refreshFromDisk()
@@ -749,14 +767,14 @@ Item {
 
   // A notification, once per `key` until forgetNotices clears it.
   function notifyOnce(key, title, body) {
-    if (root.notified[key]) return
-    root.notified[key] = true
+    if (Registry.notified[key]) return
+    Registry.notified[key] = true
     root.notify(title, body)
   }
   function forgetNotices(prefix) {
     var kept = {}
-    for (var key in root.notified) if (key.indexOf(prefix) !== 0) kept[key] = root.notified[key]
-    root.notified = kept
+    for (var key in Registry.notified) if (key.indexOf(prefix) !== 0) kept[key] = Registry.notified[key]
+    Registry.notified = kept
   }
 
   // `hyprctl animations -j`: [[{ name, ... }, ...], [beziers]]. Returns the
@@ -892,14 +910,18 @@ Item {
       root.readStatus()
       return
     }
-    // The line is in place but didn't load the look in this reload:
-    // Hyprland refused the config (a syntax error keeps the old state,
-    // Tracery's look in it) or the config failed before the line. Its
-    // errors are listed now, and an eval would empty that list, which the
-    // line is there to keep: with errors listed, Tracery waits for a reload
-    // that works (read with `configerrors`, which leaves the list alone).
+    // The line is in place and didn't run in this reload (no fresh note):
+    // the config failed before it. A syntax error in hyprland.lua keeps the
+    // old state, Tracery's look in it; one in a module (looknfeel.lua among
+    // them) gives a new state without it. Either way Hyprland lists the
+    // error, and an eval would empty that list, which the line is there to
+    // keep: with errors listed, Tracery waits for a reload that works (read
+    // with `configerrors`, which leaves the list alone). A fresh note naming
+    // another look means the line ran (an emptied look.lua before a reload
+    // that takes something away, say): the look goes in by eval, as
+    // without the line, whatever else the list holds.
     var line = root.startupLineState()
-    if (line === "ours" || line === "theirs") {
+    if (!fresh && (line === "ours" || line === "theirs")) {
       if (!configErrorsCheck.running) configErrorsCheck.running = true
       return
     }
@@ -1041,7 +1063,6 @@ Item {
     }
   }
 
-  // The menu file as it is now: its text, or null when there's none.
   // The menu file's text; null when there's none; undefined when it can't
   // be read (then nothing is written to it).
   function readMenu() {
@@ -1080,8 +1101,9 @@ Item {
     return on ? "added" : "removed"
   }
 
-  // The plugin is going away (turned off, removed, the shell restarting):
-  // if Hyprland has Tracery's look, reload it, which gives back every value
+  // The plugin is going away (turned off, removed, the shell restarting or
+  // quitting): if Hyprland has Tracery's look and the shell lives on,
+  // reload it, which gives back every value
   // from the config files; and take the running marker away if it's still
   // this instance's. Fire and forget; this object is ending.
   // Only when something is applied (not just the global: an empty look, or

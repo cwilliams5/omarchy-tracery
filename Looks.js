@@ -84,13 +84,14 @@ function wear(data, id) {
   return { ok: true, data: out }
 }
 
-// The look after `id` in the list, for a key that cycles; the first one if
-// `id` isn't a look (a custom set of settings, or none yet).
+// The look after `id` in the list, for a key that cycles. From settings of
+// one's own (no look worn), the first look that isn't Omarchy's: a first
+// press shows a look, rather than wiping the settings back to Omarchy's.
 function next(id) {
   for (var i = 0; i < LOOKS.length; i++) {
     if (LOOKS[i].id === id) return LOOKS[(i + 1) % LOOKS.length].id
   }
-  return LOOKS[0].id
+  return LOOKS[1].id
 }
 
 // The same data, written with its keys in order: two sets of settings that

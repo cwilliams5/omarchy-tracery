@@ -137,6 +137,7 @@ ShellRoot {
     }
     function slide(name: string, value: real): string { var c = find(panel, name); if (!c) return "none"; c.moved(value); c.released(value); return "ok" }
     function text(name: string): string { var c = find(panel, name); return c ? String(c.text) : "none" }
+    function description(name: string): string { var c = find(panel, name); return c ? String(c.description) : "none" }
     function value(name: string): string { var c = find(panel, name); return c ? String(c.value !== undefined ? c.value : c.checked) : "none" }
     function open(): string { return String(svc.openPanel()) }
     function esc(): string { if (panel) panel.dismiss(); return "ok" }
@@ -239,6 +240,10 @@ pt click switch:motion.moves >/dev/null; sleep 0.4
 check "the spring switch saves spring" "$(file .motion.moves)" '"spring"'
 pt click switch:motion.moves >/dev/null; sleep 0.4
 check "...and back to Omarchy's" "$(file .motion.moves)" '"omarchy"'
+check "...the spring's sliders go with it" "$(pt visible slider:motion)" ""
+pt pick choice:motion.open springpop >/dev/null; sleep 0.4
+check "\"Pop in on the spring\" uses the spring: its sliders show (R7-F4)" "$(pt visible slider:motion)" "slider:motion.duration slider:motion.bounce"
+pt pick choice:motion.open omarchy >/dev/null; sleep 0.4
 pt click switch:motion.moves >/dev/null; sleep 0.3
 
 pt slide slider:motion.duration 0.4 >/dev/null; pt slide slider:motion.duration 0.45 >/dev/null; pt slide slider:motion.duration 0.5 >/dev/null
@@ -319,14 +324,28 @@ pt wheel slider:tiled.glow.range 0 120 >/dev/null; sleep 0.6
 check "...and the wheel over a slider moves it, as in Omarchy's own panels" "$(file .tiled.glow.range)" "$(( ${r1/null/8} + 1 ))"
 pt tall 800 >/dev/null; sleep 0.2
 
+printf '%s\n' "$(jq '.tiled.glow.enabled = true | .tiled.dim.enabled = true' "$cfg")" > "$cfg"; sleep 0.8
 pt pick tabs floating >/dev/null; sleep 0.2
 check "the floating tab" "$(st .tab),$(pt visible switch:floating)" "floating,switch:floating.border.same switch:floating.glow.same switch:floating.dim.same switch:floating.shadow.enabled"
+printf '%s\n' "$(jq '.tiled.dim.enabled = false' "$cfg")" > "$cfg"; sleep 0.8
+check "...with tiled windows not dimmed, no 'Dim like tiled windows' (it would do nothing: R7-F4)" "$(pt visible switch:floating.dim)" ""
 pt click switch:floating.border.same >/dev/null; sleep 0.4
 check "a border of their own: saved as same false, its settings appear" "$(file .floating.border.same),$(pt visible slider:floating.border)" "false,slider:floating.border.width"
+# Closed and opened again: on the tab it was closed on (R7-F3).
+pt esc >/dev/null; sleep 0.3; pt open >/dev/null; sleep 0.4
+check "reopened on the tab it was closed on" "$(st .tab)" "floating"
 
+check "the looks say what a look replaces, and where settings of one's own go first" "$(pt text looks-note | grep -c 'replaces.*backups/tracery.json')" "1"
 check "a look is worn from the row of looks" "$(pt pick looks calm),$(sleep 0.4; file .look),$(file .tiled.dim.enabled)" 'calm,"calm",true'
+check "...the settings it replaced are copied to the backups first (R7-F1)" "$(jq -c .floating.border.same "$home/.local/state/tracery/backups/tracery.json")" "false"
 pt pick choice:tiled.glow.colors red >/dev/null; sleep 0.4
 check "a look changed afterwards loses its name (it isn't that look any more)" "$(file .look),$(file .tiled.glow.colors)" 'null,["red"]'
+# A gradient from the file shows as "Your own: ..."; picking that again
+# saves nothing (it isn't a colour).
+printf '%s\n' "$(jq '.tiled.glow.colors = ["red", "blue"]' "$cfg")" > "$cfg"; sleep 0.8; m0=$(st .message)
+pt pick choice:tiled.glow.colors custom >/dev/null; sleep 0.4
+check "picking \"Your own\" colours again changes nothing, and says nothing" "$(file .tiled.glow.colors),$(st .message)" '["red","blue"],'"$m0"
+pt pick tabs tiled >/dev/null; sleep 0.2
 
 # A long message wraps inside the card (R3-G3).
 pt message "not saved: $home/.config/omarchy/tracery.json: tiled.glow.range: 99 should be a number from 1 to 40; keeping 8" >/dev/null; sleep 0.2
@@ -370,6 +389,13 @@ check "no copy on any bar: the switch reads off, though the icon is set to show 
 pt click switch:icon >/dev/null; sleep 0.4
 check "...and switching it on puts the widget back" "$(grep -c 'omarchy-shell shell putBarWidget io.github.cwilliams5.tracery' "$dir/calls.txt"),$(jq -c .icon "$cfg")" "1,true"
 pt widgets 1 >/dev/null
+# An `--enable` install (Tracery not in shell.json's plugins): the switch
+# says dragging the icon off turns Tracery off; listed, it doesn't.
+printf '{ "plugins": [] }\n' > "$home/.config/omarchy/shell.json"; sleep 0.6
+check "the panel's icon switch warns on an --enable install" "$(pt description switch:icon | grep -c 'turns Tracery off')" "1"
+printf '{ "plugins": ["io.github.cwilliams5.tracery"] }\n' > "$home/.config/omarchy/shell.json"; sleep 0.6
+check "...and not once Tracery is in plugins" "$(pt description switch:icon | grep -c 'turns Tracery off')" "0"
+rm -f "$home/.config/omarchy/shell.json"
 
 # Someone else's appearance.tracery row: no Add button beside it.
 mkdir -p "$home/.config/omarchy/extensions"
@@ -387,8 +413,8 @@ printf '{ "motion": { "moves": "spring", } }\n' > "$cfg"; sleep 1
 pt click switch:tiled.dim.enabled >/dev/null; sleep 0.3
 check "a broken file: the panel says so and saves nothing" "$(st '.message | test("not saved")'),$(grep -c 'moves' "$cfg")" "true,1"
 
-if grep -E "ReferenceError|TypeError|is not defined|Cannot assign|Unable to assign|unavailable|Failed to load|failed to load|Binding loop" "$dir/log.txt" >/dev/null; then
-  echo "not ok - QML errors in the log:"; grep -E "ReferenceError|TypeError|is not defined|Cannot assign|Unable to assign|unavailable|Failed to load|failed to load|Binding loop" "$dir/log.txt" | head -20 | sed 's/^/    /'; fail=1
+if grep -E "ReferenceError|TypeError|Error:|Invalid write|is not defined|Cannot assign|Unable to assign|unavailable|Failed to load|failed to load|Binding loop" "$dir/log.txt" >/dev/null; then
+  echo "not ok - QML errors in the log:"; grep -E "ReferenceError|TypeError|Error:|Invalid write|is not defined|Cannot assign|Unable to assign|unavailable|Failed to load|failed to load|Binding loop" "$dir/log.txt" | head -20 | sed 's/^/    /'; fail=1
 else
   echo "ok - no QML errors in the log"
 fi

@@ -570,7 +570,7 @@ and config errors.
   a few seconds for a new Tracery to take over (its marker, a different
   token) before reloading; only a real "off" reloads.
   Fixed: the teardown waits up to 6 s for a new Tracery's marker (a different token) and keeps the look when one comes. Tests: service (a newer marker: no reload), nested (off and straight back on: a probe global survives, so no reload).
-- [x] R2-G3 (medium): looks replaced hand-tuned settings; undo is one
+- [x] R2-G3 (medium; re-opened by the scope cut, see R7-F1): looks replaced hand-tuned settings; undo is one
   step, in memory. Fixed with C4: settings of one's own are kept as the
   profile "My own settings" (one slot) before a look or profile replaces
   them, and the panel says so. (Decided without Cody, reversible: tell him
@@ -935,7 +935,7 @@ Safety (every rice-review class holds; no critical or high):
   status. (Fourth round touching the line's reload handling, but the
   detection is right this time: the question is what to do when it
   didn't run.)
-  Fixed: `configErrorsCheck` after a reload the line didn't load, with the line in place; errors listed: no eval, state "waiting" and said. Tests: service (errors listed: nothing sent; gone: applied), nested (a real syntax error in looknfeel.lua stays listed, Tracery waits; fixed: the line loads it again); mutants `r6-refused-reload-evals`, `no-reapply-after-reload` repointed.
+  Fixed: `configErrorsCheck` after a reload the line didn't load, with the line in place; errors listed: no eval, state "waiting" and said in the status (corrected in R7-M1: the gate was "didn't load the current look", now "didn't run"). Tests: service (errors listed: nothing sent; gone: applied), nested (a real syntax error in looknfeel.lua stays listed, Tracery waits; fixed: the line loads it again); mutants `r6-refused-reload-evals`, `no-reapply-after-reload` repointed.
 - [x] R6-L1 (low, verified): `change()` says "saved" for a write that
   failed (read-only tracery.json), and `icon show` puts the widget back on
   that word; `service.test.sh` pinned "saved". Fix: blocking writes report
@@ -1019,6 +1019,120 @@ Fit (every rice-review class holds; no critical or high):
   findings across rounds, Try it 5 (dropping Undo, deferring clipboard
   sharing, reconsidering Try it would cut the area that keeps failing).
 
+## Strict review, round 7 (2026-11-26, after the scope cut)
+
+Reports: `~/Work/tracery-review/tracery-review7-safety.md`,
+`tracery-review7-fit.md`. Reviewed tree: 5e14066 (profiles, Try it and Undo
+removed).
+
+Safety (every rice-review class holds; no critical or high; the scope cut
+left no code behind):
+
+- [x] R7-M1 (medium, verified in nested): R6-M2's wait was gated on "the
+  line didn't load the current look", not "the line didn't run": a change
+  that takes something away empties look.lua, the line runs it and notes
+  the empty look, and any unrelated listed error (a broken module
+  elsewhere) made Tracery wait for good, saying the line didn't run.
+  Fix: wait only when there's no fresh note (the line didn't run); a
+  fresh note naming another look applies by eval, as before R6-M2.
+  Fixed: the wait needs `!fresh`. Tests: service (a fresh note naming another look, an unrelated error listed: applied by eval), nested (an unrelated error kept listed through the take-away checks: they apply); mutant `r7-wait-without-fresh-check`.
+- [x] R7-L1 (low, verified in nested): "a syntax error keeps the old
+  state" holds for hyprland.lua only; an error in a module (looknfeel.lua)
+  gives a new state without Tracery's look, and Tracery waits with it off.
+  Decision: keep the wait (the user's own look file is broken too; the
+  error stays listed, Hyprland's error bar shows it), and say so truly.
+  Kept and written down (CLAUDE.md, the comment). Test: nested (the syntax error: listed, waiting, `applied` none).
+- [x] R7-L2 (low, verified): app edits from the panel rebuild each entry
+  from the checked list, so unknown keys inside an app entry are dropped,
+  though the notes say "kept". Fix: reading the list keeps an entry's
+  unknown keys.
+  Fixed (readList keeps an entry's unknown keys, never `__proto__`). Test: node; mutants `r7-app-unknown-dropped`, `r7-app-proto-copied`.
+- [x] R7-L3 (low): the teardown's `exec 9>` ends the script when the
+  runtime folder is gone. Accepted: with the folder gone the status record
+  goes with it, and "no record" already means nothing applied, so no fix
+  would undo more; a folder deleted mid-session is a hand cleanup.
+  Accepted (see above).
+- [x] R7-L4 (low): an unreadable (not missing) tracery.json at start-up
+  left an earlier session's look.lua for the line. Fix: as a broken file,
+  the line's file is emptied.
+  Fixed. Test: service (an unreadable file at start-up: look.lua holds no steps); mutant `r7-unreadable-line-file-kept`.
+- [x] R7-L5 (low): runtime records shared by two Hyprland sessions of one
+  user. Accepted (rare on a laptop; keyed by instance would touch every
+  record).
+  Accepted (see above).
+- [x] R7-S nits: a configerrors answer landing after a newer reload stood
+  aside (cosmetic status); the teardown's notice on unrelated errors;
+  `lastAppliedEmpty` across reloads with a stale look.lua; the "meanwhile"
+  wording after a held "reload needed"; `__proto__` in serialize.
+  Accepted (cosmetic or after a notified failure).
+  Accepted (see above).
+- [x] R7-S claims: "when the line didn't run" (the code said "didn't load
+  the current look"); "keeps the old state"; "kept as it is" inside app
+  entries; "each stop runs one repl" (a shell restart doesn't); "waiting
+  ... and said" (the status only).
+  Fixed in CLAUDE.md and the comments.
+- [x] R7-S tests: the R6-M2 fixture only modelled "no note"; the nested
+  syntax-error check never asked whether the look is still on; mutate.js
+  doesn't check a mutant still compiles.
+  Done: the fresh-note fixture and the nested look check (R7-M1, R7-L1); `mutate.js` reports a mutant that doesn't parse as BROKEN (qmlformat, node --check).
+
+Fit (every rice-review class holds; no critical or high; the cut left no
+dead code, but deleted two tests that weren't about profiles):
+
+- [x] R7-F1 (medium, verified): with Undo and the kept slot gone, a look
+  wipes hand-tuned settings (seven fields and gradients have no panel
+  control to set them back), and the easiest keys pick "Omarchy": open,
+  Tab, Enter in the panel; the widget's first arrow; `nextLook` from
+  hand-tuned settings. R2-G3 re-opened by the cut. Fix (no UI, within the
+  cut): before a look replaces settings of one's own, the file is copied
+  to `~/.local/state/tracery/backups/tracery.json` (the backup that
+  looknfeel.lua and the menu file already get), the panel's note names it;
+  `nextLook` from settings of one's own starts at Spring, not Omarchy.
+  Fixed: `wearLook` copies tracery.json to the backups first when the settings are one's own; the panel's note names it; `Looks.next` starts at Spring from settings of one's own. Tests: service (the copy; a look over a look keeps it), panel (the copy after a look from the panel; the note), node (next); mutants `r7-backup-before-look-skipped`, `r7-next-starts-omarchy`, `f7-looks-warning-gone`. R2-G3 marked re-opened and answered here.
+- [x] R7-F2 (low, verified): "once" notices repeat at every plugin reload
+  (the memory is per instance; Omarchy remakes every plugin service when
+  any plugin folder changes). Fix: kept in Registry.js (one per shell).
+  Fixed: `notified` and the settings problem live in Registry.js. Test: service (a broken file at a plugin reload: not notified again); mutant `r7-problem-said-per-copy`.
+- [x] R7-F3 (low, verified): each reopen is back on the Tiled tab (the
+  place went with Try it). Fix: the tab is kept by the service. (The
+  scroll isn't: Motion is at the top now.)
+  Fixed (`panelTab` in the service). Test: panel (reopened on the floating tab); mutant `r7-panel-tab-forgotten`.
+- [x] R7-F4 (low): the spring rows hide when "Pop in on the spring" uses
+  them; the floating "like tiled" glow and dim switches show when the
+  tiled feature is off (they do nothing). Fix: their visibility.
+  Fixed (`springUsed`; the switches' `visible`). Tests: panel (Pop in on the spring shows the sliders; no dim switch with tiled dim off); mutants `r7-springpop-sliders-hidden`, `r7-floating-dim-switch-noop`.
+- [x] R7-F5 (low): the widget and `nextLook` drop "not saved" answers.
+  Accepted: the broken file that causes it was notified once already.
+  Accepted (see above).
+- [x] R7-F6 (low): no translations. Accepted for now (go-public).
+  Accepted (see above).
+- [x] R7-F nits: stale comments (a shell restart reloads; a doubled
+  comment); the widget's --enable text names a way back that can't run
+  after a drag-off; the menu row could summon in-process; slider focus is
+  a bold label only; `nextLook` reads the disk twice; ButtonGroup rebinds.
+  Fixed: the comments and the widget's text. Accepted: the rest.
+  Fixed: the comments, the widget's --enable text. Accepted: the rest.
+- [x] R7-F claims: rule 9's "a test checks" (the static check went with
+  profiles.test.js); "changed back by hand" (partly); R2-G3 still marked
+  fixed; `setMenuRow` writes the menu file, `setStartupLine` missing from
+  the list; the nested test's time given three ways; the manifest's "(see
+  the README)"; the README's "speed".
+  Fixed: CLAUDE.md (rule 9 names tests/static.test.js; the backup; setMenuRow and setStartupLine; ~30 s), the manifest, the README.
+- [x] R7-F tests: `r4-look-name-trusted` survives (its node test went with
+  profiles.test.js); 9 of the reviewer's 12 mutants survived (rich text in
+  a Label, the touchpad, the icon at a broken start-up, the looks note,
+  the teardown's 200 ms, the open-apps filter, the icon's click, the
+  panel's --enable warning, the custom colour); `startupline.test.js`
+  leaks three /tmp folders per run; the log grep misses `Error:`; kills
+  aren't confirmed (two flakes this round). Fix: a static QML test; a
+  wornLook test; tests for all but the touchpad (QtTest sends no pixel
+  deltas) and the 200 ms (a timing guard no test can see): both accepted;
+  the scratch folder; the grep; `mutate.js --confirm` re-runs the suite
+  that killed a mutant.
+  Done: tests/static.test.js (native inputs, bare Color., plain text), the wornLook test, PanelModel.openApps (pure, tested), the widget's icon press, the panel's --enable warning, the custom colour, the icon at a broken start-up; scratch folders; the grep (`Error:`, `Invalid write`); `mutate.js --confirm`. Accepted: the touchpad and the 200 ms (above). Mutants `f7-*` added (140 in all).
+- Weight (for Cody, as in round 6): "is the look in Hyprland" is still
+  answered in several places; the next redesign candidate, not for now.
+
 ## Findings to decide with Cody
 
 - **Decided with Cody, 2026-11-26:** the startup line stays optional for
@@ -1099,3 +1213,10 @@ Fit (every rice-review class holds; no critical or high):
   the code (123 left). All suites green. Looks stay (C2), with a note that
   a look replaces the settings below it. Next: Cody's call on a review of
   the smaller tree, then A8.
+- 2026-11-26 (night): round 7 on the smaller tree (5e14066): no critical
+  or high. Its mediums (R7-M1, a wrong gate in R6-M2's fix; R7-F1, looks
+  wiping hand-tuned settings after the cut) and most lows fixed with
+  tests and mutants (140). One nested run was killed by Claude Code for
+  low memory (other sessions' mutation runs); its nested Hyprland hung and
+  was stopped by PID; Cody freed memory and the suites passed. Next:
+  round 8 (confirming) and the full mutation check.

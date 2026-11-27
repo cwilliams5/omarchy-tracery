@@ -155,7 +155,7 @@ MenuRow.js           the Omarchy menu row: add/remove byte for byte (pure)
 tests/run            every test that needs no Hyprland (node + offscreen QML)
 tests/*.test.js      node tests (the Lua runs in lua5.5 against tests/lua/):
                      settings, generator, decoration, looks, panelmodel,
-                     menurow, startupline
+                     menurow, startupline, static (rule 9 over the QML)
 tests/lua/           a stand-in for Hyprland's `hl` API (its options list is
                      generated from Hyprland's source), and its runner
 tests/service.test.sh  the real service offscreen, a stand-in hyprctl
@@ -272,7 +272,8 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
    `Text.PlainText`; UI motion through Omarchy's `Style.duration()`; no
    native text input (`TextField`, `TextInput`, `TextEdit`, `TextArea`:
    Qt 6.12's reads offered clipboard text by itself, unbounded, and the
-   marketplace's reviewers block it; a test checks there's none). Tracery
+   marketplace's reviewers block it; `tests/static.test.js` checks there's
+   none, no bare `Color.`, and plain text on every `Text`). Tracery
    has no text field; if one is ever needed, Legato's `SignInField.qml` is
    the pattern.
 10. **Event-driven, nothing polling.**
@@ -376,12 +377,18 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   reload: the note is trusted for 5 s, and each load's note carries a
   nonce the service takes once, again only within 1.5 s for the same
   load's second event; removing the line through Tracery clears it.) When
-  the line is in place but didn't run (Hyprland refused the config, a
-  syntax error, which keeps the old state; or the config failed before the
-  line), the service reads `hyprctl configerrors` (which leaves the list
-  alone): with errors listed it sends nothing and waits for a reload that
-  works, saying so in its status, so the errors stay listed for whoever
-  checks; with none, it applies as usual. A
+  the line is in place but didn't run in that reload (no fresh note: a
+  syntax error in hyprland.lua, which keeps the old state and Tracery's
+  look in it; or an error in a module, looknfeel.lua among them, which
+  gives a new state without the look), the service reads `hyprctl
+  configerrors` (which leaves the list alone): with errors listed it sends
+  nothing and waits for a reload that works, saying so in its status (not
+  notified: Hyprland's own error bar shows), so the errors stay listed for
+  whoever checks, and with a broken looknfeel.lua Tracery's look is off
+  with the rest of that file; with none listed, it applies as usual. A
+  fresh note naming another look means the line ran (the emptied file
+  below, or an older one): the look goes in by eval, whatever else the
+  list holds. A
   change that takes something away still costs
   one reload with Omarchy's look for a moment: that reload empties
   `look.lua` first (the line would load the old look back), and the
@@ -396,9 +403,13 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   applies again only when they differ. No record (the
   shadow step stood down or is missing), no check.
 - **The panel and the widget** edit `tracery.json` only through the
-  service (`setSetting`, `wearLook`, `setIcon`, `setMenuRow`), so every
-  change gets the same checks as a hand
-  edit or the command line.
+  service (`setSetting`, `wearLook`, `setIcon`), so every change gets the
+  same checks as a hand edit or the command line; the menu file and
+  `looknfeel.lua` only through `setMenuRow` and `setStartupLine`.
+- **Notices said once** are remembered in `Registry.js` (a `.pragma
+  library`, one per shell), not in the service: Omarchy remakes every
+  plugin's service whenever any plugin folder changes, and a notice kept
+  per copy was said again each time.
 - **Looks:** a shipped look (`Looks.js`) replaces the motion, tiled and
   floating sections and keeps the apps and everything else; "omarchy"
   empties them (Omarchy's own look). Any change to motion, tiled or
@@ -406,9 +417,13 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   from) only while the settings match it.
 - **No undo, no saved profiles, no "Try it"** (built, then taken out with
   Cody on 2026-11-26: the area kept failing review and its value was
-  thin): a setting changed is changed back by hand, and the Omarchy look
-  puts Omarchy's own back. The panel says a look replaces the settings
-  below it.
+  thin): a setting changed is changed back by hand (most have a control;
+  a few, and gradients, only in the file), and the Omarchy look puts
+  Omarchy's own back. So nothing tuned by hand is lost to a click, a look
+  worn over settings of one's own first copies the file to
+  `~/.local/state/tracery/backups/tracery.json` (one slot, no UI; a look
+  over a look doesn't touch it), and the panel says so; `nextLook` from
+  settings of one's own starts at Spring, not at Omarchy's look.
 - **Omarchy's timings are written in:** when Tracery sets a workspace or
   open style without the spring, it uses Omarchy 4.5's speeds and curve
   (`Generator.js`: 3.79/4.1/1.49, easeOutQuint), since Lua can't read an
@@ -438,9 +453,11 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   the header, which says only a few words; every button is reachable by
   Tab, and
   what Tab reaches scrolls into view. The widget's dropdown takes the
-  arrows, Enter and Tab as Omarchy's bar panels do. Backups of
-  `looknfeel.lua` and the menu file (the file before Tracery's last change
-  to it) go to `~/.local/state/tracery/backups/`.
+  arrows, Enter and Tab as Omarchy's bar panels do. It opens again on the
+  tab it was closed on (kept by the service: Omarchy destroys a hidden
+  panel). Backups of `looknfeel.lua` and the menu file (the file before
+  Tracery's last change to it), and of `tracery.json` before a look
+  replaces settings of one's own, go to `~/.local/state/tracery/backups/`.
 - **Commands** (`omarchy-shell tracery <fn>`): `status`, `apply`, `open`,
   `look <id>`, `nextLook`, `looks`, `set <path> <json>`,
   `icon show|hide|state`, `menu
@@ -574,7 +591,8 @@ Qt 6.12, 2026-11-24.
 
 - **Tests:** `tests/run` (node, the service and the panel offscreen, ~3 min,
   nothing near the desktop); `tests/nested.test.sh` (the real service
-  against a private nested Hyprland with Omarchy's look, ~15 s). Run both
+  against a private nested Hyprland with Omarchy's look, ~30 s, a minute
+  or more on a busy machine). Run both
   before a commit that touches the service, the panel or the generator.
   `node tests/mutate.js` (and `--all` for the nested-only mutants) after a
   review round: every entry in `tests/mutations.json` must be killed.
@@ -654,7 +672,8 @@ optional line, documented in the README (as Transom does for Super+M),
 makes Hyprland load the settings itself on every reload once the shell is
 up, in the right order (before Omarchy's toggles), without the brief gap
 after each reload and without emptying `hyprctl configerrors`. (With a
-look set, each shell start still evals once and each stop runs one repl.)
+look set, each shell start still evals once, and turning Tracery off in a
+running shell runs one repl; a shell restart runs none.)
 Rejected: a clone-and-`install.sh` project (no marketplace, as Sash), and a
 required config line (as Latch and Kumiko): the effects should work from a
 plain install. The marketplace's security baseline has no capability for

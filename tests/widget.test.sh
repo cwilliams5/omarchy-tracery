@@ -133,6 +133,8 @@ ShellRoot {
     function click(name: string): string { var c = find(w, name); if (!c) return "none"; c.clicked(); return "ok" }
     function pick(name: string, value: string): string { var c = find(w, name); if (!c) return "none"; c.value = value; c.changed(value); return "ok" }
     function description(name: string): string { var c = find(w, name); return c ? c.description : "none" }
+    // A press on the top-bar icon, as the bar's button reports one.
+    function iconPress(): string { var c = find(w, "icon"); if (!c) return "none"; c.pressed(Qt.LeftButton); return String(w.opened) }
     // "icon show" and "icon hide" as the service's IPC runs them. (qs ipc's
     // command line won't pass "show" or "hide" as an argument at all;
     // omarchy-shell goes through Omarchy's socket, where they work. That
@@ -164,6 +166,8 @@ sleep 0.4
 
 check "the widget finds the service (through Registry.js) and counts itself" "$(st .ready),$(st .copies)" "true,1"
 check "...it shows, with a size" "$(st .visible),$(st '.width > 0')" "true,true"
+check "a press on the icon opens its dropdown" "$(wt iconPress)" "true"
+wt keyClose >/dev/null
 check "...and stops looking once it has found it (nothing polls)" "$(st .looking)" "false"
 check "the --enable warning: Tracery isn't in plugins, so the switch says dragging off turns it off" \
   "$(st .warn),$(wt openDropdown >/dev/null; wt description icon-switch | grep -c 'turns Tracery off')" "true,1"
@@ -209,8 +213,8 @@ printf '{nope' > "$home/.config/omarchy/shell.json"; sleep 0.6
 check "shell.json unreadable: no warning (assume listed)" "$(st .warn)" "false"
 check "the widget never wrote shell.json" "$(cat "$home/.config/omarchy/shell.json")" "{nope"
 
-if grep -E "ReferenceError|TypeError|is not defined|Cannot assign|Unable to assign|unavailable|Failed to load|failed to load|Binding loop" "$dir/log.txt" >/dev/null; then
-  echo "not ok - QML errors in the log:"; grep -E "ReferenceError|TypeError|is not defined|Cannot assign|Unable to assign|unavailable|Failed to load|failed to load|Binding loop" "$dir/log.txt" | head -20 | sed 's/^/    /'; fail=1
+if grep -E "ReferenceError|TypeError|Error:|Invalid write|is not defined|Cannot assign|Unable to assign|unavailable|Failed to load|failed to load|Binding loop" "$dir/log.txt" >/dev/null; then
+  echo "not ok - QML errors in the log:"; grep -E "ReferenceError|TypeError|Error:|Invalid write|is not defined|Cannot assign|Unable to assign|unavailable|Failed to load|failed to load|Binding loop" "$dir/log.txt" | head -20 | sed 's/^/    /'; fail=1
 else
   echo "ok - no QML errors in the log"
 fi

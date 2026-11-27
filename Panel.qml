@@ -32,6 +32,8 @@ Item {
   property bool opened: false
   // Which windows the Decoration section edits: "tiled" or "floating".
   property string tab: "tiled"
+  // Kept by the service across closes (Omarchy destroys a hidden panel).
+  onTabChanged: if (root.service) root.service.panelTab = root.tab
   // The last thing a change said, when it wasn't saved.
   property string message: ""
   // Appearance > Tracery in the Omarchy menu: "ours", "theirs" or "none".
@@ -45,6 +47,9 @@ Item {
   readonly property color fg: Commons.Color.popups.text
   readonly property color accent: Commons.Color.accent
   readonly property real gap: Style.spacing.xl
+  // The spring's controls show wherever the spring is used: moves, or
+  // "Pop in on the spring" for opening windows.
+  readonly property bool springUsed: !!root.s && (root.s.motion.moves === "spring" || root.s.motion.open === "springpop")
 
   function open(payloadJson) {
     root.opened = true
@@ -54,6 +59,8 @@ Item {
     // The window list's classes come from Hyprland's IPC: fetched again, so
     // windows opened since show in "Add an open app".
     if (typeof Hyprland.refreshToplevels === "function") Hyprland.refreshToplevels()
+    // The tab it was closed on.
+    if (root.service) root.tab = root.service.panelTab === "floating" ? "floating" : "tiled"
     Qt.callLater(function() { if (root.opened) keyCatcher.forceActiveFocus() })
   }
 
@@ -153,12 +160,7 @@ Item {
 
   // Window classes open now that aren't in the apps list yet.
   function openClasses() {
-    // Maps with no prototype: a class could be called "__proto__".
-    var listed = Object.create(null)
-    var apps = root.s ? root.s.apps : []
-    for (var i = 0; i < apps.length; i++) listed[apps[i].class] = true
-    var seen = Object.create(null)
-    var out = []
+    var classes = []
     var windows = Hyprland.toplevels ? Hyprland.toplevels.values : []
     for (var j = 0; j < windows.length; j++) {
       var ipc = windows[j].lastIpcObject || {}
@@ -166,12 +168,9 @@ Item {
       // Not fetched yet (a window opened since): its Wayland app id, which
       // is the same class.
       if (c === "" && windows[j].wayland && typeof windows[j].wayland.appId === "string") c = windows[j].wayland.appId
-      if (c === "" || listed[c] || seen[c]) continue
-      seen[c] = true
-      out.push(c)
+      classes.push(c)
     }
-    out.sort()
-    return out
+    return Model.openApps(classes, root.s ? root.s.apps : [])
   }
 
   function setMenu(on) {
@@ -438,7 +437,10 @@ Item {
 
             // --- looks ---
             PanelSectionHeader { text: "Looks"; foreground: root.fg; Layout.fillWidth: true }
-            Note { text: "A look replaces your motion and decoration settings below; Omarchy puts Omarchy's own back." }
+            Note {
+              objectName: "looks-note"
+              text: "A look replaces your motion and decoration settings below (your own are copied to ~/.local/state/tracery/backups/tracery.json first); Omarchy puts Omarchy's own back."
+            }
             RowLayout {
               Layout.fillWidth: true
               spacing: root.gap
@@ -468,7 +470,7 @@ Item {
             SliderRow { panel: root;
               // The spring's settle time (longer is slower), shown only while
               // the spring is on.
-              visible: !!root.s && root.s.motion.moves === "spring"
+              visible: root.springUsed
               label: "Settle time"
               path: "motion.duration"
               value: root.s ? root.s.motion.duration : 0.29
@@ -476,7 +478,7 @@ Item {
               format: function(v) { return Model.ms(v) }
             }
             SliderRow { panel: root;
-              visible: !!root.s && root.s.motion.moves === "spring"
+              visible: root.springUsed
               label: "Bounce"
               path: "motion.bounce"
               value: root.s ? root.s.motion.bounce : 0.15
@@ -489,7 +491,7 @@ Item {
             Canvas {
               id: curve
               objectName: "curve"
-              visible: !!root.s && root.s.motion.moves === "spring"
+              visible: root.springUsed
               Layout.fillWidth: true
               Layout.preferredHeight: Style.space(64)
               property real duration: root.s ? root.s.motion.duration : 0.29
@@ -627,12 +629,16 @@ Item {
                 path: "floating.glow.same"
                 label: "Glow like tiled windows"
                 description: "Off: no glow on floating windows (needs Hyprland 0.57)."
+                // Only while tiled windows glow: otherwise there's nothing
+                // for floating ones to do differently.
+                visible: !!root.s && root.s.tiled.glow.enabled
                 on: !root.s || root.s.floating.glow.same
               }
               SwitchRow { panel: root;
                 path: "floating.dim.same"
                 label: "Dim like tiled windows"
                 description: "Off: floating windows never dim."
+                visible: !!root.s && root.s.tiled.dim.enabled
                 on: !root.s || root.s.floating.dim.same
               }
               SwitchRow { panel: root;
