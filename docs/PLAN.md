@@ -1670,6 +1670,6 @@ a real Lua parse (all safe) and a nested burst (5 events, 0 evals).
 - 2026-12-02: Cody ended the review rounds (round 10 clean, all 168
   mutants killed on b111609). A8 done with him: Tracery installed on his
   machine in place of the playground, the startup line and the menu row
-  in place, captured in his dotfiles. Next: D5-style use for a while
-  (how the looks feel, C2's values to tune), then go-public (LICENSE,
-  README, the author address).
+  in place, captured in his dotfiles. Next: a while of real use (the
+  shipped looks' values still to tune with him, C2), E3's cost check,
+  then go-public (LICENSE, README, the author address).
