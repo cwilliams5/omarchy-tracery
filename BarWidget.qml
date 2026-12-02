@@ -99,14 +99,11 @@ Panel {
     anchors.fill: parent
     bar: root.bar
     iconComponent: Component {
-      Text {
-        textFormat: Text.PlainText
-        text: "\u{f05d8}"
+      // Tracery's mark, in the bar's colour (one colour: the second pair of
+      // panes at 45%).
+      TraceryMark {
+        weight: 1.6
         color: button.foreground
-        font.family: Commons.Style.font.family
-        font.pixelSize: Commons.Style.font.icon
-        horizontalAlignment: Text.AlignHCenter
-        verticalAlignment: Text.AlignVCenter
       }
     }
     tooltipText: "Tracery: window motion and decoration"
@@ -164,13 +161,13 @@ Panel {
           title: "Tracery"
           meta: root.serviceReady && root.service.wornLook !== "" ? Looks.byId(root.service.wornLook).name + " look" : "Window motion and decoration"
           foreground: root.bar ? root.bar.foreground : Commons.Color.foreground
+          // Tracery's mark, as in the panel's header.
           iconComponent: Component {
-            Text {
-              textFormat: Text.PlainText
-              text: "\u{f05d8}"
-              color: Commons.Color.accent
-              font.family: Commons.Style.font.family
-              font.pixelSize: Commons.Style.font.display
+            TraceryMark {
+              size: Commons.Style.font.display
+              weight: 1.3
+              color: root.bar ? root.bar.foreground : Commons.Color.foreground
+              glassColor: Commons.Color.accent
             }
           }
         }

@@ -417,13 +417,14 @@ Item {
               title: "Tracery"
               meta: root.statusLine()
               foreground: root.fg
+              // Tracery's mark: its lines in the panel's text colour, its
+              // glass in the theme's accent.
               iconComponent: Component {
-                Text {
-                  textFormat: Text.PlainText
-                  text: "\u{f05d8}"
-                  color: Commons.Color.accent
-                  font.family: Style.font.family
-                  font.pixelSize: Style.font.display
+                TraceryMark {
+                  size: Style.font.display
+                  weight: 1.3
+                  color: root.fg
+                  glassColor: Commons.Color.accent
                 }
               }
             }

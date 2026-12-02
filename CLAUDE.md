@@ -160,6 +160,8 @@ Service.qml          the service: reads tracery.json, applies the look,
                      its marker; IPC `tracery`
 Panel.qml            the panel (opened by `omarchy-shell tracery open`)
 BarWidget.qml        the optional top-bar icon: looks, the panel, hide
+TraceryMark.qml      the mark (branding/framed) drawn in QML, in theme colours:
+                     the bar icon and the panel's and dropdown's headers
 Registry.js          the service, for a widget on a bar that can't look it up
 StartupLine.js       the optional line in looknfeel.lua: add/remove (pure)
 PanelModel.js        the panel's choices, labels and drawn spring (pure)

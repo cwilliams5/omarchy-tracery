@@ -1693,3 +1693,11 @@ a real Lua parse (all safe) and a nested burst (5 events, 0 evals).
   in place, captured in his dotfiles. Next: a while of real use (the
   shipped looks' values still to tune with him, C2), E3's cost check,
   then go-public (LICENSE, README, the author address).
+- 2026-12-02: Cody asked whether the icon used the branding: it didn't
+  (a stock Nerd Font glyph, U+F05D8). Now `TraceryMark.qml` draws the
+  Framed mark in QML, like the sister plugins' marks (Legend's
+  LegendIcon, Legato's LegatoMark...): one colour on the bar (the second
+  pair of panes at 45%, as framed/icon.svg), and in the panel's and the
+  dropdown's headers its lines in the text colour, its glass in the
+  theme's accent. The Omarchy menu row keeps a glyph (rows take only a
+  glyph). Rendered offscreen at 16-64 px and checked by eye.
