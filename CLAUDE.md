@@ -119,8 +119,8 @@ justification is built from it.
 - **On Cody's laptop:** working copy `~/Work/omarchy-tracery`; installed
   since 2026-12-02 (PLAN A8) from the private repo by `omarchy plugin add`,
   enabled through its top-bar icon (right), with the startup line in
-  `looknfeel.lua` and the Appearance > Tracery menu row; no key (his
-  choice). His `tracery.json`, `looknfeel.lua`, the menu file and
+  `looknfeel.lua`, the Appearance > Tracery menu row, and Super+Alt+T
+  for the panel (`o.bind` with `{ panel = ... }` in his bindings.lua). His `tracery.json`, `looknfeel.lua`, the menu file and
   `shell.json` are tracked in his dotfiles, and `plugins.yaml` lists the
   repo (dotfiles d6f6b08; follow that repo's CLAUDE.md for any change).
   To deploy a new version: push, then `omarchy plugin update
