@@ -124,7 +124,12 @@ justification is built from it.
   `shell.json` are tracked in his dotfiles, and `plugins.yaml` lists the
   repo (dotfiles d6f6b08; follow that repo's CLAUDE.md for any change).
   To deploy a new version: push, then `omarchy plugin update
-  io.github.cwilliams5.tracery`. The playground is gone from his machine.
+  io.github.cwilliams5.tracery`, then `omarchy restart shell`: until the
+  restart the shell keeps running the QML it compiled before (Quickshell
+  0.3.2 keeps no way to clear it; omarchy-plugin skill, platform.md), so
+  the files are new and the panel isn't (2026-12-02: the floating dim
+  switch didn't show until the restart). The playground is gone from his
+  machine.
 - **Origin:** a review of six cosmetic plugins (2026-11-24) found nothing
   worth installing; the effects Cody liked turned out to be native Hyprland
   settings. The prototype proved them in the Omarchy menu the same day, and
