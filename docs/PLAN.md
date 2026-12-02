@@ -338,8 +338,10 @@ Design notes (2026-11-25, from Hyprland 0.56.2's source, before building):
 
 ### E. Hardening
 
-- [ ] E1 Strict review (the `strict-review` skill), fixes with regression
+- [x] E1 Strict review (the `strict-review` skill), fixes with regression
   tests, mutation check.
+  Done 2026-12-02: rounds 1-10 (4-10 without a critical or high), the
+  last full mutation check killed all 168; Cody ended the rounds.
 - [ ] E2a At each Omarchy update: Tracery writes Omarchy 4.5's speeds and
   curve in (`Generator.js`, used when a style is set without the spring);
   Omarchy's `main` retunes every duration. Compare and update (R1-L4, R5
