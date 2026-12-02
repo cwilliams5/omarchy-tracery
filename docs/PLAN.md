@@ -367,11 +367,24 @@ Design notes (2026-11-25, from Hyprland 0.56.2's source, before building):
 - [ ] E2 Re-check on Hyprland 0.57 when Omarchy moves to it (option names,
   `no_glow`, the glow geometry), and on the next Omarchy release (toggles,
   floating mode, menu file).
-- [ ] E3 Cost check: no polling; an applied look costs nothing while idle
+- [x] E3 Cost check: no polling; an applied look costs nothing while idle
   (no `loop` by default); measure Hyprland CPU with a few looks.
 
 ### Release prep (go-public)
 
+  Done 2026-12-02. Tracery itself: every timer is one-shot after an event
+  (a save, a reload, a window opening), except the bar icon's search for
+  its service at start, which stops after at most 64 tries (about two
+  minutes); two inotify watchers; processes only on events. Hyprland,
+  measured in a nested Hyprland (one 1920x1080 headless monitor, a few
+  terminal windows, a window opened under each look, focus moved, 3 s to
+  settle, then CPU time over 20 idle seconds; 10 ms resolution): Omarchy's
+  own 0 ms, Spring 10, Glide 0, Lively (sweep once) 0, Calm (dim) 10: an
+  applied look costs nothing while idle. The opt-in loop sweep: 780 ms per
+  20 s (about 4% of a core, nonstop, from the windows opened under it),
+  the cost rule 6 labels. Not measured: a real panel's GPU (no frames are
+  drawn at idle, so none to wake it for), and the loop on a HiDPI
+  multi-monitor desktop (more pixels per frame: more than this).
 - [ ] CLAUDE.md current: status, rules, platform facts, Credits
 - [ ] README's "why this exists" built from CLAUDE.md's design list
 - [ ] Then run the `go-public` skill

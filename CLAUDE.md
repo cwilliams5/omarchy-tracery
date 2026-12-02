@@ -282,7 +282,9 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
    after it's applied, every frame, while they're open (Hyprland starts the
    loop when a window maps, `Window.cpp` `onMap`, so windows already open
    only sweep once on focus). Offer it labelled as a battery cost, off by
-   default; the default sweep is `once`.
+   default; the default sweep is `once`. (Measured 2026-12-02 in a nested
+   Hyprland: every shipped look costs Hyprland nothing while idle; the
+   loop costs about 4% of a core nonstop, PLAN E3.)
 7. **Check an option exists before using it,** and skip a missing one with
    one notification (Sash rule 2). Hyprland 0.57 is already out and renames
    things; Omarchy will move to it.
