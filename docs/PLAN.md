@@ -1714,3 +1714,14 @@ a real Lua parse (all safe) and a nested burst (5 events, 0 evals).
   dropdown's headers its lines in the text colour, its glass in the
   theme's accent. The Omarchy menu row keeps a glyph (rows take only a
   glyph). Rendered offscreen at 16-64 px and checked by eye.
+- 2026-12-02 (go-public, stages 1-2): Cody chose 1.0.0, MIT, and to shoot
+  the looks as they are (tune later). The code moved to `src/` (root 11
+  entries). The README's media was shot in `media/make/`'s hidden Omarchy
+  desktop (hackerman): the hero (floating halos beside the panel on its
+  Floating tab), three GIFs (motion captured slowed 16x, played back at
+  real speed by gif.py) and a four-theme grid; the README written and every
+  claim checked. 1.0.0 and LICENSE in 87fe635. Next: stage 3 (a correctness
+  review of 892b299..87fe635 and a marketplace-reviewer prediction; the
+  first attempt was stopped before writing reports), then the privacy
+  scan, Cody's go to make it public, the release, the social preview (the
+  floating halos alone, Cody's pick) and the marketplace.
