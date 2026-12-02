@@ -154,22 +154,23 @@ justification is built from it.
 ## Layout
 
 ```
-manifest.json        the plugin: kinds service, panel and bar-widget
-Service.qml          the service: reads tracery.json, applies the look,
+manifest.json        the plugin: kinds service, panel and bar-widget,
+                     entry points in src/
+src/Service.qml      the service: reads tracery.json, applies the look,
                      re-applies after reloads, undoes it, the menu row and
                      its marker; IPC `tracery`
-Panel.qml            the panel (opened by `omarchy-shell tracery open`)
-BarWidget.qml        the optional top-bar icon: looks, the panel, hide
-TraceryMark.qml      the mark (branding/framed) drawn in QML, in theme colours:
+src/Panel.qml        the panel (opened by `omarchy-shell tracery open`)
+src/BarWidget.qml    the optional top-bar icon: looks, the panel, hide
+src/TraceryMark.qml  the mark (branding/framed) drawn in QML, in theme colours:
                      the bar icon and the panel's and dropdown's headers
-Registry.js          the service, for a widget on a bar that can't look it up
-StartupLine.js       the optional line in looknfeel.lua: add/remove (pure)
-PanelModel.js        the panel's choices, labels and drawn spring (pure)
-Settings.js          tracery.json: schema, reading (problems, notes, last
+src/Registry.js      the service, for a widget on a bar that can't look it up
+src/StartupLine.js   the optional line in looknfeel.lua: add/remove (pure)
+src/PanelModel.js    the panel's choices, labels and drawn spring (pure)
+src/Settings.js      tracery.json: schema, reading (problems, notes, last
                      good values), saving one change (pure; node-tested)
-Generator.js         settings -> the one Lua chunk for `hyprctl eval` (pure)
-Looks.js             the shipped looks, wear and next (pure)
-MenuRow.js           the Omarchy menu row: add/remove byte for byte (pure)
+src/Generator.js     settings -> the one Lua chunk for `hyprctl eval` (pure)
+src/Looks.js         the shipped looks, wear and next (pure)
+src/MenuRow.js       the Omarchy menu row: add/remove byte for byte (pure)
 tests/run            every test that needs no Hyprland (node + offscreen QML)
 tests/*.test.js      node tests (the Lua runs in lua5.5 against tests/lua/):
                      settings, generator, decoration, looks, panelmodel,

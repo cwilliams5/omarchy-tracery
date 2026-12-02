@@ -7,8 +7,8 @@ const { test } = require("node:test")
 const assert = require("node:assert")
 const fs = require("node:fs")
 const path = require("node:path")
-const G = require(path.join(__dirname, "..", "Generator.js"))
-const S = require(path.join(__dirname, "..", "Settings.js"))
+const G = require(path.join(__dirname, "..", "src", "Generator.js"))
+const S = require(path.join(__dirname, "..", "src", "Settings.js"))
 const { OMARCHY_LOOK, scratch, writeChunk, home, run, chunk } = require("./lib.js")
 
 const LOOK = S.read('{"motion": {"moves": "spring", "workspaces": "slide"}, "tiled": {"glow": {"enabled": true}}}').settings
@@ -118,7 +118,7 @@ test("the file's only comments are its fixed header (no settings text in a comme
 })
 
 // --- the line in looknfeel.lua (StartupLine.js) --------------------------------------------------
-const L = require(path.join(__dirname, "..", "StartupLine.js"))
+const L = require(path.join(__dirname, "..", "src", "StartupLine.js"))
 
 test("the line: added at the end, taken out byte for byte, never touched once changed", () => {
   const omarchy = fs.readFileSync("/usr/share/omarchy/config/hypr/looknfeel.lua", "utf8")

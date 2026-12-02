@@ -9,8 +9,8 @@ const assert = require("node:assert")
 const fs = require("node:fs")
 const path = require("node:path")
 const { execFileSync } = require("node:child_process")
-const G = require(path.join(__dirname, "..", "Generator.js"))
-const S = require(path.join(__dirname, "..", "Settings.js"))
+const G = require(path.join(__dirname, "..", "src", "Generator.js"))
+const S = require(path.join(__dirname, "..", "src", "Settings.js"))
 
 const { LUA, OMARCHY_LOOK, QCONSOLE, PLAYGROUND, writeChunk, home, run, settings, chunk, apply, close, same } = require("./lib.js")
 

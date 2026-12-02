@@ -5,8 +5,8 @@ const fs = require("node:fs")
 const os = require("node:os")
 const path = require("node:path")
 const { execFileSync } = require("node:child_process")
-const G = require(path.join(__dirname, "..", "Generator.js"))
-const S = require(path.join(__dirname, "..", "Settings.js"))
+const G = require(path.join(__dirname, "..", "src", "Generator.js"))
+const S = require(path.join(__dirname, "..", "src", "Settings.js"))
 
 const repo = path.join(__dirname, "..")
 const LUA = ["lua5.5", "lua"].find((bin) => {

@@ -3,7 +3,7 @@
 const { test } = require("node:test")
 const assert = require("node:assert")
 const path = require("node:path")
-const S = require(path.join(__dirname, "..", "Settings.js"))
+const S = require(path.join(__dirname, "..", "src", "Settings.js"))
 
 test("no file, or an empty one: Omarchy's look (every default), no complaints", () => {
   for (const text of ["", "  \n", undefined, null]) {

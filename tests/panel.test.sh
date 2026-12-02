@@ -29,7 +29,7 @@ done
 # Omarchy's own panels do). On the stand-in, which isn't a window, that
 # attached property stops this test shell's IPC from starting (found
 # 2026-11-25), so the test copy leaves that one line out.
-sed -i '/WlrLayershell.namespace/d' "$dir/repo/Panel.qml"
+sed -i '/WlrLayershell.namespace/d' "$dir/repo/src/Panel.qml"
 cat > "$dir/cfg/Ui/OverlayWindow.qml" <<'EOF'
 import QtQuick
 // Test stand-in for Omarchy's OverlayWindow: its content, built in place,
@@ -61,7 +61,7 @@ import QtQuick.Window
 import QtTest
 import Quickshell
 import qs.Commons
-import "file://$dir/repo" as T
+import "file://$dir/repo/src" as T
 ShellRoot {
   QtObject {
     id: fakeShell

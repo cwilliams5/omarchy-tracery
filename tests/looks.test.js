@@ -3,9 +3,9 @@
 const { test } = require("node:test")
 const assert = require("node:assert")
 const path = require("node:path")
-const L = require(path.join(__dirname, "..", "Looks.js"))
-const S = require(path.join(__dirname, "..", "Settings.js"))
-const G = require(path.join(__dirname, "..", "Generator.js"))
+const L = require(path.join(__dirname, "..", "src", "Looks.js"))
+const S = require(path.join(__dirname, "..", "src", "Settings.js"))
+const G = require(path.join(__dirname, "..", "src", "Generator.js"))
 const { home, run, chunk, OMARCHY_LOOK, writeChunk } = require("./lib.js")
 
 test("every shipped look is valid settings, loads in Hyprland with no errors, and has a name and a description", () => {

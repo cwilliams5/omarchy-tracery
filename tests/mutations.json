@@ -1,147 +1,147 @@
 [
   {
     "name": "no-reload-check",
-    "file": "Generator.js",
+    "file": "src/Generator.js",
     "find": "      if not mine[key] then error(\\\"tracery: reload needed\\\", 0) end",
     "replace": "      if false then error(\\\"tracery: reload needed\\\", 0) end",
     "why": "a look that sets less applies in place, leaving the old values in Hyprland"
   },
   {
     "name": "toggles-ignored",
-    "file": "Generator.js",
+    "file": "src/Generator.js",
     "find": "      if off[name] and not skip then skip = name end",
     "replace": "",
     "why": "Animations Off no longer wins (rule 4)"
   },
   {
     "name": "quote-unescaped",
-    "file": "Generator.js",
+    "file": "src/Generator.js",
     "find": "code !== 0x22 && code !== 0x5c && code !== 0x2f",
     "replace": "code !== 0x5c && code !== 0x2f",
     "why": "a double quote reaches the Lua raw (rule 1)"
   },
   {
     "name": "backslash-unescaped",
-    "file": "Generator.js",
+    "file": "src/Generator.js",
     "find": "code !== 0x22 && code !== 0x5c && code !== 0x2f",
     "replace": "code !== 0x22 && code !== 0x2f",
     "why": "a backslash reaches the Lua raw (rule 1)"
   },
   {
     "name": "spring-unclamped",
-    "file": "Generator.js",
+    "file": "src/Generator.js",
     "find": "  var t = clamp(duration, 0.1, 1.5, 0.29)",
     "replace": "  var t = typeof duration === \"number\" ? duration : 0.29",
     "why": "a bad duration from a Settings bug reaches Hyprland (rule 1)"
   },
   {
     "name": "identifier-unchecked",
-    "file": "Generator.js",
+    "file": "src/Generator.js",
     "find": "      if (!IDENTIFIER.test(key)) throw new Error(\"not a Lua identifier: \" + key)",
     "replace": "",
     "why": "any object key becomes Lua code"
   },
   {
     "name": "glow-inactive-lit",
-    "file": "Generator.js",
+    "file": "src/Generator.js",
     "find": ": \"rgba(00000000)\"",
     "replace": ": \"rgba(ffffff22)\"",
     "why": "unfocused windows glow too"
   },
   {
     "name": "keys-not-recorded",
-    "file": "Generator.js",
+    "file": "src/Generator.js",
     "find": "      wanted[#wanted + 1] = step; keys[#keys + 1] = step.key",
     "replace": "      wanted[#wanted + 1] = step",
     "why": "nothing remembers what was set, so less never reloads and off never undoes"
   },
   {
     "name": "choice-any-string",
-    "file": "Settings.js",
+    "file": "src/Settings.js",
     "find": "    if (typeof value === \"string\" && field.values.indexOf(value) >= 0) return { ok: true, value: value }",
     "replace": "    if (typeof value === \"string\") return { ok: true, value: value }",
     "why": "a typo in tracery.json is taken as a choice"
   },
   {
     "name": "range-unchecked",
-    "file": "Settings.js",
+    "file": "src/Settings.js",
     "find": "    if (typeof value !== \"number\" || !isFinite(value) || value < field.min || value > field.max) {",
     "replace": "    if (typeof value !== \"number\") {",
     "why": "out-of-range numbers are accepted"
   },
   {
     "name": "broken-json-readable",
-    "file": "Settings.js",
+    "file": "src/Settings.js",
     "find": "    return { readable: false, settings: null, problems: problems, notes: notes, data: null }\n  }\n  if (!isObject(data)) {",
     "replace": "    return { readable: true, settings: defaults(), problems: problems, notes: notes, data: {} }\n  }\n  if (!isObject(data)) {",
     "why": "a typo in the file switches the look back to Omarchy's and saves over it"
   },
   {
     "name": "unknown-keys-dropped",
-    "file": "Settings.js",
+    "file": "src/Settings.js",
     "find": "  var out = isObject(data) ? copy(data) : {}",
     "replace": "  var out = {}",
     "why": "a save drops everything else in the file"
   },
   {
     "name": "refused-look-retried",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "    if (root.failedCodes[code]) {",
     "replace": "    if (false) {",
     "why": "a look Hyprland refused is sent again after every reload"
   },
   {
     "name": "reload-loop",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "      if (root.reloadedForApply) {",
     "replace": "      if (false) {",
     "why": "a stuck \"reload needed\" reloads Hyprland forever"
   },
   {
     "name": "no-undo-on-destruction",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "    + \"timeout 3 hyprctl reload >/dev/null 2>&1; sleep 0.3; \"",
     "replace": "    + \"exit 0; \"",
     "why": "turning Tracery off leaves its look in Hyprland (rule 3)"
   },
   {
     "name": "broken-start-applies-defaults",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "    if (root.settings === null) {",
     "replace": "    if (root.settings === null) root.settings = Settings.defaults()\n    if (false) {",
     "why": "a file broken at start-up applies Omarchy's look over what Hyprland has"
   },
   {
     "name": "no-reread-before-save",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "  function change(edit, what) {\n    root.refreshFromDisk()\n",
     "replace": "  function change(edit, what) {\n",
     "why": "a change the watcher missed is saved over"
   },
   {
     "name": "save-while-broken",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "    if (root.settingsError !== \"\") return \"not saved: \" + root.settingsPath + \": \" + root.settingsError",
     "replace": "",
     "why": "a click overwrites a file with a problem"
   },
   {
     "name": "error-taken-as-ok",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "    if (exitCode === 0 && reply === \"ok\") {",
     "replace": "    if (exitCode === 0) {",
     "why": "Hyprland's errors are ignored and the look counts as applied"
   },
   {
     "name": "no-reapply-after-reload",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "    root.applyLook(\"config reloaded\")\n  }\n  Process {\n",
     "replace": "  }\n  Process {\n",
     "why": "every config reload silently drops the look"
   },
   {
     "name": "no-settle-delay",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "    interval: 250\n    onTriggered: root.applyLook(\"settings read\")",
     "replace": "    interval: 0\n    onTriggered: root.applyLook(\"settings read\")",
     "nested": true,
@@ -149,98 +149,98 @@
   },
   {
     "name": "r1-loop-flag-stale",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "    if (root.reloadPending) root.reloadPending = false\n    else root.reloadedForApply = false\n",
     "replace": "    if (root.reloadPending) root.reloadPending = false\n",
     "why": "a reload Tracery didn't cause leaves the loop flag set (R1-L2)"
   },
   {
     "name": "r1-no-rollback",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "    root.send({ kind: \"reload\", label: \"reloading Hyprland to undo the part that applied\" })\n",
     "replace": "",
     "why": "a refused look isn't rolled back (R1-T4)"
   },
   {
     "name": "r1-no-timeout",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "    var argv = [\"timeout\", \"5\", \"hyprctl\"]",
     "replace": "    var argv = [\"hyprctl\"]",
     "why": "a hung hyprctl stops Tracery for good (R1-T5)"
   },
   {
     "name": "r1-oldest-wins",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "    if (hyprctl.running) {\n      root.queued = request",
     "replace": "    if (hyprctl.running) {\n      if (!root.queued) root.queued = request",
     "why": "an old request runs instead of the latest (R1-T8)"
   },
   {
     "name": "r1-undo-always",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "false) exit 0 ;; *) notify-send",
     "replace": "false) ;; *) notify-send",
     "why": "turning off reloads even with nothing applied (R1-L3, T3)"
   },
   {
     "name": "r1-guard-ignored",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "    + \"[ \\\"$v\\\" = false ] && exit 1; exit 0\"",
     "replace": "    + \"exit 1\"",
     "why": "Tracery reloads past Hyprland's auto-reload being off (R1-H1)"
   },
   {
     "name": "r1-unreadable-is-missing",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "      if (error !== FileViewError.FileNotFound) {",
     "replace": "      if (false) {",
     "why": "an unreadable file counts as no file: Omarchy's look, saved over (R1-T8)"
   },
   {
     "name": "r1-typo-default",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "    var read = Settings.read(text, root.settings)",
     "replace": "    var read = Settings.read(text)",
     "why": "a typo switches that setting to Omarchy's (R1-M1)"
   },
   {
     "name": "r1-typo-default-settings",
-    "file": "Settings.js",
+    "file": "src/Settings.js",
     "find": "    } else if (keep !== undefined && checkValue(field, keep).ok) {",
     "replace": "    } else if (false) {",
     "why": "a bad value doesn't keep the last good one (R1-M1)"
   },
   {
     "name": "r1-global-shadow",
-    "file": "Generator.js",
+    "file": "src/Generator.js",
     "find": "      table: { decoration: { glow: {",
     "replace": "      table: { decoration: { shadow: { enabled: true }, glow: {",
     "why": "the glow switches shadows on everywhere (rule 5, R1-T2)"
   },
   {
     "name": "r1-no-padding",
-    "file": "Generator.js",
+    "file": "src/Generator.js",
     "find": "  if ((6 + text.length) % 1023 === 0) text += \" \"\n",
     "replace": "",
     "why": "a request of k*1023 bytes freezes Hyprland (R1-L1)"
   },
   {
     "name": "r1-unreachable-silent",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "      if (root.unreachable >= 3) root.notifyOnce(",
     "replace": "      if (false) root.notifyOnce(",
     "why": "Hyprland unreachable is never said (R1-M3)"
   },
   {
     "name": "r1-reload-failure-silent",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "      if (exitCode === 0 && reply === \"ok\") return\n",
     "replace": "      return\n",
     "why": "a failed reload goes unnoticed (R1-M3)"
   },
   {
     "name": "r1-empty-look-evals",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "    if (empty && root.nothingInHyprland()) {\n",
     "replace": "    if (false) {\n",
     "why": "an empty look still evals after every reload, emptying config errors (R1-M2)",
@@ -248,105 +248,105 @@
   },
   {
     "name": "r1-refused-never-retried",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "      root.failedCodes = ({})\n      root.failedCount = 0\n    }\n    if (root.settings === null) {",
     "replace": "    }\n    if (root.settings === null) {",
     "why": "a look Hyprland refused once is never tried again, even when chosen again"
   },
   {
     "name": "fit-sweep-off-unset",
-    "file": "Generator.js",
+    "file": "src/Generator.js",
     "find": "    else animation({ leaf: leaf, enabled: false }, unless)\n",
     "replace": "",
     "why": "sweep off leaves the angle to whatever was there"
   },
   {
     "name": "fit-problem-no-debounce",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "    id: problemNotice\n    interval: 500",
     "replace": "    id: problemNotice\n    interval: 0",
     "why": "a save caught half-written notifies"
   },
   {
     "name": "fit-glow-angle-fixed",
-    "file": "Generator.js",
+    "file": "src/Generator.js",
     "find": "    return { colors = out, angle = math.floor((angle or 45) + 0.5) }",
     "replace": "    return { colors = out, angle = 45 }",
     "why": "the glow ignores the theme's gradient angle"
   },
   {
     "name": "fit-version-not-skipped",
-    "file": "Settings.js",
+    "file": "src/Settings.js",
     "find": "  readLevel(SCHEMA, data, \"\", settings, problems, notes, \"version\", fallback)",
     "replace": "  readLevel(SCHEMA, data, \"\", settings, problems, notes, \"\", fallback)",
     "why": "every saved file notes version as unknown"
   },
   {
     "name": "fit-glow-power-unclamped",
-    "file": "Generator.js",
+    "file": "src/Generator.js",
     "find": "        render_power: int(glow.power, 1, 4, 2),",
     "replace": "        render_power: int(glow.power, 1, 40, 2),",
     "why": "a bad power from a Settings bug reaches Hyprland"
   },
   {
     "name": "c6-no-way-back",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "    if (on && root.widgetCopies === 0 && result.indexOf(\"not saved\") !== 0) {",
     "replace": "    if (false) {",
     "why": "a widget dragged off can't be brought back"
   },
   {
     "name": "c6-putback-always",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "    if (on && root.widgetCopies === 0 && result.indexOf(\"not saved\") !== 0) {",
     "replace": "    if (on && result.indexOf(\"not saved\") !== 0) {",
     "why": "the way back writes Omarchy's layout even when the widget is on the bar"
   },
   {
     "name": "c6-hidden-takes-room",
-    "file": "BarWidget.qml",
+    "file": "src/BarWidget.qml",
     "find": "  implicitWidth: showIcon ? button.implicitWidth : 0",
     "replace": "  implicitWidth: button.implicitWidth",
     "why": "a hidden icon still takes room and a panel-key slot"
   },
   {
     "name": "c6-not-counted",
-    "file": "BarWidget.qml",
+    "file": "src/BarWidget.qml",
     "find": "      root.service.widgetAdded()\n",
     "replace": "",
     "why": "the service never knows the widget is on a bar"
   },
   {
     "name": "c6-warning-inverted",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "      if (id === root.pluginId) return false\n    }\n    return true",
     "replace": "      if (id === root.pluginId) return true\n    }\n    return false",
     "why": "the --enable warning shows for the wrong installs"
   },
   {
     "name": "d-line-ignores-marker",
-    "file": "Generator.js",
+    "file": "src/Generator.js",
     "find": "    \"  if not marker then return end\",\n",
     "replace": "",
     "why": "the line loads the look with Tracery off or removed (rule 3)"
   },
   {
     "name": "d-line-raises",
-    "file": "Generator.js",
+    "file": "src/Generator.js",
     "find": "  if (!line) lines.push(\"  if #failed > 0 then error",
     "replace": "  if (true) lines.push(\"  if #failed > 0 then error",
     "why": "an error at config load stops the rest of hyprland.lua"
   },
   {
     "name": "d-no-stand-aside",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "    if (root.settings !== null && lineSaw && look.ok && look.sig === ",
     "replace": "    if (false && root.settings !== null && lineSaw && look.ok && look.sig === ",
     "why": "the service evals after every reload even with the line (config errors emptied)"
   },
   {
     "name": "d-teardown-ignores-line",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": " or tracery.loaded_by == \\\"line\\\")",
     "replace": ")",
     "why": "a look the line loaded stays after Tracery is turned off",
@@ -354,210 +354,210 @@
   },
   {
     "name": "d-line-remove-not-exact",
-    "file": "StartupLine.js",
+    "file": "src/StartupLine.js",
     "find": "  return { ok: true, changed: true, text: String(text).replace(BLOCK, \"\") }",
     "replace": "  return { ok: true, changed: true, text: String(text).replace(BLOCK, \"\\n\") }",
     "why": "removing the line leaves looknfeel.lua changed"
   },
   {
     "name": "r2-slash-unescaped",
-    "file": "Generator.js",
+    "file": "src/Generator.js",
     "find": "code !== 0x22 && code !== 0x5c && code !== 0x2f",
     "replace": "code !== 0x22 && code !== 0x5c",
     "why": "an app class holding \"/plugin\" or \"/output\" reroutes the chunk (R2-F3)"
   },
   {
     "name": "r2-stale-marker-trusted",
-    "file": "Generator.js",
+    "file": "src/Generator.js",
     "find": "    \"  if not comm then return end\",\n",
     "replace": "",
     "why": "a marker a crashed shell left makes the line apply the look while Tracery is gone (R2-F2)"
   },
   {
     "name": "r2-look-before-answer",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "      root.lastGoodLook = request.look || \"\"\n      root.writeLookFile(root.lastGoodLook)\n",
     "replace": "      root.lastGoodLook = request.look || \"\"\n",
     "why": "the line's file isn't the look Hyprland took (R2-F1)"
   },
   {
     "name": "r2-guard-fails-open",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "    + \"[ \\\"$v\\\" = false ] && exit 1; exit 0\"",
     "replace": "    + \"[ \\\"$v\\\" = true ] && exit 0; exit 1\"",
     "why": "no answer about auto-reload lets Tracery reload past the guard (R2-F7)"
   },
   {
     "name": "r2-unreadable-looknfeel-empty",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "    if (looknfeelFile.readError !== -1) return looknfeelFile.readError === FileViewError.FileNotFound ? null : undefined\n",
     "replace": "",
     "why": "an unreadable looknfeel.lua is taken for an empty one and written over"
   },
   {
     "name": "r2-unreadable-menu-empty",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "    if (menuFile.readError !== -1) return menuFile.readError === FileViewError.FileNotFound ? null : undefined\n",
     "replace": "",
     "why": "an unreadable menu file is taken for an empty one and written over"
   },
   {
     "name": "r2-no-takeover-wait",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "    + \"n=0; while [ \\\"$n\\\" -lt \\\"$4\\\" ]; do t=; read -r t p < \\\"$1/running\\\" 2>/dev/null; \"\n    + \"[ -n \\\"$t\\\" ] && [ \\\"$t\\\" != \\\"$2\\\" ] && exit 0; sleep 0.25; n=$((n + 1)); done; \"",
     "replace": "    + \"n=0; while [ \\\"$n\\\" -lt \\\"$4\\\" ]; do t=; read -r t p < \\\"$1/running\\\" 2>/dev/null; \"\n    + \"sleep 0.25; n=$((n + 1)); done; \"",
     "why": "a shell restart reloads Hyprland and flashes Omarchy's look (R2-G2)"
   },
   {
     "name": "r2-panel-wheel-to-slider",
-    "file": "Panel.qml",
+    "file": "src/Panel.qml",
     "find": "        onWheel: function(wheel) { wheel.accepted = !!row.panel && row.panel.sliderWheel(wheel.angleDelta.x, wheel.angleDelta.y, wheel.pixelDelta.y) }",
     "replace": "        onWheel: function(wheel) { wheel.accepted = false }",
     "why": "scrolling the panel over a slider changes the setting (R2-G1)"
   },
   {
     "name": "r2-panel-sideways-to-slider",
-    "file": "Panel.qml",
+    "file": "src/Panel.qml",
     "find": "    if (dy === 0) return true\n",
     "replace": "    if (dy === 0) return false\n",
     "why": "a sideways swipe over a slider changes it (R2-G1)"
   },
   {
     "name": "r2-panel-wheel-always-scrolls",
-    "file": "Panel.qml",
+    "file": "src/Panel.qml",
     "find": "    if (!root.scrolls) return false\n",
     "replace": "",
     "why": "with room for everything, the wheel over a slider does nothing"
   },
   {
     "name": "r2-panel-no-ensure-visible",
-    "file": "Panel.qml",
+    "file": "src/Panel.qml",
     "find": "    if (!item || !root.scrolls) return\n",
     "replace": "    return\n",
     "why": "a control reached by Tab stays out of view (R2-G4)"
   },
   {
     "name": "r2-panel-no-slider-keys",
-    "file": "Panel.qml",
+    "file": "src/Panel.qml",
     "find": "    Keys.onRightPressed: row.nudge(1)\n",
     "replace": "",
     "why": "a slider can't be moved by keyboard (R2-G4)"
   },
   {
     "name": "r2-panel-slider-no-tab",
-    "file": "Panel.qml",
+    "file": "src/Panel.qml",
     "find": "    activeFocusOnTab: true\n    function nudge(steps) {",
     "replace": "    activeFocusOnTab: false\n    function nudge(steps) {",
     "why": "a slider can't be reached by keyboard (R2-G4)"
   },
   {
     "name": "r2-look-name-kept",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "      if (r.ok && /^(motion|tiled|floating)\\./.test(String(path))) delete r.data.look\n",
     "replace": "      if (false) delete r.data.look\n",
     "why": "an edited look still wears its name (R2-G5)"
   },
   {
     "name": "r2-widget-polls",
-    "file": "BarWidget.qml",
+    "file": "src/BarWidget.qml",
     "find": "    running: !root.serviceReady && root.lookups < 64\n",
     "replace": "    running: true\n",
     "why": "the widget keeps looking for the service every 250 ms forever (rule 10)"
   },
   {
     "name": "r2-app-springpop",
-    "file": "PanelModel.js",
+    "file": "src/PanelModel.js",
     "find": "OPEN.filter(function(o) { return o.value !== \"springpop\" })",
     "replace": "OPEN",
     "why": "the per-app list offers a choice tracery.json refuses"
   },
   {
     "name": "r2-model-color-custom",
-    "file": "PanelModel.js",
+    "file": "src/PanelModel.js",
     "find": "  if (colors.length > 1) return \"custom\"\n",
     "replace": "",
     "why": "a gradient shows as its first colour, and picking it would drop the rest"
   },
   {
     "name": "r2-model-spring-zeta",
-    "file": "PanelModel.js",
+    "file": "src/PanelModel.js",
     "find": "  var zeta = Math.max(0.0001, 1 - Math.max(0, Math.min(0.6, bounce)))",
     "replace": "  var zeta = Math.max(0.0001, 1 - Math.max(0, Math.min(1, bounce)))",
     "why": "the drawn spring isn't the one Hyprland gets"
   },
   {
     "name": "r2-shipped-look-loops",
-    "file": "Looks.js",
+    "file": "src/Looks.js",
     "find": "      tiled: { glow: { enabled: true, range: 8, power: 2, opacity: 0.8, sweep: \"once\", sweep_time: 0.8 } }",
     "replace": "      tiled: { glow: { enabled: true, range: 8, power: 2, opacity: 0.8, sweep: \"loop\", sweep_time: 0.8 } }",
     "why": "a shipped look animates forever (rule 6)"
   },
   {
     "name": "r2-menurow-theirs-taken",
-    "file": "MenuRow.js",
+    "file": "src/MenuRow.js",
     "find": "  if (now === \"theirs\") return { ok: false, why: \"it already has an \\\"\" + ID + \"\\\" row that Tracery didn't write; leaving it alone\" }\n",
     "replace": "",
     "why": "a row Tracery didn't write gets a second one beside it"
   },
   {
     "name": "r2-menurow-remove-theirs",
-    "file": "MenuRow.js",
+    "file": "src/MenuRow.js",
     "find": "  if (now === \"theirs\") return { ok: false, why: \"its \\\"\" + ID + \"\\\" row isn't the one Tracery wrote (changed since?); leaving it alone\" }\n",
     "replace": "",
     "why": "Remove claims success on a row it didn't write"
   },
   {
     "name": "r2-menurow-object-left",
-    "file": "MenuRow.js",
+    "file": "src/MenuRow.js",
     "find": "  if (count(text, OBJECT) === 1) return { ok: true, changed: true, text: text.replace(OBJECT, \"\") }\n",
     "replace": "",
     "why": "removing from a file Tracery created leaves an empty object behind"
   },
   {
     "name": "r2-menurow-unchecked",
-    "file": "MenuRow.js",
+    "file": "src/MenuRow.js",
     "find": "  if (!check.ok || !check.rows[ID]) return { ok: false, why: \"adding the row would break it\" }\n",
     "replace": "",
     "why": "a row is written into a file it breaks"
   },
   {
     "name": "r2-menurow-items",
-    "file": "MenuRow.js",
+    "file": "src/MenuRow.js",
     "find": "    return { ok: false, why: \"it keeps its rows under \\\"items\\\"; add the row by hand\" }\n",
     "replace": "    ;\n",
     "why": "a menu that keeps rows under items gets the row in the wrong place"
   },
   {
     "name": "r2-menurow-always-shown",
-    "file": "MenuRow.js",
+    "file": "src/MenuRow.js",
     "find": "  when: \"[ -e \\\"$XDG_RUNTIME_DIR/tracery/$HYPRLAND_INSTANCE_SIGNATURE/running\\\" ]\",",
     "replace": "  when: \"true\",",
     "why": "the menu row shows while Tracery isn't running"
   },
   {
     "name": "r2-empty-start-evals",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "    return look === null || look.keys === 0\n",
     "replace": "    return look === null\n",
     "why": "with nothing set, every shell start evals and empties Hyprland's config errors (R2 fit F6)"
   },
   {
     "name": "r2-empty-stop-repls",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "case \\\"$s\\\" in \\\"\\\"|0) exit 0 ;; esac; ",
     "replace": "case \\\"$s\\\" in \\\"\\\") exit 0 ;; esac; ",
     "why": "with nothing set, every shell stop runs a repl and empties Hyprland's config errors (R2 fit F6)"
   },
   {
     "name": "r2-empty-skip-no-lookfile",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "      root.writeLookFile(root.lastGoodLook)\n      return\n",
     "replace": "      return\n",
     "why": "a skipped empty look leaves an earlier session's look.lua for the line to load"
   },
   {
     "name": "r3-reload-keeps-old-look",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "      if (typeof request.lookText === \"string\") {",
     "replace": "      if (false) {",
     "why": "with the startup line, a change that takes something away never applies (R3-H1)",
@@ -565,553 +565,553 @@
   },
   {
     "name": "r3-stale-note-trusted",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "    var lineSaw = look !== null && look.events > root.seenEvents\n",
     "replace": "    var lineSaw = look !== null\n",
     "why": "a record that counted no new reload event (the line didn't run in this reload) is trusted, and the service stands aside"
   },
   {
     "name": "r3-no-after-load",
-    "file": "Generator.js",
+    "file": "src/Generator.js",
     "find": "    if (step.afterLoad) fields.push(\"after_load = true\")\n",
     "replace": "",
     "why": "with the line, Omarchy's floating setup keeps its shadow over Tracery's (R3-M1)"
   },
   {
     "name": "r3-sig-full-copy",
-    "file": "Generator.js",
+    "file": "src/Generator.js",
     "find": "fields.push(\"sig = \" + luaString(hash(JSON.stringify(step.args))))",
     "replace": "fields.push(\"sig = \" + luaString(JSON.stringify(step.args)))",
     "why": "each rule written twice: the largest looks don't fit one hyprctl argument (R3-L2)"
   },
   {
     "name": "r3-no-send-watchdog",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "    sendWatchdog.restart()\n",
     "replace": "",
     "why": "a hyprctl that couldn't start leaves the state as it was, unreported (R3-L2)"
   },
   {
     "name": "r3-teardown-held-silent",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "    + \"notify-send -a Tracery \\\"Tracery is off; its look stays for now\\\" \"",
     "replace": "    + \"true || notify-send -a Tracery \\\"Tracery is off; its look stays for now\\\" \"",
     "why": "turned off during an update, the look stays and nothing says so (R3-L4)"
   },
   {
     "name": "r3-teardown-silent",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "    + \"case \\\"$r\\\" in true) ;; false) exit 0 ;; *) notify-send",
     "replace": "    + \"case \\\"$r\\\" in true) ;; *) exit 0 ;; x) notify-send",
     "why": "turned off while Hyprland doesn't answer, nothing says the look stayed (R3-L4)"
   },
   {
     "name": "r3-message-in-pill",
-    "file": "Panel.qml",
+    "file": "src/Panel.qml",
     "find": "              visible: text !== \"\"\n              text: root.problem !== \"\" ? root.problem : root.message !== \"\" ? root.message : root.statusDetail()\n",
     "replace": "              visible: false\n              text: root.problem !== \"\" ? root.problem : root.message !== \"\" ? root.message : root.statusDetail()\n",
     "why": "messages clip in the hero's one-line pill (R3-G3)"
   },
   {
     "name": "r3-menu-not-focusable",
-    "file": "Panel.qml",
+    "file": "src/Panel.qml",
     "find": "                bordered: true\n                focusable: true\n                foreground: root.fg\n                onClicked: root.setMenu(root.menuState !== \"ours\")",
     "replace": "                bordered: true\n                foreground: root.fg\n                onClicked: root.setMenu(root.menuState !== \"ours\")",
     "why": "Tab never reaches the menu row's button (R3-G7)"
   },
   {
     "name": "r3-widget-keys-ignored",
-    "file": "BarWidget.qml",
+    "file": "src/BarWidget.qml",
     "find": "      onActivateRequested: root.activateCursor()\n",
     "replace": "",
     "why": "the widget dropdown can't be used by keyboard (R3-G7)"
   },
   {
     "name": "r3-icon-switch-blind",
-    "file": "Panel.qml",
+    "file": "src/Panel.qml",
     "find": "              readonly property bool onBar: !!root.service && root.service.topBarIconShown && root.service.widgetCopies > 0\n",
     "replace": "              readonly property bool onBar: !!root.service && root.service.topBarIconShown\n",
     "why": "the icon switch reads on with no icon on any bar (R3-G9)"
   },
   {
     "name": "r3-shadow-check-skipped",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "      if (root.shadowReplaced(root.shadowLive(String(shadowOut.text || \"\")))) root.applyLook(\"Omarchy's floating set-up replaced the shadow\")\n",
     "replace": "",
     "why": "an empty workspace floated at runtime keeps Omarchy's shadow (R3-G8)"
   },
   {
     "name": "r3-held-notice-never",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "        heldNotice.restart()\n",
     "replace": "",
     "why": "a reload held for good is never said"
   },
   {
     "name": "r4-shadow-colour-ignored",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "    return colors !== \"\" && colors !== rec[2]\n",
     "replace": "    return false\n",
     "why": "a colour-only shadow style is lost at the first Super+L (R4-L2)"
   },
   {
     "name": "r4-stale-line-file",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "    if (root.settings !== null || root.lastGoodLook !== \"\") return\n",
     "replace": "    return\n",
     "why": "a broken tracery.json at start-up lets the line load an earlier session's look (R4-L3)"
   },
   {
     "name": "r4-return-multiline",
-    "file": "StartupLine.js",
+    "file": "src/StartupLine.js",
     "find": "    if (/^return\\b/.test(lines[j])) return true\n",
     "replace": "",
     "why": "a multi-line top-level return lets line add break looknfeel.lua (R4-M1)"
   },
   {
     "name": "r4-look-name-trusted",
-    "file": "Looks.js",
+    "file": "src/Looks.js",
     "find": "  return look && sameSections(data, look.settings) ? look.id : \"\"\n",
     "replace": "  return look ? look.id : \"\"\n",
     "why": "a hand-edited file shows a look it isn't (R4-F8)"
   },
   {
     "name": "r4-status-in-header",
-    "file": "Panel.qml",
+    "file": "src/Panel.qml",
     "find": "    if (root.service.applyState === \"waiting\") return \"Waiting for a reload\"\n",
     "replace": "    if (root.service.applyState === \"waiting\") return root.service.statusText\n",
     "why": "the waiting reason clips in the header's one-line status (R4-F3)"
   },
   {
     "name": "r5-teardown-repl-after",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "    + \"e=$(timeout 3 hyprctl -j configerrors 2>/dev/null | jq -r '.[]' 2>/dev/null | tr -d '[:space:]'); \"",
     "replace": "    + \"r=$(timeout 3 hyprctl repl \\\"$q\\\" 2>/dev/null); e=; [ \\\"$r\\\" = true ] && e=x; \"",
     "why": "turning Tracery off empties the config-error list (R5-L1)"
   },
   {
     "name": "r5-icon-before-save",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "    if (on && root.widgetCopies === 0 && result.indexOf(\"not saved\") !== 0) {\n",
     "replace": "    if (on && root.widgetCopies === 0) {\n",
     "why": "a widget put back for a save that was refused stays hidden"
   },
   {
     "name": "r5-surrogate-class",
-    "file": "Settings.js",
+    "file": "src/Settings.js",
     "find": "        && !/[\\ud800-\\udbff](?![\\udc00-\\udfff])|(?:^|[^\\ud800-\\udbff])[\\udc00-\\udfff]/.test(value)) return { ok: true, value: value }",
     "replace": "        ) return { ok: true, value: value }",
     "why": "a class with a lone surrogate reaches the pattern as invalid UTF-8"
   },
   {
     "name": "r5-held-no-longer-wait",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "    + \"[ -n \\\"$t\\\" ] && [ \\\"$t\\\" != \\\"$2\\\" ] && exit 0; sleep 0.25; n=$((n + 1)); done; \"\n    + \"[ -n \\\"$sp\\\" ] && [ ! -d \\\"/proc/$sp\\\" ] && exit 0; \"\n    + \"notify-send",
     "replace": "    + \"sleep 0.25; n=$((n + 1)); done; \"\n    + \"[ -n \\\"$sp\\\" ] && [ ! -d \\\"/proc/$sp\\\" ] && exit 0; \"\n    + \"notify-send",
     "why": "a shell restarted slowly while reloads are held is told Tracery is off (R5-L5)"
   },
   {
     "name": "r5f-slider-stolen",
-    "file": "Panel.qml",
+    "file": "src/Panel.qml",
     "find": "          interactive: !root.sliderHeld\n",
     "replace": "",
     "why": "a slider dragged with a little vertical drift lets the card take the drag (R5 fit F1)"
   },
   {
     "name": "r5f-moved-unsaved",
-    "file": "Panel.qml",
+    "file": "src/Panel.qml",
     "find": "      onMoved: function(v) { row.live = v; if (row.panel) row.panel.setSoon(row.path, v) }\n",
     "replace": "      onMoved: function(v) { row.live = v }\n",
     "why": "a drag cut short shows a value it never saves (R5 fit F1)"
   },
   {
     "name": "r5f-looknfeel-xdg",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "  readonly property string looknfeelPath: Quickshell.env(\"HOME\") + \"/.config/hypr/looknfeel.lua\"",
     "replace": "  readonly property string looknfeelPath: (Quickshell.env(\"XDG_CONFIG_HOME\") || (Quickshell.env(\"HOME\") + \"/.config\")) + \"/hypr/looknfeel.lua\"",
     "why": "the line goes into a looknfeel.lua Omarchy doesn't load (R5 fit F5)"
   },
   {
     "name": "r5f-overshoot-as-bounce",
-    "file": "PanelModel.js",
+    "file": "src/PanelModel.js",
     "find": "  return (o < 0.1 ? (Math.round(o * 1000) / 10) : Math.round(o * 100)) + \"% past its place\"",
     "replace": "  return Math.round(bounce * 100) + \"% past its place\"",
     "why": "Bounce shows a number that isn't the swing (R5 fit F6)"
   },
   {
     "name": "settings-writes-async",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "    // it (two saves in one tick lost the first).\n    blockWrites: true\n",
     "replace": "    // it (two saves in one tick lost the first).\n    blockWrites: false\n",
     "why": "two saves in one tick lose the first: the second's re-read finds the old text on disk (R5-M1; the only guard since the `writing` flag was dropped)"
   },
   {
     "name": "r6-folder-retry-loop",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": " && !request.folderTried) {",
     "replace": ") {",
     "why": "R6-M1: an uncreatable state folder spins mkdir for ever and the reload never goes"
   },
   {
     "name": "r6-look-file-unsaid",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "    root.notifyOnce(\"look-file\",",
     "replace": "    if (false) root.notifyOnce(\"look-file\",",
     "why": "R6-L2: a look file that can't be written is only logged, with the line in place"
   },
   {
     "name": "r6-refused-reload-evals",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "      if (errors.length === 0) {\n",
     "replace": "      if (true) {\n",
     "why": "R6-M2: a reload the line couldn't load past still gets an eval, emptying configerrors"
   },
   {
     "name": "r6-failed-save-said-saved",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "    if (root.saveError !== \"\") return \"not saved: \" + root.settingsPath + \": \" + root.saveError\n",
     "replace": "",
     "why": "R6-L1: a failed save answers saved, and icon show puts the widget back on it"
   },
   {
     "name": "r6-shell-gone-reloads",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "    + \"[ -n \\\"$sp\\\" ] && [ ! -d \\\"/proc/$sp\\\" ] && exit 0; \"\n    // Nothing of Tracery's in Hyprland",
     "replace": "    // Nothing of Tracery's in Hyprland",
     "why": "R6-F2: a clean shell quit reloads Hyprland (a flash at every shell restart)"
   },
   {
     "name": "r6-indented-return-added",
-    "file": "StartupLine.js",
+    "file": "src/StartupLine.js",
     "find": "    if (depth <= 0) return /^return\\b/.test(line)\n",
     "replace": "    if (depth <= 0) return /^return\\b/.test(lines[i])\n",
     "why": "R6-L3: an indented top-level return takes the block after it, and looknfeel.lua stops compiling"
   },
   {
     "name": "r6-borderless-dressed",
-    "file": "Generator.js",
+    "file": "src/Generator.js",
     "find": "    BORDERLESS_TAGS.forEach(function(tag) {",
     "replace": "    ;[].forEach(function(tag) {",
     "why": "R6-F1: the floating border dresses Omarchy's PiP and Sash-maximized windows"
   },
   {
     "name": "r6-lastgood-not-emptied",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "        root.lastGoodCode = \"\"\n      }\n      root.reloadPending = true",
     "replace": "      }\n      root.reloadPending = true",
     "why": "round 5 nit: a refused smaller look brings back the bigger one the user just reduced"
   },
   {
     "name": "fit6-shadow-check-always",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "&& root.stylesShadow()) floatingChanged.restart()",
     "replace": "&& true) floatingChanged.restart()",
     "why": "cost: a shadow check for every window opened, shadow styled or not"
   },
   {
     "name": "fit6-shelljson-xdg",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "    path: Quickshell.env(\"HOME\") + \"/.config/omarchy/shell.json\"",
     "replace": "    path: (Quickshell.env(\"XDG_CONFIG_HOME\") || (Quickshell.env(\"HOME\") + \"/.config\")) + \"/omarchy/shell.json\"",
     "why": "R2-G5: shell.json read from XDG_CONFIG_HOME, where Omarchy doesn't keep it"
   },
   {
     "name": "fit6-warning-ignores-object-entries",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "      var id = entry && typeof entry === \"object\" ? entry.id : \"\"\n",
     "replace": "      var id = \"\"\n",
     "why": "a plugins entry with inline settings (an object) read as Tracery missing: a wrong warning"
   },
   {
     "name": "fit6-icon-keeps-height",
-    "file": "BarWidget.qml",
+    "file": "src/BarWidget.qml",
     "find": "  implicitHeight: showIcon ? button.implicitHeight : 0\n",
     "replace": "  implicitHeight: button.implicitHeight\n",
     "why": "the hidden icon keeps its height (a slot on a vertical bar)"
   },
   {
     "name": "r7-wait-without-fresh-check",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "    if (!lineSaw && root.startupLineState() === \"ours\") {\n",
     "replace": "    if (root.startupLineState() === \"ours\") {\n",
     "why": "R7-M1: with the line, a take-away reload plus any unrelated listed error leaves the look off for good"
   },
   {
     "name": "r7-unreadable-line-file-kept",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "        // either, so it never loads an earlier session's.\n        root.lineFileOmarchysIfNothingApplied()\n",
     "replace": "        // either, so it never loads an earlier session's.\n",
     "why": "R7-L4: an unreadable tracery.json at start-up leaves an earlier session's look for the line"
   },
   {
     "name": "r7-app-unknown-dropped",
-    "file": "Settings.js",
+    "file": "src/Settings.js",
     "find": "    for (var k in value[i]) if (own(value[i], k) && !own(field.item, k) && k !== \"__proto__\") item[k] = copy(value[i][k])\n",
     "replace": "",
     "why": "R7-L2: an app edit from the panel drops the entry's unknown keys"
   },
   {
     "name": "r7-app-proto-copied",
-    "file": "Settings.js",
+    "file": "src/Settings.js",
     "find": " && k !== \"__proto__\") item[k]",
     "replace": ") item[k]",
     "why": "a hand-edited __proto__ in an app entry becomes its prototype"
   },
   {
     "name": "r7-backup-before-look-skipped",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "      ownCopy.setText(root.memoryText)\n",
     "replace": "",
     "why": "R7-F1: a look wipes hand-tuned settings with no copy anywhere"
   },
   {
     "name": "r7-next-starts-omarchy",
-    "file": "Looks.js",
+    "file": "src/Looks.js",
     "find": "  return LOOKS[1].id\n",
     "replace": "  return LOOKS[0].id\n",
     "why": "R7-F1: the first press of a cycle key wipes hand-tuned settings back to Omarchy's"
   },
   {
     "name": "r7-problem-said-per-copy",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "      if (problem === \"\" || problem === Registry.notifiedProblem) return\n",
     "replace": "      if (problem === \"\") return\n",
     "why": "R7-F2: a broken file is notified again at every plugin reload"
   },
   {
     "name": "r7-panel-tab-forgotten",
-    "file": "Panel.qml",
+    "file": "src/Panel.qml",
     "find": "    if (root.service) root.tab = root.service.panelTab === \"floating\" ? \"floating\" : \"tiled\"\n",
     "replace": "",
     "why": "R7-F3: each reopen goes back to the Tiled tab"
   },
   {
     "name": "r7-springpop-sliders-hidden",
-    "file": "Panel.qml",
+    "file": "src/Panel.qml",
     "find": " || root.s.motion.open === \"springpop\")",
     "replace": ")",
     "why": "R7-F4: Pop in on the spring can't be tuned with the spring off"
   },
   {
     "name": "f7-label-richtext",
-    "file": "Panel.qml",
+    "file": "src/Panel.qml",
     "find": "  component Label: Text {\n    property var panel: null\n    textFormat: Text.PlainText\n",
     "replace": "  component Label: Text {\n    property var panel: null\n",
     "why": "an app's class shown as rich text (rule 9)"
   },
   {
     "name": "f7-icon-hidden-when-unreadable",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "root.settings === null || root.settings.icon !== false",
     "replace": "root.settings !== null && root.settings.icon !== false",
     "why": "a broken tracery.json at start-up hides the icon, a way into the panel"
   },
   {
     "name": "f7-looks-warning-gone",
-    "file": "Panel.qml",
+    "file": "src/Panel.qml",
     "find": "              text: \"A look replaces your motion and decoration settings below",
     "replace": "              text: \"A look changes your motion and decoration settings below",
     "why": "the panel stops saying a look replaces the settings"
   },
   {
     "name": "f7-open-apps-unfiltered",
-    "file": "PanelModel.js",
+    "file": "src/PanelModel.js",
     "find": "    if (typeof c !== \"string\" || c === \"\" || listed[c] || seen[c]) continue\n",
     "replace": "    if (typeof c !== \"string\" || c === \"\") continue\n",
     "why": "Add an open app offers apps already listed, and duplicates"
   },
   {
     "name": "f7-widget-icon-dead",
-    "file": "BarWidget.qml",
+    "file": "src/BarWidget.qml",
     "find": "    onPressed: function (pressedButton) { root.toggle() }\n",
     "replace": "    onPressed: function (pressedButton) { }\n",
     "why": "clicking the top-bar icon does nothing"
   },
   {
     "name": "f7-panel-enable-warning-gone",
-    "file": "Panel.qml",
+    "file": "src/Panel.qml",
     "find": "                : root.service && root.service.onlyThroughWidget\n",
     "replace": "                : false\n",
     "why": "the panel's --enable warning never shows"
   },
   {
     "name": "f7-custom-colour-saved",
-    "file": "Panel.qml",
+    "file": "src/Panel.qml",
     "find": "        if (v !== \"custom\") {\n",
     "replace": "        if (true) {\n",
     "why": "picking Your own colours saves \"custom\", which is refused"
   },
   {
     "name": "r8-line-file-emptied-by-a-copy",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "    // of Tracery's in Hyprland) empties it.\n    if (!root.nothingInHyprland()) return\n",
     "replace": "    // of Tracery's in Hyprland) empties it.\n",
     "why": "R8-L2: a plugin reload while tracery.json is broken empties the line's file under a look Hyprland still has"
   },
   {
     "name": "r8-hand-changed-block-waits",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "    if (!lineSaw && root.startupLineState() === \"ours\") {\n",
     "replace": "    if (!lineSaw && root.startupLineState() !== \"none\") {\n",
     "why": "R8-L3: a block changed by hand makes Tracery wait with its look off"
   },
   {
     "name": "r8-two-blocks-ours",
-    "file": "StartupLine.js",
+    "file": "src/StartupLine.js",
     "find": "  if (count(text, BLOCK) === 1) return \"ours\"\n",
     "replace": "  if (count(text, BLOCK) >= 1) return \"ours\"\n",
     "why": "two copies of the block are taken for Tracery's own"
   },
   {
     "name": "r8-marker-pid-unanchored",
-    "file": "Generator.js",
+    "file": "src/Generator.js",
     "find": "text:match(\\\"^%S+ (%d+)$\\\")",
     "replace": "text:match(\\\"(%d+)\\\")",
     "why": "the line takes the token's digits for the shell's pid"
   },
   {
     "name": "r8-copy-failure-ignored",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "      if (ownCopy.failed !== \"\") return \"not saved: your own settings couldn't be copied to \" + root.backupDir + \" first (\" + ownCopy.failed + \")\"\n",
     "replace": "",
     "why": "R8-F-M2: a look is worn though the copy of one's own settings failed"
   },
   {
     "name": "r8-empty-read-taken",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "      if (String(t || \"\").trim() === \"\" && root.memoryText !== \"\") {\n",
     "replace": "      if (false) {\n",
     "why": "R8-F-M3: an in-place save's empty moment becomes the last good settings; a typo then puts Omarchy's look on"
   },
   {
     "name": "r8-float-event-ignored",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "(name === \"changefloatingmode\" || name === \"openwindow\")",
     "replace": "(name === \"openwindow\")",
     "why": "Super+L on a workspace with windows leaves Omarchy's shadow until a window opens"
   },
   {
     "name": "r8-look-without-flush",
-    "file": "Panel.qml",
+    "file": "src/Panel.qml",
     "find": "  function look(id) {\n    if (!root.service) return\n    root.flush()\n",
     "replace": "  function look(id) {\n    if (!root.service) return\n",
     "why": "a slider moved just before a look lands on top of it, and the look's name goes"
   },
   {
     "name": "r8-sideways-to-slider",
-    "file": "Panel.qml",
+    "file": "src/Panel.qml",
     "find": "    if (dy === 0) return true\n",
     "replace": "",
     "why": "a sideways swipe over a slider on a card that doesn't scroll moves the slider"
   },
   {
     "name": "r8-state-home-ignored",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "(Quickshell.env(\"XDG_STATE_HOME\") || (Quickshell.env(\"HOME\") + \"/.local/state\")) + \"/tracery/look.lua\"",
     "replace": "(Quickshell.env(\"HOME\") + \"/.local/state\") + \"/tracery/look.lua\"",
     "why": "look.lua and the backups ignore XDG_STATE_HOME (the line follows it)"
   },
   {
     "name": "r9-fresh-path-skipped",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "  function freshPath(view, path) {\n    view.path = \"\"\n",
     "replace": "  function freshPath(view, path) {\n",
     "why": "R9: a write retried after a failure is skipped (the view kept the failed text) and called saved"
   },
   {
     "name": "r9-settings-not-reattached",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "      Qt.callLater(root.reattachSettingsFile)\n      root.saveError = \"it couldn't be saved",
     "replace": "      root.saveError = \"it couldn't be saved",
     "why": "R9-M1: the same change again after a failed save answers saved and writes nothing"
   },
   {
     "name": "r9-plain-string-counted",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "      var id = entry && typeof entry === \"object\" ? entry.id : \"\"\n",
     "replace": "      var id = typeof entry === \"string\" ? entry : (entry && typeof entry === \"object\" ? entry.id : \"\")\n",
     "why": "a plain string in plugins taken as enabled (Omarchy counts objects with an id only)"
   },
   {
     "name": "r9-copy-of-a-file-with-a-problem",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "    if (own && root.settingsError === \"\" && Looks.byId(id)) {\n",
     "replace": "    if (own && Looks.byId(id)) {\n",
     "why": "a look pressed while the file has a bad value replaces the copy of one's own settings with it"
   },
   {
     "name": "r9-widget-refusal-silent",
-    "file": "BarWidget.qml",
+    "file": "src/BarWidget.qml",
     "find": "    if (r.indexOf(\"not saved\") === 0) root.service.notify(",
     "replace": "    if (false) root.service.notify(",
     "why": "a look refused from the dropdown does nothing, unsaid"
   },
   {
     "name": "r9-widget-looks-note-gone",
-    "file": "BarWidget.qml",
+    "file": "src/BarWidget.qml",
     "find": "          text: \"A look replaces your motion and decoration settings; your own are copied to Tracery's backups first (the last ones only).\"\n",
     "replace": "          text: \"\"\n",
     "why": "the dropdown never says a look replaces the settings"
   },
   {
     "name": "dr-seen-not-set-at-start",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "    var look = root.hyprlandLook()\n    if (look !== null) root.seenEvents = look.events\n",
     "replace": "",
     "why": "a new copy takes reload events from before it started for its own, and stands aside"
   },
   {
     "name": "dr-record-not-ok-trusted",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": " && lineSaw && look.ok && look.sig",
     "replace": " && lineSaw && look.sig",
     "why": "a line load that failed a step is stood aside for"
   },
   {
     "name": "dr-count-restart-ignored",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "    if (look !== null && look.events < root.seenEvents) root.seenEvents = look.events\n",
     "replace": "",
     "why": "after the record starts again (its folder emptied), the line's loads count below the ones taken and are never stood aside for"
   },
   {
     "name": "dr-count-not-taken",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "    if (lineSaw) root.seenEvents++\n",
     "replace": "",
     "why": "one reload event's count is taken for every later reload: the service stands aside when the line didn't run"
   },
   {
     "name": "dr-line-no-counter",
-    "file": "Generator.js",
+    "file": "src/Generator.js",
     "find": "tostring(tonumber(c) + 1)",
     "replace": "tostring(tonumber(c))",
     "why": "the line's Lua state never counts its reload events: with the line, every reload is applied again by eval"
   },
   {
     "name": "dr-count-not-carried",
-    "file": "Generator.js",
+    "file": "src/Generator.js",
     "find": "    if old then events = tonumber((old:read(\\\"l\\\") or \\\"\\\"):match(\\\"^%S+ %S+ %d+ (%d+) \\\")) or 0 old:close() end",
     "replace": "    if old then events = 0 old:close() end",
     "why": "the count starts again at every load and eval: a load's event can look already taken, and the line's look is applied again"
   },
   {
     "name": "r10-pip-dims",
-    "file": "Generator.js",
+    "file": "src/Generator.js",
     "find": "    steps.push({ key: \"rule:dim-keep-pip\", unless: [], kind: \"rule\",\n      args: { name: \"tracery-dim-keep-pip\", match: { tag: \"pip\" }, no_dim: true } })\n",
     "replace": "",
     "why": "R10-F1: with dimming on, picture-in-picture videos play dimmed"
   },
   {
     "name": "r10-line-ignores-instance",
-    "file": "Generator.js",
+    "file": "src/Generator.js",
     "find": "indent + \"local dir = run .. \\\"/tracery\\\" .. (sig and (\\\"/\\\" .. sig) or \\\"\\\")\"",
     "replace": "indent + \"local dir = run .. \\\"/tracery\\\"\"",
     "why": "R10-S-M1: another Hyprland of the same user runs the line on this one's marker and overwrites its record"
   },
   {
     "name": "r10-service-ignores-instance",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "nested": true,
     "find": " + \"/tracery\" + (root.instance !== \"\" ? \"/\" + root.instance : \"\")",
     "replace": " + \"/tracery\"",
@@ -1119,98 +1119,98 @@
   },
   {
     "name": "r10-record-in-place",
-    "file": "Generator.js",
+    "file": "src/Generator.js",
     "find": "  lines.push(\"    local file = io.open(path .. \\\".tmp\\\", \\\"w\\\")\")\n  lines.push(\"    if file then file:write(\" + luaString(line ? \"line\" : \"plugin\")",
     "replace": "  lines.push(\"    local file = io.open(path, \\\"w\\\")\")\n  lines.push(\"    if file then file:write(\" + luaString(line ? \"line\" : \"plugin\")",
     "why": "R10-F4: the record rewritten in place: a read mid-write finds it empty and the count stays one ahead"
   },
   {
     "name": "r10-teardown-lock-fatal",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "\"{ command exec 9>\\\"$1/lock\\\"; } 2>/dev/null; flock -w 2 9 2>/dev/null; t=; sp=;",
     "replace": "\"exec 9>\\\"$1/lock\\\"; flock -w 2 9; t=; sp=;",
     "why": "R10-S-L1: with the runtime folder gone the teardown dies on its first line: no undo"
   },
   {
     "name": "r10-teardown-folder-gone-trusted",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": " [ -d \\\"$1\\\" ] || s=unknown;",
     "replace": "",
     "why": "R10-S-L1: a runtime folder removed under Tracery reads as nothing applied: no undo"
   },
   {
     "name": "r10-teardown-no-record-repls",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "case \\\"$s\\\" in \\\"\\\"|0) exit 0 ;; esac;",
     "replace": "case \\\"$s\\\" in 0) exit 0 ;; esac;",
     "why": "R10-S-T1: turning off with nothing ever applied runs a repl, emptying Hyprland's config errors"
   },
   {
     "name": "r10-enter-twice",
-    "file": "BarWidget.qml",
+    "file": "src/BarWidget.qml",
     "find": "      onActivateRequested: root.activateCursor()\n",
     "replace": "      onActivateRequested: root.activateCursor()\n      onReturnRequested: root.activateCursor()\n",
     "why": "R10-F2: one Enter in the dropdown runs the action twice (two notices for a refused look)"
   },
   {
     "name": "r10-held-notice-says-save",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "so saving a file won't do it. It finishes when Omarchy's update ends, at your next login, or with hyprctl reload.",
     "replace": "Saving any file in ~/.config/hypr, or logging out and in, finishes it.",
     "why": "R10-F3: the held notice gives advice that can't work while auto-reload is off"
   },
   {
     "name": "r10-stand-aside-no-status",
-    "file": "Service.qml",
+    "file": "src/Service.qml",
     "find": "      root.reloadedForApply = false\n      root.readStatus()\n      return\n    }\n    // The line is in place but no state",
     "replace": "      root.reloadedForApply = false\n      return\n    }\n    // The line is in place but no state",
     "why": "R10-T: after a stand-aside the status text is stale (Animations Off still reads applied)"
   },
   {
     "name": "r10-widget-cursor-short",
-    "file": "BarWidget.qml",
+    "file": "src/BarWidget.qml",
     "find": "Math.min(Looks.LOOKS.length + 1, root.cursor + step)",
     "replace": "Math.min(Looks.LOOKS.length, root.cursor + step)",
     "why": "R10-T: the dropdown's keyboard can't reach the icon switch"
   },
   {
     "name": "dim-floating-own-ignored",
-    "file": "Generator.js",
+    "file": "src/Generator.js",
     "find": "var floatingDim = floatingDimSettings.same !== false ? tiledDim : floatingDimSettings.enabled === true",
     "replace": "var floatingDim = tiledDim",
     "why": "floating windows can't dim on their own: off with tiled always"
   },
   {
     "name": "dim-step-tiled-only",
-    "file": "Generator.js",
+    "file": "src/Generator.js",
     "find": "  if (tiledDim || floatingDim) {",
     "replace": "  if (tiledDim) {",
     "why": "with only floating windows dimming, Hyprland's dimming is never switched on"
   },
   {
     "name": "dim-tiled-rule-missing",
-    "file": "Generator.js",
+    "file": "src/Generator.js",
     "find": "    steps.push({ key: \"rule:tiled-dim\", unless: [], kind: \"rule\",\n",
     "replace": "    if (false) steps.push({ key: \"rule:tiled-dim\", unless: [], kind: \"rule\",\n",
     "why": "floating-only dimming dims tiled windows too"
   },
   {
     "name": "dim-tiled-rule-matches-floating",
-    "file": "Generator.js",
+    "file": "src/Generator.js",
     "find": "match: { float: false }, no_dim: true",
     "replace": "match: { float: true }, no_dim: true",
     "why": "the floating-only rule keeps floating windows from dimming, and tiled ones dim"
   },
   {
     "name": "dim-floating-same-hidden",
-    "file": "Panel.qml",
+    "file": "src/Panel.qml",
     "find": "                description: \"Off: floating windows dim or not on their own.\"\n",
     "replace": "                description: \"Off: floating windows dim or not on their own.\"\n                visible: !!root.s && root.s.tiled.dim.enabled\n",
     "why": "with tiled windows not dimmed, floating windows' own dimming can't be reached"
   },
   {
     "name": "dim-floating-own-switch-hidden",
-    "file": "Panel.qml",
+    "file": "src/Panel.qml",
     "find": "                visible: !!root.s && !root.s.floating.dim.same\n",
     "replace": "                visible: false\n",
     "why": "floating windows' own dim switch never shows"

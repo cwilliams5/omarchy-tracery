@@ -6,7 +6,7 @@ const assert = require("node:assert")
 const fs = require("node:fs")
 const path = require("node:path")
 
-const root = path.join(__dirname, "..")
+const root = path.join(__dirname, "..", "src")
 const files = fs.readdirSync(root).filter((f) => f.endsWith(".qml"))
 
 // The text without // comments (a comment may name what the code avoids).

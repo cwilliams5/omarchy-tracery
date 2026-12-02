@@ -3,8 +3,8 @@
 const { test } = require("node:test")
 const assert = require("node:assert")
 const path = require("node:path")
-const M = require(path.join(__dirname, "..", "PanelModel.js"))
-const S = require(path.join(__dirname, "..", "Settings.js"))
+const M = require(path.join(__dirname, "..", "src", "PanelModel.js"))
+const S = require(path.join(__dirname, "..", "src", "Settings.js"))
 
 test("every choice the panel offers is one tracery.json takes, with a label", () => {
   const lists = { "motion.workspaces": M.WORKSPACES, "motion.open": M.OPEN, "tiled.glow.sweep": M.SWEEPS, "tiled.border.sweep": M.BORDER_SWEEPS }

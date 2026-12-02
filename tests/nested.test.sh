@@ -41,7 +41,7 @@ cat > "$dir/cfg/shell.qml" <<EOF
 import QtQuick
 import Quickshell
 import qs.Commons
-import "file://$dir/repo" as T
+import "file://$dir/repo/src" as T
 ShellRoot {
   QtObject { id: fakeShell; property var barConfig: ({ layout: {} }); property var bar: ({ barHidden: false }) }
   Loader { id: svcLoader; active: true; sourceComponent: Component { T.Service { shell: fakeShell } } }

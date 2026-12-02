@@ -6,8 +6,8 @@
 const { test } = require("node:test")
 const assert = require("node:assert")
 const path = require("node:path")
-const G = require(path.join(__dirname, "..", "Generator.js"))
-const S = require(path.join(__dirname, "..", "Settings.js"))
+const G = require(path.join(__dirname, "..", "src", "Generator.js"))
+const S = require(path.join(__dirname, "..", "src", "Settings.js"))
 const { OMARCHY_LOOK, QCONSOLE, writeChunk, home, run, theme, chunk, apply } = require("./lib.js")
 
 // Omarchy's looknfeel.lua borders: 33ccff/00ff99 at ee, 45deg; 595959 at aa.

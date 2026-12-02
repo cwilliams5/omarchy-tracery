@@ -121,7 +121,7 @@ cat > "$dir/cfg/shell.qml" <<EOF
 import QtQuick
 import Quickshell
 import qs.Commons
-import "file://$dir/repo" as T
+import "file://$dir/repo/src" as T
 ShellRoot {
   QtObject {
     id: fakeShell

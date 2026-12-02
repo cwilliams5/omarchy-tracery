@@ -11,9 +11,9 @@
     "bar-widget"
   ],
   "entryPoints": {
-    "service": "Service.qml",
-    "panel": "Panel.qml",
-    "barWidget": "BarWidget.qml"
+    "service": "src/Service.qml",
+    "panel": "src/Panel.qml",
+    "barWidget": "src/BarWidget.qml"
   },
   "barWidget": {
     "displayName": "Tracery",

@@ -6,7 +6,7 @@ const assert = require("node:assert")
 const fs = require("node:fs")
 const path = require("node:path")
 const vm = require("node:vm")
-const M = require(path.join(__dirname, "..", "MenuRow.js"))
+const M = require(path.join(__dirname, "..", "src", "MenuRow.js"))
 
 // Omarchy's own menu reader, loaded as the shell loads it.
 const OMARCHY_MODEL = "/usr/share/omarchy/shell/plugins/menu/MenuModel.js"

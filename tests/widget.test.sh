@@ -22,7 +22,7 @@ mkdir -p "$dir/repo"
 (cd "$repo" && tar --exclude=.git --exclude=branding --exclude=docs --exclude=tests -cf - .) | (cd "$dir/repo" && tar -xf -)
 # The panel names its layer surface; the stand-in window isn't one (see
 # tests/panel.test.sh).
-sed -i '/WlrLayershell.namespace/d' "$dir/repo/Panel.qml"
+sed -i '/WlrLayershell.namespace/d' "$dir/repo/src/Panel.qml"
 home="$dir/home"
 mkdir -p "$dir/cfg/Ui" "$home/.config/omarchy" "$home/xdg-config/omarchy" "$home/.local/state" "$home/.cache" "$home/.local/share" "$dir/bin" "$dir/run"
 [ -e "${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/current" ] && ln -s "$(readlink -f "${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/current")" "$home/.config/omarchy/current"
@@ -77,7 +77,7 @@ cat > "$dir/cfg/shell.qml" <<EOF
 import QtQuick
 import Quickshell
 import qs.Commons
-import "file://$dir/repo" as T
+import "file://$dir/repo/src" as T
 ShellRoot {
   QtObject {
     id: fakeShell
