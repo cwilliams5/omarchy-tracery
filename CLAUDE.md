@@ -27,8 +27,12 @@ redesigned with Cody (2026-11-27): one record of each load, read in one
 place, no clocks (PLAN, "Redesign"; its premise of one reload event per
 reload was wrong, fixed by counting Hyprland's own reload events, D-R6).
 Round 10 reviewed it: no critical or high, its findings fixed (a folder
-per Hyprland instance among them). Go-public is later, with Cody (LICENSE,
-README, the commits' author address).
+per Hyprland instance among them). Since then: floating windows can dim
+on their own (B5b), the mark drawn in QML (TraceryMark), the code moved to
+`src/`, and the E3 cost check. Going public as 1.0.0 (2026-12-02, the
+go-public skill): LICENSE (MIT), the README and its media (`media/`, shot
+in `media/make/`'s hidden Omarchy desktop) done; then reviews, the
+privacy scan and the marketplace.
 On the maintainer's machine Tracery replaced its prototype, the no-plugin
 "Motion playground" (`docs/research/playground/`), at A8 (2026-12-02),
 with the startup line and the menu row in place.
@@ -147,7 +151,7 @@ justification is built from it.
   - log prefix `tracery:`
   - Hyprland side: Lua global `tracery`; the optional startup line loads a
     generated file (path decided in PLAN D)
-- Version: 0.1.0 when the first code lands.
+- Version: 1.0.0, the first public release (0.1.0 during development).
 - Branding: `branding/` (`python3 branding/build.py` regenerates it). See
   BRANDING.md for words to avoid in later renames.
 
@@ -770,7 +774,9 @@ not at release. The README's "Built on" section is made from this list.
   validate-reload-rollback, a curve studio
   (https://github.com/AbdulazizAlwabel/omarchy-hyprforge)
 - Sash, Kumiko, Latch and Transom (cwilliams5): the loader pattern, safe
-  Lua quoting, load-once rules, the optional widget and settings recipes
+  Lua quoting, load-once rules, the optional widget and settings recipes,
+  and Kumiko's media rig (`media/make/`: Omarchy's real shell in a nested
+  Hyprland)
 
 ## Distribution
 

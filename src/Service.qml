@@ -35,7 +35,7 @@ Item {
   property var shell: null
   property var manifest: null
 
-  readonly property string version: "0.1.0"
+  readonly property string version: "1.0.0"
   // Outside the plugin folder on purpose: Omarchy reloads a plugin whenever
   // anything in its folder changes, and an update replaces the folder.
   readonly property string settingsPath: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/omarchy/tracery.json"

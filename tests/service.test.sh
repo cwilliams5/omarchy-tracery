@@ -200,7 +200,7 @@ file() { jq -c "$1" "$cfg" 2>/dev/null; }
 settle() { sleep "${1:-0.6}"; }
 
 check "the service loads" "$(st .loaded)" "true"
-check "...and says it started, with its version" "$(grep -c 'tracery: started 0.1.0' "$dir/log.txt")" "1"
+check "...and says it started, with its version" "$(grep -c "tracery: started $(jq -r .version "$repo/manifest.json")" "$dir/log.txt")" "1"
 check "the version matches manifest.json" "$(st .version)" "$(jq -r .version "$repo/manifest.json")"
 
 # No tracery.json, and no Tracery has set anything in this session (no
@@ -791,7 +791,7 @@ p0=$(calls 'omarchy-shell shell putBarWidget')
 shown=$(tt iconShow | cut -c1-9); settle 0.4   # the put-back is a detached command: let it run
 check "icon show while the file is broken: refused, and the widget isn't put back" "$shown,$(( $(calls 'omarchy-shell shell putBarWidget') - p0 ))" "not saved,0"
 
-check "the command's status is JSON" "$(XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" call tracery status 2>/dev/null | jq -r .version)" "0.1.0"
+check "the command's status is JSON" "$(XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" call tracery status 2>/dev/null | jq -r .version)" "$(jq -r .version "$repo/manifest.json")"
 
 if grep -E "ReferenceError|TypeError|Error:|Invalid write|is not defined|Cannot assign|Unable to assign|unavailable|Failed to load|failed to load" "$dir/log.txt" >/dev/null; then
   echo "not ok - QML errors in the log:"; grep -E "ReferenceError|TypeError|Error:|Invalid write|is not defined|Cannot assign|Unable to assign|unavailable|Failed to load|failed to load" "$dir/log.txt" | head -20 | sed 's/^/    /'; fail=1
