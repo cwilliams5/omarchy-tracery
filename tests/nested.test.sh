@@ -190,6 +190,24 @@ check "...the border: 4 px in the theme's accent" "$(opt general:border_size .in
 check "...dimming at 0.3" "$(opt decoration:dim_inactive .bool),$(opt decoration:dim_strength .float | cut -c1-4)" "true,0.30"
 check "...the shadow's size, while shadows stay off (no workspace floats yet)" "$(opt decoration:shadow:range .int),$(opt decoration:shadow:enabled .bool)" "33,false"
 
+# Floating windows dim on their own while tiled ones don't (2026-12-02): a
+# rule keeps tiled windows from dimming, by the window's own state, which
+# Hyprland checks again when a window floats or tiles.
+jq '.tiled.dim.enabled = false | .floating.dim = {"same": false, "enabled": true}' "$cfgfile" > "$dir/t.json" && cat "$dir/t.json" > "$cfgfile"
+"$nested" window dimmy 1 >/dev/null
+dimmy=$(h clients -j | jq -r '.[] | select(.title == "dimmy") | .address')
+nodim() { h getprop "address:$1" no_dim 2>/dev/null | tr -d '\n'; }
+tiled_nodim() { [ "$(nodim "$dimmy")" = true ]; }
+wait_for 10 tiled_nodim
+check "floating windows dim on their own: dimming on, and a tiled window never dims" "$(opt decoration:dim_inactive .bool),$(nodim "$dimmy")" "true,true"
+h dispatch "hl.dsp.window.float({ action = \"toggle\", window = \"address:$dimmy\" })" >/dev/null; sleep 0.3
+check "...the same window toggled floating dims" "$(nodim "$dimmy")" "false"
+h dispatch "hl.dsp.window.float({ action = \"toggle\", window = \"address:$dimmy\" })" >/dev/null; sleep 0.3
+check "...and tiled again, it doesn't" "$(nodim "$dimmy")" "true"
+h dispatch "hl.dsp.window.close({ window = \"address:$dimmy\" })" >/dev/null; sleep 0.3
+jq '.tiled.dim.enabled = true | .floating.dim = {"same": true}' "$cfgfile" > "$dir/t.json" && cat "$dir/t.json" > "$cfgfile"
+wait_for 10 is_applied 13
+
 # Super + L floats a workspace at runtime: Omarchy turns shadows on for its
 # windows and sets their style, replacing Tracery's, without a reload.
 # Tracery applies again once the windows have settled.

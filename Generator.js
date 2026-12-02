@@ -279,8 +279,14 @@ function plan(settings, env) {
   }
 
   // Dimming unfocused windows, and how long the dimming takes to change.
-  var dimOn = dim.enabled === true
-  if (dimOn) {
+  // Hyprland has one switch and one strength for every window; tiled and
+  // floating windows are told apart below by a rule that keeps one kind
+  // from dimming. Floating windows follow the tiled setting ("same"), or
+  // have their own on/off.
+  var tiledDim = dim.enabled === true
+  var floatingDimSettings = floating.dim || {}
+  var floatingDim = floatingDimSettings.same !== false ? tiledDim : floatingDimSettings.enabled === true
+  if (tiledDim || floatingDim) {
     steps.push({
       key: "opt:decoration.dim",
       unless: [],
@@ -302,7 +308,6 @@ function plan(settings, env) {
 
   var fGlow = floating.glow || {}
   var fBorder = floating.border || {}
-  var fDim = floating.dim || {}
   var fShadow = floating.shadow || {}
   var match = { tag: FLOATING_TAG }
 
@@ -327,10 +332,19 @@ function plan(settings, env) {
         args: { name: "tracery-floating-border-keep-" + tag, match: { tag: tag }, border_size: 0 } })
     })
   }
-  // Floating windows never dim.
-  if (dimOn && fDim.same === false) {
+  // Tiled windows dim and floating ones don't: windows on floating
+  // workspaces never dim, by Omarchy's tag.
+  if (tiledDim && !floatingDim) {
     steps.push({ key: "rule:floating-dim", unless: [], kind: "rule",
       args: { name: "tracery-floating-dim", match: match, no_dim: true } })
+  }
+  // Floating windows dim and tiled ones don't: tiled windows never dim. By
+  // the window's own state, since a rule can't match "not tagged": a window
+  // floating over a tiled workspace (a dialog, one toggled floating) dims
+  // too. Hyprland checks the rule again whenever a window floats or tiles.
+  if (!tiledDim && floatingDim) {
+    steps.push({ key: "rule:tiled-dim", unless: [], kind: "rule",
+      args: { name: "tracery-tiled-dim", match: { float: false }, no_dim: true } })
   }
   // The shadow Omarchy turns on for floating windows: its size and colour.
   // Never shadow.enabled (rule 5): set while shadows are off, Omarchy's

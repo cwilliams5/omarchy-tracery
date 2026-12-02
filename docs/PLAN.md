@@ -225,6 +225,24 @@ Design notes (2026-11-25, from Hyprland 0.56.2's source, before building):
   (`no_glow`, Hyprland 0.57; said to be missing on 0.56). Rules are exact:
   see the design notes. Not yet checked with the titlebars plugin loaded;
   the nested Hyprland has no titlebars package path.)
+- [x] B5b Floating windows dim on their own (Cody, 2026-12-02: "on a tiled
+  space I don't want dimming, border is there to focus; floating, dim is a
+  nice touch"). Before, floating could only follow tiled or never dim.
+  Added, nothing taken away: `floating.dim.enabled` (default off) counts
+  when `floating.dim.same` is off; Hyprland's dimming is on when either
+  side wants it, at tiled's strength (one value for every window); tiled
+  only keeps the floating tag's `no_dim` rule; floating only adds
+  `tracery-tiled-dim`, `no_dim` on `match = { float = false }` (a rule
+  can't match "not tagged", so a window floating over a tiled workspace
+  dims too; Hyprland re-checks `float` rules when a window floats or
+  tiles: `CWindowTarget::setFloating` → `propertiesChanged`). Panel:
+  "Dim like tiled windows" always shows; off, "Dim unfocused windows" of
+  their own and, when on, the shared strength. Tests: node (every
+  combination; the rule through the stand-in), panel (the switches and
+  slider), nested (a tiled window never dims, toggled floating it dims,
+  tiled again it doesn't); 6 mutants, all killed. Round 7's R7-F4 (hide
+  "Dim like tiled windows" while tiled windows don't dim: it did nothing
+  then) is reversed on purpose, and its mutant dropped (173).
 - [x] B6 Per-app rules: open/close style, decorations, dim exceptions per
   app class; classes typed by the user go through the one quoting function
   (rule 1), tested with hostile input.

@@ -336,7 +336,14 @@ printf '%s\n' "$(jq '.tiled.glow.enabled = true | .tiled.dim.enabled = true' "$c
 pt pick tabs floating >/dev/null; sleep 0.2
 check "the floating tab" "$(st .tab),$(pt visible switch:floating)" "floating,switch:floating.border.same switch:floating.glow.same switch:floating.dim.same switch:floating.shadow.enabled"
 printf '%s\n' "$(jq '.tiled.dim.enabled = false' "$cfg")" > "$cfg"; sleep 0.8
-check "...with tiled windows not dimmed, no 'Dim like tiled windows' (it would do nothing: R7-F4)" "$(pt visible switch:floating.dim)" ""
+# Floating windows can dim on their own, tiled windows or not (2026-12-02):
+# "Dim like tiled windows" shows even while tiled windows don't dim.
+check "...with tiled windows not dimmed, 'Dim like tiled windows' still shows (floating can dim on its own)" "$(pt visible switch:floating.dim)" "switch:floating.dim.same"
+pt click switch:floating.dim.same >/dev/null; sleep 0.4
+check "...off: their own switch shows, off (saved as same false)" "$(file .floating.dim.same),$(pt visible switch:floating.dim)" "false,switch:floating.dim.same switch:floating.dim.enabled"
+pt click switch:floating.dim.enabled >/dev/null; sleep 0.4
+check "...on: floating windows dim, tiled ones don't, and the shared strength shows here" "$(file .floating.dim.enabled),$(file .tiled.dim.enabled),$(pt visible slider:tiled.dim)" "true,false,slider:tiled.dim.strength"
+printf '%s\n' "$(jq '.floating.dim = {"same": true}' "$cfg")" > "$cfg"; sleep 0.8
 pt click switch:floating.border.same >/dev/null; sleep 0.4
 check "a border of their own: saved as same false, its settings appear" "$(file .floating.border.same),$(pt visible slider:floating.border)" "false,slider:floating.border.width"
 # Closed and opened again: on the tab it was closed on (R7-F3).

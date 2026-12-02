@@ -603,7 +603,7 @@ Item {
               SwitchRow { panel: root;
                 path: "tiled.dim.enabled"
                 label: "Dim unfocused windows"
-                description: "Windows without focus get darker."
+                description: "Windows without focus get darker. Floating windows follow, unless their tab says otherwise."
                 on: !!root.s && root.s.tiled.dim.enabled
               }
               SliderRow { panel: root;
@@ -646,9 +646,28 @@ Item {
               SwitchRow { panel: root;
                 path: "floating.dim.same"
                 label: "Dim like tiled windows"
-                description: "Off: floating windows never dim."
-                visible: !!root.s && root.s.tiled.dim.enabled
+                description: "Off: floating windows dim or not on their own."
                 on: !root.s || root.s.floating.dim.same
+              }
+              ColumnLayout {
+                visible: !!root.s && !root.s.floating.dim.same
+                Layout.fillWidth: true
+                Layout.leftMargin: root.gap
+                spacing: root.gap
+                SwitchRow { panel: root;
+                  path: "floating.dim.enabled"
+                  label: "Dim unfocused windows"
+                  description: root.s && root.s.tiled.dim.enabled
+                    ? "Off: floating windows never dim."
+                    : "Tiled windows don't. A window floating over a tiled workspace (a dialog) dims too."
+                  on: !!root.s && root.s.floating.dim.enabled
+                }
+                // Hyprland has one strength for every window.
+                SliderRow { panel: root;
+                  visible: !!root.s && root.s.floating.dim.enabled
+                  label: "How much (tiled windows too)"; path: "tiled.dim.strength"; value: root.s ? root.s.tiled.dim.strength : 0.2; minimum: 0.05; maximum: 0.8; step: 0.01
+                  format: function(v) { return Model.percent(v) }
+                }
               }
               SwitchRow { panel: root;
                 path: "floating.shadow.enabled"

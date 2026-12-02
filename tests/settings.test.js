@@ -23,7 +23,7 @@ test("the defaults leave everything to Omarchy", () => {
   assert.strictEqual(d.tiled.dim.enabled, false)
   assert.deepStrictEqual(d.floating.glow, { same: true })
   assert.strictEqual(d.floating.border.same, true)
-  assert.deepStrictEqual(d.floating.dim, { same: true })
+  assert.deepStrictEqual(d.floating.dim, { same: true, enabled: false })
   assert.strictEqual(d.floating.shadow.enabled, false)
 })
 
@@ -51,7 +51,7 @@ test("a full valid file is used as written", () => {
   assert.deepStrictEqual(r.settings.floating, {
     glow: { same: false },
     border: { same: false, width: 1, colors: ["blue", "cyan"], angle: 0 },
-    dim: { same: false },
+    dim: { same: false, enabled: false },
     shadow: { enabled: true, range: 30, power: 2, colors: ["#112233"], opacity: 0.5 }
   })
 })

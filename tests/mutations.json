@@ -893,13 +893,6 @@
     "why": "R7-F4: Pop in on the spring can't be tuned with the spring off"
   },
   {
-    "name": "r7-floating-dim-switch-noop",
-    "file": "Panel.qml",
-    "find": "                visible: !!root.s && root.s.tiled.dim.enabled\n                on: !root.s || root.s.floating.dim.same",
-    "replace": "                on: !root.s || root.s.floating.dim.same",
-    "why": "R7-F4: a floating dim switch that does nothing is shown"
-  },
-  {
     "name": "f7-label-richtext",
     "file": "Panel.qml",
     "find": "  component Label: Text {\n    property var panel: null\n    textFormat: Text.PlainText\n",
@@ -1179,5 +1172,47 @@
     "find": "Math.min(Looks.LOOKS.length + 1, root.cursor + step)",
     "replace": "Math.min(Looks.LOOKS.length, root.cursor + step)",
     "why": "R10-T: the dropdown's keyboard can't reach the icon switch"
+  },
+  {
+    "name": "dim-floating-own-ignored",
+    "file": "Generator.js",
+    "find": "var floatingDim = floatingDimSettings.same !== false ? tiledDim : floatingDimSettings.enabled === true",
+    "replace": "var floatingDim = tiledDim",
+    "why": "floating windows can't dim on their own: off with tiled always"
+  },
+  {
+    "name": "dim-step-tiled-only",
+    "file": "Generator.js",
+    "find": "  if (tiledDim || floatingDim) {",
+    "replace": "  if (tiledDim) {",
+    "why": "with only floating windows dimming, Hyprland's dimming is never switched on"
+  },
+  {
+    "name": "dim-tiled-rule-missing",
+    "file": "Generator.js",
+    "find": "    steps.push({ key: \"rule:tiled-dim\", unless: [], kind: \"rule\",\n",
+    "replace": "    if (false) steps.push({ key: \"rule:tiled-dim\", unless: [], kind: \"rule\",\n",
+    "why": "floating-only dimming dims tiled windows too"
+  },
+  {
+    "name": "dim-tiled-rule-matches-floating",
+    "file": "Generator.js",
+    "find": "match: { float: false }, no_dim: true",
+    "replace": "match: { float: true }, no_dim: true",
+    "why": "the floating-only rule keeps floating windows from dimming, and tiled ones dim"
+  },
+  {
+    "name": "dim-floating-same-hidden",
+    "file": "Panel.qml",
+    "find": "                description: \"Off: floating windows dim or not on their own.\"\n",
+    "replace": "                description: \"Off: floating windows dim or not on their own.\"\n                visible: !!root.s && root.s.tiled.dim.enabled\n",
+    "why": "with tiled windows not dimmed, floating windows' own dimming can't be reached"
+  },
+  {
+    "name": "dim-floating-own-switch-hidden",
+    "file": "Panel.qml",
+    "find": "                visible: !!root.s && !root.s.floating.dim.same\n",
+    "replace": "                visible: false\n",
+    "why": "floating windows' own dim switch never shows"
   }
 ]

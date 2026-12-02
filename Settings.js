@@ -113,11 +113,14 @@ var SCHEMA = {
         angle: { type: "integer", min: 0, max: 359, value: 45 }
       }
     },
-    // false: floating windows never dim.
+    // "same": dim when tiled windows do. false: on their own, by
+    // "enabled" (off: never dim; on: dim, whether tiled windows do or not).
+    // The strength is tiled.dim's: Hyprland has one for every window.
     dim: {
       type: "group",
       fields: {
-        same: { type: "boolean", value: true }
+        same: { type: "boolean", value: true },
+        enabled: { type: "boolean", value: false }
       }
     },
     // The shadow Omarchy gives floating windows: its size and colour.

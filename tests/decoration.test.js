@@ -175,6 +175,25 @@ test("floating windows that never dim: only when dimming is on", () => {
   assert.deepStrictEqual(r.rules["tracery-floating-dim"].effects, [{ no_dim: true }])
 })
 
+test("floating windows can dim on their own while tiled windows don't: a rule keeps tiled windows from dimming", () => {
+  const r = steps(look({ "floating.dim.same": false, "floating.dim.enabled": true, "tiled.dim.strength": 0.35 }), { HOME: home() })
+  assert.deepStrictEqual([r.config["decoration.dim_inactive"], r.config["decoration.dim_strength"]], [true, 0.35], "on, at the shared strength")
+  assert.deepStrictEqual(r.rules["tracery-tiled-dim"], { match: { float: false }, effects: [{ no_dim: true }] })
+  assert.strictEqual(r.rules["tracery-floating-dim"], undefined)
+  assert.deepStrictEqual(r.rules["tracery-dim-keep-pip"].effects, [{ no_dim: true }], "PiP still never dims")
+})
+
+test("every combination of tiled and floating dimming: the rule each needs, and nothing more", () => {
+  const dimKeys = (s) => G.plan(look(s)).steps.map((x) => x.key).filter((k) => /^(opt:decoration\.dim|rule:(tiled|floating)-dim)$/.test(k)).join(" ")
+  assert.strictEqual(dimKeys({ "tiled.dim.enabled": true }), "opt:decoration.dim", "both: floating follows tiled")
+  assert.strictEqual(dimKeys({ "tiled.dim.enabled": true, "floating.dim.same": false }), "opt:decoration.dim rule:floating-dim", "tiled only (as before)")
+  assert.strictEqual(dimKeys({ "floating.dim.same": false, "floating.dim.enabled": true }), "opt:decoration.dim rule:tiled-dim", "floating only")
+  assert.strictEqual(dimKeys({ "tiled.dim.enabled": true, "floating.dim.same": false, "floating.dim.enabled": true }), "opt:decoration.dim", "both, floating on its own")
+  assert.strictEqual(dimKeys({}), "", "neither")
+  // Floating's own switch counts only when floating doesn't follow tiled.
+  assert.strictEqual(dimKeys({ "floating.dim.enabled": true }), "", "same (the default): tiled off, so floating off too")
+})
+
 test("with dimming on, Omarchy's picture-in-picture windows never dim; with it off, no rule (R10-F1)", () => {
   const r = steps(look({ "tiled.dim.enabled": true }), { HOME: home() })
   assert.deepStrictEqual(r.rules["tracery-dim-keep-pip"], { match: { tag: "pip" }, effects: [{ no_dim: true }] })

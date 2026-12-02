@@ -643,7 +643,13 @@ Qt 6.12, 2026-11-24.
   same goes for the user's own per-window border rules. Dimming the same
   way: Hyprland dims every unfocused window without `no_dim`, and a pinned
   PiP video is almost never focused, so while dimming is on Tracery adds
-  `no_dim` for the `pip` tag.
+  `no_dim` for the `pip` tag. Tiled and floating windows dim apart by rules
+  too: floating-workspace windows that never dim get `no_dim` by Omarchy's
+  tag; tiled windows that never dim (floating ones dimming on their own)
+  get it by `match = { float = false }`, the window's own state, since a
+  rule can't match "not tagged" (so a window floating over a tiled
+  workspace dims with the floating ones). Hyprland checks `float` rules
+  again whenever a window floats or tiles.
 - **A sweep turns the border's or glow's gradient:** on a single colour
   nothing shows, though the angle still animates (the theme's border is
   often two colours; the panel's colour choices are single colours).
