@@ -108,7 +108,7 @@ regime, with a README whose "why this exists" is CLAUDE.md's design list.
   `omarchy-shell tracery set <path> <json>` saves one change, and
   `status`/`apply` exist. 44 checks in `tests/service.test.sh` then, 86
   after round 1.)
-- [ ] A8 First deploy on the maintainer's machine, replacing the
+- [x] A8 First deploy on the maintainer's machine, replacing the
   playground: remove the `require("hypr.motion")` block from
   `looknfeel.lua`, `motion.lua`, `motion_state.lua`, `hypr-motion` and the
   33 `appearance.motion` menu rows; carry his current choices into
@@ -146,6 +146,19 @@ regime, with a README whose "why this exists" is CLAUDE.md's design list.
   Tell him first: Animations Off now drops the glow too (the playground
   kept it); with a look applied, `hyprctl configerrors` reads clean (R1-M2;
   the startup line would fix it); the shell restart while installing.
+  Done 2026-12-02, with Cody: tracery.json from his playground picks
+  (unchanged since 11-25: spring, quick, light, slide, pop-in, bold glow;
+  validated clean); the playground removed (block, files, 33 rows);
+  `omarchy plugin add <url> --enable --yes` cloned and enabled it (the
+  icon went on the bar's right), though the command ended "omarchy-shell
+  is not responding" (the shell was reloading every plugin for the new
+  folder; Tracery was running, "applied 4"); `line add` (the record then
+  read `line ... ok`: Hyprland loaded the look itself, in this
+  Hyprland's own folder), `menu add` (a trailing comma before the
+  comments and the closing brace, which Omarchy's `stripJsonc` removes);
+  no key; the icon kept. Dotfiles d6f6b08 (plugins.yaml, tracery.json,
+  looknfeel.lua, the menu file, shell.json as it was live, the
+  playground's files forgotten, docs).
 
 ### B. Decoration, and tiled vs floating
 
@@ -1654,3 +1667,9 @@ a real Lua parse (all safe) and a nested burst (5 events, 0 evals).
   per Hyprland instance) and the lows fixed with tests and mutants
   (8ea7176, 170 mutants, the 12 touched killed with --all --confirm).
   The full mutation check on 892b299 ran alongside.
+- 2026-12-02: Cody ended the review rounds (round 10 clean, all 168
+  mutants killed on b111609). A8 done with him: Tracery installed on his
+  machine in place of the playground, the startup line and the menu row
+  in place, captured in his dotfiles. Next: D5-style use for a while
+  (how the looks feel, C2's values to tune), then go-public (LICENSE,
+  README, the author address).

@@ -9,9 +9,9 @@ The reasons below matter as much as the rules.
 This file becomes public with the repo: no personal details, nothing about
 Cody's work setup.
 
-## Status (2026-11-27)
+## Status (2026-12-02)
 
-Built and tested, not installed anywhere (the repo is private): phase A
+Built and tested, and installed on the maintainer's machine (A8, 2026-12-02; the repo is still private): phase A
 except A8 (the first deploy, with Cody), phase B's engine (border, glow
 colours, dim, floating overrides, shadow style, per-app rules, missing
 options), C1 (the panel), C2 (shipped looks; their values still to tune
@@ -29,9 +29,9 @@ reload was wrong, fixed by counting Hyprland's own reload events, D-R6).
 Round 10 reviewed it: no critical or high, its findings fixed (a folder
 per Hyprland instance among them). Go-public is later, with Cody (LICENSE,
 README, the commits' author address).
-The maintainer's machine still runs Tracery's prototype, the no-plugin
-"Motion playground" (`docs/research/playground/`), which Tracery replaces
-at A8.
+On the maintainer's machine Tracery replaced its prototype, the no-plugin
+"Motion playground" (`docs/research/playground/`), at A8 (2026-12-02),
+with the startup line and the menu row in place.
 
 ## What Tracery is
 
@@ -116,12 +116,15 @@ justification is built from it.
     **Legend**, **Quiesce**, **Legato**. Transom's CLAUDE.md is the
     reference for an optional widget and a settings file; Kumiko's rule 6
     and Latch's rules 2 and 3 for Lua that reaches Hyprland.
-- **On Cody's laptop:** working copy `~/Work/omarchy-tracery`. Not installed.
-  The prototype lives in his dotfiles (`~/.config/hypr/looknfeel.lua`
-  requires `hypr.motion`; `~/.local/bin/hypr-motion`; menu rows in
-  `~/.config/omarchy/extensions/omarchy-menu.jsonc`). At the first deploy
-  (PLAN A8) remove all three, add Tracery to the dotfiles'
-  `home/.chezmoidata/plugins.yaml`, and follow that repo's CLAUDE.md.
+- **On Cody's laptop:** working copy `~/Work/omarchy-tracery`; installed
+  since 2026-12-02 (PLAN A8) from the private repo by `omarchy plugin add`,
+  enabled through its top-bar icon (right), with the startup line in
+  `looknfeel.lua` and the Appearance > Tracery menu row; no key (his
+  choice). His `tracery.json`, `looknfeel.lua`, the menu file and
+  `shell.json` are tracked in his dotfiles, and `plugins.yaml` lists the
+  repo (dotfiles d6f6b08; follow that repo's CLAUDE.md for any change).
+  To deploy a new version: push, then `omarchy plugin update
+  io.github.cwilliams5.tracery`. The playground is gone from his machine.
 - **Origin:** a review of six cosmetic plugins (2026-11-24) found nothing
   worth installing; the effects Cody liked turned out to be native Hyprland
   settings. The prototype proved them in the Omarchy menu the same day, and
