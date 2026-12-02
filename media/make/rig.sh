@@ -4,7 +4,7 @@
 # a 2x laptop screen) running Omarchy's look, a theme generated with
 # Omarchy's own templates, and Omarchy's real shell with Tracery enabled.
 #   rig.sh start [theme]     rig.sh open DESKTOP-ID WORKSPACE
-#   rig.sh shot FILE         rig.sh fast FILE.ppm (half size, for bursts)
+#   rig.sh shot FILE         rig.sh fast FILE.jpg (a burst frame)
 #   rig.sh run CMD...        rig.sh tracery FN ARGS... (Tracery's IPC)
 #   rig.sh stop
 # Every command against it goes through the nested environment only.
@@ -87,6 +87,9 @@ EOF
   local P=$H/.config/omarchy/plugins/io.github.cwilliams5.tracery
   mkdir -p "$P"
   (cd "$REPO" && tar --exclude=.git --exclude=tests --exclude=media --exclude=docs --exclude=branding -cf - .) | (cd "$P" && tar -xf -)
+  # A shot of the panel on another tab: the rig's own copy opens on it
+  # (the panel opens on the tab the service remembers; no command sets it).
+  [[ -n ${RIG_PANEL_TAB:-} ]] && sed -i "s/property string panelTab: \"tiled\"/property string panelTab: \"$RIG_PANEL_TAB\"/" "$P/src/Service.qml"
   nrun hyprctl reload >/dev/null
   sleep 1
   # Omarchy's shell, started by the nested Hyprland (its env: scratch HOME,
@@ -95,6 +98,10 @@ EOF
   for _ in $(seq 60); do nrun omarchy-shell shell ping >/dev/null 2>&1 && break; sleep 0.5; done
   sleep 2
   nrun omarchy-shell shell enablePlugin io.github.cwilliams5.tracery '{}' || true
+  # No idle timers here: nothing ever touches this desktop, and Omarchy's
+  # screensaver, lock and screen-off would black out the shots (0 = off).
+  local sj=$H/.config/omarchy/shell.json
+  [[ -f $sj ]] && jq '.idle = {"screensaver": 0, "lock": 0}' "$sj" > "$sj.tmp" && mv "$sj.tmp" "$sj"
   for _ in $(seq 40); do nrun omarchy-shell tracery status >/dev/null 2>&1 && break; sleep 0.5; done
   echo "rig up: $WAYLAND_DISPLAY home=$H theme=$theme"
 }
@@ -109,7 +116,8 @@ open() { # open DESKTOP-ID WORKSPACE: shown first (a window on a workspace nobod
 }
 
 shot() { nrun grim -o TEST-A "$1"; }
-fast() { nrun grim -t ppm -s 0.5 -o TEST-A "$1"; }
+# A burst frame: full size, JPEG (about 40 ms here; scaling in grim takes 200).
+fast() { nrun grim -t jpeg -q 97 -o TEST-A "$1"; }
 
 case ${1:-} in
   start) shift; start "$@" ;;
