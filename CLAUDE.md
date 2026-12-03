@@ -11,8 +11,9 @@ Cody's work setup.
 
 ## Status (2026-12-02)
 
-Built and tested, and installed on the maintainer's machine (A8, 2026-12-02; the repo is still private): phase A
-except A8 (the first deploy, with Cody), phase B's engine (border, glow
+Built and tested, and installed on the maintainer's machine (the repo is
+still private): phase A (its last step, A8, the first deploy, with Cody on
+2026-12-02), phase B's engine (border, glow
 colours, dim, floating overrides, shadow style, per-app rules, missing
 options), C1 (the panel), C2 (shipped looks; their values still to tune
 with Cody), C3 (the spring editor), C5 (the commands), C6 (the optional top-bar

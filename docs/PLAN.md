@@ -385,9 +385,12 @@ Design notes (2026-11-25, from Hyprland 0.56.2's source, before building):
   the cost rule 6 labels. Not measured: a real panel's GPU (no frames are
   drawn at idle, so none to wake it for), and the loop on a HiDPI
   multi-monitor desktop (more pixels per frame: more than this).
-- [ ] CLAUDE.md current: status, rules, platform facts, Credits
+- [x] CLAUDE.md current: status, rules, platform facts, Credits
 - [ ] README's "why this exists" built from CLAUDE.md's design list
-- [ ] Then run the `go-public` skill
+  (2026-12-02: the README has no section of its own; the points are spread
+  through "What you get" and "How it works". Ask Cody.)
+- [ ] Then run the `go-public` skill (stages 1-2 done 2026-12-02; stage 3,
+  the release review, next)
 
 ## Testing
 
@@ -1574,27 +1577,9 @@ a real Lua parse (all safe) and a nested burst (5 events, 0 evals).
 
 ## Findings to decide with Cody
 
-- **Decided with Cody, 2026-11-26:** the startup line stays optional for
-  everyone (never added by itself; the README says it's worth adding if
-  you or your tools check `hyprctl configerrors`), and Cody's machine gets
-  it at A8 (step 5), captured in the dotfiles. The finding below is kept
-  for the record.
-- **`hyprctl configerrors` can read clean while Tracery runs** (found
-  2026-11-25; partly fixed in round 1, R1-M2; fixed with the
-  startup line, D, and for reloads the line couldn't load past since
-  R6-M2; a plugin reload still evals, R6-F6). Decide: offer the line as the recommended setup (the
-  README and the panel say so), or only as an option. Any `hyprctl eval` empties Hyprland's error list, and
-  Tracery evals ~25 ms after every reload. Hyprland's red error bar still
-  shows at load, but a script or agent checking `hyprctl reload` then
-  `hyprctl configerrors` (Omarchy's agent skill says to; Omarchy's
-  `typing_setup.py` does) can miss real errors. Sash's loader has the same
-  effect. Options: (a) accept and document it (README, and a note in the
-  dotfiles for agents); (b) the startup line (D) as the default way to
-  run Tracery, which needs no eval after reloads; (c) Tracery reads
-  `configerrors` itself before each apply and shows them in its status
-  (helps only someone who looks there). Recommendation: (a) now, (b) when
-  D lands. Upstream, Hyprland could keep load errors through an eval;
-  Cody writes any such report himself (Hyprland's AI policy).
+None open. (Decided 2026-11-26: the startup line stays optional for
+everyone, since any eval empties `hyprctl configerrors`; the README says
+it's worth adding if you or your tools check that list.)
 
 ## Log
 
