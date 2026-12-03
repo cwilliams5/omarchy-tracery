@@ -1650,8 +1650,12 @@ release (2026-12-02).
   (`timeout` made unstartable: the check applies after its deadline; a
   change needing a backup waits for the folder step, then goes ahead;
   the hyprctl watchdog test moved to the same trick, its 200 KB argument
-  gone with P4); mutants r11-errors-watchdog-missing,
-  r11-state-folder-watchdog-missing, r6-folder-retry-loop repointed.
+  gone with P4; a reload asked for while the folder step is still running
+  waits for it, then goes: a test with a `timeout` stand-in that slows only
+  that step by 3 s, since a folder that can't be made now fails at once, at
+  start, and no longer reached that path); mutants
+  r11-errors-watchdog-missing, r11-state-folder-watchdog-missing,
+  r6-folder-retry-loop repointed (it survived until the slow-step test).
 - [x] R11-P11 (marketplace, unlikely Low; verified) A top-level `__proto__`
   key in tracery.json was dropped on save (README: unknown keys are kept).
   Fixed: `setOwn` keeps it as a plain key, in app entries too (never a
@@ -1666,7 +1670,11 @@ release (2026-12-02).
   the node fixtures' signatures had no underscores. Tests: widget (Space
   wears a look), startupline (real-shaped signatures); mutants
   r11-space-dead, r11-sig-no-underscore. The flaky panel check
-  (panel.test.sh, a fixed 0.3 s) now waits up to 5 s.
+  (panel.test.sh, a fixed 0.3 s) now waits up to 5 s; under a load of 12
+  (other sessions) the service test's teardown-notice check (a fixed 1.2 s)
+  flaked too, and now waits up to 8 s; the rig test waited for its
+  stand-ins to exec by a name that never shows (a forked child is
+  "node-MainThread", not "node") and now waits for each one's own name.
 - [x] R11-N (nits) The stale `tracery/state` comment fixed; CLAUDE.md's
   status contradiction fixed (05a3036). Accepted: the version in two
   places (the tests compare them), the shadow record written in place (a

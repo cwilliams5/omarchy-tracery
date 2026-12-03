@@ -28,6 +28,7 @@ test("rig.sh pids lists only processes with the rig's scratch HOME, never the de
   const kids = []
   function run(cmd, env) {
     const child = spawn(cmd, ["60"], { env: Object.assign({}, process.env, env), stdio: "ignore" })
+    child.want = path.basename(cmd)
     kids.push(child)
     return child.pid
   }
@@ -39,11 +40,13 @@ test("rig.sh pids lists only processes with the rig's scratch HOME, never the de
   const deskShell = run(fakeShell, { WAYLAND_DISPLAY: "wayland-1" })
   const rigOther = run("sleep", { HOME: home })
   const deskOther = run("sleep", { WAYLAND_DISPLAY: "wayland-1" })
-  // Wait until each stand-in has exec'd (its environment is its own).
-  const deadline = Date.now() + 5000
-  while (Date.now() < deadline && kids.some((c) => {
-    try { return fs.readFileSync("/proc/" + c.pid + "/comm", "utf8").trim() === "node" } catch (e) { return true }
-  })) execFileSync("sleep", ["0.05"])
+  // Wait until each stand-in has exec'd (its environment is then its own):
+  // until its name is its program's (before the exec it's the forking
+  // thread's, "node-MainThread" here, not "node").
+  const deadline = Date.now() + 10000
+  const execd = (c) => { try { return fs.readFileSync("/proc/" + c.pid + "/comm", "utf8").trim() === c.want } catch (e) { return false } }
+  while (Date.now() < deadline && !kids.every(execd)) execFileSync("sleep", ["0.05"])
+  assert.ok(kids.every(execd), "every stand-in started")
 
   const out = execFileSync("bash", [RIG, "pids"], {
     encoding: "utf8", env: Object.assign({}, process.env, { RIG_STATE: state })

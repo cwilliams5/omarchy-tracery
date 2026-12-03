@@ -710,6 +710,17 @@ printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 1.5
 check "a state folder that can't be made: the reload that takes something off is still sent, once" "$(( $(calls 'hyprctl reload') - r ))" "1"
 rm -f "$dir/reply-eval" "$home/xdg-state/tracery"; mv "$dir/state-saved" "$home/xdg-state/tracery"
 tt reloaded >/dev/null; settle 0.6
+# A reload asked for while the state folder step is still running (the
+# line's file must be emptied first) waits for it, then goes, once (R6-M1;
+# R11 made the step one, at start: a slow one, here 3 s).
+real_timeout=$(command -v timeout)
+printf '#!/bin/sh\ncase "$*" in *"umask 077"*) sleep 3 ;; esac\nexec %s "$@"\n' "$real_timeout" > "$dir/bin/timeout"; chmod +x "$dir/bin/timeout"
+tt service false >/dev/null; settle 1.2
+echo 'error: tracery: reload needed' > "$dir/reply-eval"; r=$(calls 'hyprctl reload')
+tt service true >/dev/null; settle 1.5
+w=$(( $(calls 'hyprctl reload') - r )); settle 3
+check "a reload asked for while the state folder is being made: waits for it, then goes, once" "$w,$(( $(calls 'hyprctl reload') - r ))" "0,1"
+startable; rm -f "$dir/reply-eval"; tt reloaded >/dev/null; settle 0.6
 # A smaller look refused right after the reload that took the bigger one
 # off: the bigger one (just reduced) doesn't stand in for it; Omarchy's does.
 printf '{"motion": {"moves": "spring", "workspaces": "slide"}}\n' > "$cfg"; settle 0.9
@@ -811,7 +822,10 @@ rm -f "$dir/reply-repl"
 # error): the look stays, and that's said (R2-F6).
 tt service true >/dev/null; settle 1; echo 4 > "$dir/hypr-keys"; : > "$dir/reload-refused"
 echo '["hyprland.lua:3: syntax error"]' > "$dir/config-errors"; q=$(calls 'hyprctl repl')
-tt service false >/dev/null; settle 1.2
+tt service false >/dev/null
+# (The teardown runs detached after the service is gone: waited for, up to
+# 8 s, not a fixed 1.2 s, which a loaded machine overran.)
+for _ in $(seq 1 80); do [ "$(grep -c "Hyprland's config has errors" "$dir/calls.txt")" -ge 1 ] && break; sleep 0.1; done
 check "turned off but Hyprland refused the reload: said (read from configerrors)" "$(grep -c "Hyprland's config has errors" "$dir/calls.txt")" "1"
 check "...and no repl after the reload, which would empty that list (R5-L1)" "$(( $(calls 'hyprctl repl') - q ))" "1"
 rm -f "$dir/reload-refused" "$dir/hypr-keys" "$dir/config-errors"
