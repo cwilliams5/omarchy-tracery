@@ -58,6 +58,38 @@ traces how your windows move and glow.
   win; Tracery never reloads Hyprland during an Omarchy update; turning
   Tracery off puts Omarchy's look back.
 
+## Why one more
+
+A handful of marketplace plugins already reached some of these effects.
+Every one was read in full, code and all, before Tracery was written. Each
+fell short of the bar below somewhere, and none styled tiled and floating
+workspaces apart. Tracery exists to clear all of it:
+
+- **Removing it removes it.** Some plugins add a line to `hyprland.lua`
+  that outlives them, or leave their springs running after `omarchy plugin
+  remove`. Tracery edits your Hyprland config only when you ask it to, takes
+  out exactly what it added, and turning it off or removing it puts
+  Omarchy's look back.
+- **On top of Omarchy, never over it.** Some switch shadows on for every
+  window or override your gaps. Tracery sets only what you changed, on top
+  of Omarchy's look: shadows stay where Omarchy puts them (floating
+  workspaces), and Omarchy's toggles still win.
+- **Settings can't become code.** In one, text from a setting could reach
+  Hyprland's Lua, where one wrong character ran the rest as code. Only
+  choices from fixed lists, clamped numbers and colours reach Tracery's;
+  app names go through one quoting function, tested with hostile input.
+- **Native only.** Some build a compositor plugin on your machine: it needs
+  rebuilding when Hyprland updates, and when it crashes it takes your
+  session with it. Every effect Tracery shows is a setting Hyprland already
+  has.
+- **Windows only.** One exposes every Hyprland option, render and
+  performance ones included, some of which can freeze a desktop. Tracery
+  covers how windows move and look, and nothing else.
+- **Nothing animates forever unless you ask.** Some redraw a ring every
+  frame, or swap colours every few seconds, by default. Tracery's sweeps
+  run once; the looping one stays off until you turn it on, and is
+  labelled as a battery cost.
+
 ## Install
 
 ```bash
@@ -78,7 +110,9 @@ optionally:
   so Hyprland loads your look itself on every reload: no flash of Omarchy's
   look after a reload, and Tracery stops emptying Hyprland's list of config
   errors (`hyprctl configerrors`) after one. Worth it if you or your tools
-  check that list. Without Tracery the lines do nothing.
+  check that list. Without Tracery the lines do nothing, and if Hyprland
+  reports an error in `looknfeel.lua` once they're in, Tracery takes them
+  out again.
 
 Hide the icon with the switch in its dropdown or the panel, not by dragging
 it off the bar: with `--enable`, Omarchy lists Tracery only through the
@@ -86,16 +120,21 @@ icon, and dragging it off turns Tracery off. `omarchy plugin enable
 io.github.cwilliams5.tracery` brings it back.
 
 **Dependencies:** none beyond Omarchy (4.5, with Hyprland's Lua config).
-Only for development: node, Lua 5.5, jq and Quickshell for the tests, and foot and grim for the nested test and the media.
+Tracery runs tools Omarchy already has: hyprctl, jq, flock, timeout and
+notify-send. Only for development: node, Lua 5.5 and Quickshell for the
+tests; foot and grim for the nested test; and for the media, also
+ImageMagick, imv, Neovim, btop and python3.
 
 **What it changes:** it applies its settings to the running Hyprland and
 keeps only its own files: `~/.config/omarchy/tracery.json` (your settings),
-`~/.local/state/tracery/` (the look for "Load with Hyprland", and a copy of
-your own settings before a look replaces them) and a folder in
-`$XDG_RUNTIME_DIR`. It edits `looknfeel.lua` and the Omarchy menu file only
-when you press their "Add" buttons (a marked block or one row, each with a
-backup), and takes out exactly what it added. It never writes your other
-config or Omarchy's `shell.json`.
+`~/.local/state/tracery/` (private to your account: the look for "Load
+with Hyprland", and copies of your files from before Tracery changed them)
+and a folder in `$XDG_RUNTIME_DIR`. It edits `looknfeel.lua` and the
+Omarchy menu file only when you press their "Add" buttons (a marked block
+or one row, each after a backup, or not at all), and takes out exactly what
+it added. It never writes your other config, nor Omarchy's `shell.json`
+itself: `icon show` asks Omarchy to put the icon back on the bar if you
+dragged it off.
 
 ## Uninstall
 
@@ -115,8 +154,10 @@ do nothing (the row stays hidden); delete them by hand when you like.
 ## Resources
 
 Nothing polls. Every timer in Tracery runs once after something happens (a
-save, a reload, a window opening), and its two file watchers cost nothing
-until the file changes. An applied look costs Hyprland nothing while
+save, a reload, a window opening), apart from the top-bar icon looking for
+Tracery's service when the shell starts (found at once as a rule, given up
+after about two minutes), and its two file watchers cost nothing until the
+file changes. An applied look costs Hyprland nothing while
 nothing moves: Omarchy's own, Spring, Glide, Lively and Calm all measured 0
 to 10 ms of CPU over 20 idle seconds. The one exception is opt-in: a glow or
 border **sweep on loop** redraws every window opened after it, every frame,
@@ -134,18 +175,16 @@ which is why the panel labels it as a battery cost.
   floating titlebars, and Hyprland draws it with square corners.
 - **Hyprland has one dim strength** for every window: tiled and floating
   windows can dim or not on their own, at the same strength.
-- **Floating windows dimming while tiled ones don't** goes by each window's
-  own state, so a window floating over a tiled workspace (a dialog) dims
-  too.
+- **Dimming tiled and floating windows apart** goes by each window's own
+  state when floating windows dim and tiled ones don't, and by workspace
+  when tiled windows dim and floating ones don't. Either way a window
+  floating over a tiled workspace (a dialog) dims.
 - **Without "Load with Hyprland",** Tracery applies your look a moment after
   each Hyprland reload, which empties `hyprctl configerrors` (Hyprland's red
   error bar still shows).
 - **A change that takes something away** (a setting turned off, a look
   with less in it) reloads Hyprland once, since Hyprland can't unset it in
   place: Omarchy's look shows for a moment.
-- **The GIFs** were recorded in a hidden nested Hyprland, slowed down 16
-  times for capture (screenshots there take up to 160 ms), and are played
-  back at real speed, 25 frames a second.
 
 ## Built on
 
@@ -222,8 +261,10 @@ Hyprland loads, so they follow theme changes.
 ## How it works
 
 Tracery's service turns your settings into one Lua chunk of Hyprland's own
-settings (curves, animations, decoration options and window rules), sends
-it with `hyprctl eval`, and sends it again after every config reload. Only
+settings (curves, animations, decoration options and window rules), writes
+it to a file in its runtime folder, has Hyprland load it with `hyprctl
+eval` (so your settings never show in the process list), and does it again
+after every config reload. Only
 choices from fixed lists, clamped numbers and colours ever reach that Lua;
 app classes go through one quoting function. A setting that takes
 something away (a rule Hyprland can't unset) reloads Hyprland once,
