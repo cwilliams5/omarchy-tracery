@@ -137,24 +137,36 @@ test("the line: added at the end, taken out byte for byte, never touched once ch
   assert.deepStrictEqual(L.remove("no line here\n"), { ok: true, changed: false, text: "no line here\n" })
 })
 
-test("the line loads the look file where the service writes it, and only that", () => {
+test("the line loads the look file from this Hyprland's runtime folder, and only there (R11)", () => {
+  // Where the service writes it: $XDG_RUNTIME_DIR/tracery/<signature>
+  // (private, checked); never ~/.local/state, which the line no longer reads.
+  const SIG = "b2a6a1d4c9e3f0e1a2b3c4d5e6f7a8b9c0d1e2f3_1796266003_123456789"
+  const rt = runtime(false)
+  fs.mkdirSync(path.join(rt, "tracery", SIG), { recursive: true })
+  fs.writeFileSync(path.join(rt, "tracery", SIG, "running"), "1795762669320-715677086 " + shell.pid + "\n")
+  fs.writeFileSync(path.join(rt, "tracery", SIG, "look.lua"), G.lookFile(LOOK, META))
+  const config = writeChunk(L.BLOCK)
+  const r = run(["dofile:" + OMARCHY_LOOK, "dofile:" + config], { HOME: home(), XDG_RUNTIME_DIR: rt, HYPRLAND_INSTANCE_SIGNATURE: SIG })
+  assert.strictEqual(r.tracery.loaded_by, "line")
+  // A look file in the old place, ~/.local/state/tracery, is never read.
   const dir = home()
-  const rt = runtime(true)
   fs.mkdirSync(path.join(dir, ".local/state/tracery"), { recursive: true })
   fs.writeFileSync(path.join(dir, ".local/state/tracery/look.lua"), G.lookFile(LOOK, META))
-  const config = writeChunk(L.BLOCK)
-  const r = run(["dofile:" + OMARCHY_LOOK, "dofile:" + config], { HOME: dir, XDG_RUNTIME_DIR: rt, XDG_STATE_HOME: "" })
-  assert.strictEqual(r.tracery.loaded_by, "line")
-  const none = run(["dofile:" + OMARCHY_LOOK, "dofile:" + config], { HOME: home(), XDG_RUNTIME_DIR: rt, XDG_STATE_HOME: "" })
-  assert.strictEqual(none.tracery, undefined, "no look file: nothing, and no error")
+  const old = run(["dofile:" + OMARCHY_LOOK, "dofile:" + config], { HOME: dir, XDG_RUNTIME_DIR: runtime(true), XDG_STATE_HOME: "" })
+  assert.strictEqual(old.tracery, undefined, "a state-folder look file: nothing")
+  // Another Hyprland's look file (another signature) is never read either.
+  const other = run(["dofile:" + OMARCHY_LOOK, "dofile:" + config], { HOME: home(), XDG_RUNTIME_DIR: rt, HYPRLAND_INSTANCE_SIGNATURE: SIG.replace(/^b/, "c") })
+  assert.strictEqual(other.tracery, undefined, "another instance: nothing, and no error")
+  // No runtime folder at all: nothing, and no error.
+  const none = run(["dofile:" + OMARCHY_LOOK, "dofile:" + config], { HOME: home(), XDG_RUNTIME_DIR: null, HYPRLAND_INSTANCE_SIGNATURE: SIG })
+  assert.strictEqual(none.tracery, undefined, "no XDG_RUNTIME_DIR: nothing")
 })
 
 test("the line never stops hyprland.lua, even if look.lua doesn't compile (R2-F4)", () => {
-  const dir = home()
-  fs.mkdirSync(path.join(dir, ".local/state/tracery"), { recursive: true })
-  fs.writeFileSync(path.join(dir, ".local/state/tracery/look.lua"), "this isn't Lua (\n")
+  const rt = runtime(true)
+  fs.writeFileSync(path.join(rt, "tracery/look.lua"), "this isn't Lua (\n")
   const config = writeChunk(L.BLOCK + "\nafter_the_line = true\n")
-  const r = run(["dofile:" + OMARCHY_LOOK, "dofile:" + config], { HOME: dir, XDG_RUNTIME_DIR: runtime(true), XDG_STATE_HOME: "" })
+  const r = run(["dofile:" + OMARCHY_LOOK, "dofile:" + config], { HOME: home(), XDG_RUNTIME_DIR: rt })
   assert.ok(r.tree, "the run went on past the line")
 })
 
@@ -197,10 +209,12 @@ test("a line load that stops short writes no record: an earlier load's stays as 
   assert.strictEqual(fs.readFileSync(path.join(rt, "tracery/state"), "utf8"), earlier)
 })
 
-test("the line never stops hyprland.lua, even with no HOME and no XDG_STATE_HOME", () => {
+test("the line never stops hyprland.lua, even with no HOME, no XDG_STATE_HOME or no XDG_RUNTIME_DIR", () => {
   const config = writeChunk(L.BLOCK + "\nafter_the_line = true\n")
   const r = run(["dofile:" + config], { HOME: null, XDG_STATE_HOME: null, XDG_RUNTIME_DIR: runtime(true) })
   assert.ok(r.tree, "the run went on past the line")
+  const n = run(["dofile:" + config], { HOME: null, XDG_STATE_HOME: null, XDG_RUNTIME_DIR: null })
+  assert.ok(n.tree, "...with no runtime folder too")
 })
 
 test("a looknfeel.lua with a multi-line top-level return is refused too (R4-M1)", () => {

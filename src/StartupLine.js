@@ -1,8 +1,11 @@
 // The optional startup line (PLAN D3): three lines at the end of the user's
 // ~/.config/hypr/looknfeel.lua that make Hyprland load Tracery's look itself,
-// while it loads its config, from ~/.local/state/tracery/look.lua (which the
-// service writes; it does nothing while Tracery isn't running). Pure, so node
-// can test it (tests/startupline.test.js).
+// while it loads its config, from look.lua in this Hyprland's runtime folder,
+// $XDG_RUNTIME_DIR/tracery/<HYPRLAND_INSTANCE_SIGNATURE> (which the service
+// makes private and checks before writing there; the line runs what it
+// finds, so the file never lives where another account could change it; it
+// does nothing while Tracery isn't running). Pure, so node can test it
+// (tests/startupline.test.js).
 //
 // Rule 2: Tracery never writes the user's Hyprland config, except this, and
 // only when the user presses the button (or runs `omarchy-shell tracery line
@@ -12,8 +15,8 @@
 // win.
 
 var BLOCK = "\n-- >>> tracery: load Tracery's look with Hyprland itself (Tracery's panel takes it out; without Tracery it does nothing and can be deleted) >>>\n"
-  + "do local ok, err = pcall(function() local s = os.getenv(\"XDG_STATE_HOME\"); if s == nil or s == \"\" then s = (os.getenv(\"HOME\") or \"\") .. \"/.local/state\" end;"
-  + " local f = s .. \"/tracery/look.lua\"; local h = io.open(f, \"r\"); if h then h:close(); dofile(f) end end);"
+  + "do local ok, err = pcall(function() local r = os.getenv(\"XDG_RUNTIME_DIR\"); if r == nil or r == \"\" then return end; local g = (os.getenv(\"HYPRLAND_INSTANCE_SIGNATURE\") or \"\"):match(\"^[%w_]+$\");"
+  + " local f = r .. \"/tracery\" .. (g and (\"/\" .. g) or \"\") .. \"/look.lua\"; local h = io.open(f, \"r\"); if h then h:close(); dofile(f) end end);"
   + " if not ok then print(\"tracery: \" .. tostring(err)) end end\n"
   + "-- <<< tracery <<<\n"
 

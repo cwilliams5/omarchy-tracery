@@ -24,6 +24,7 @@ mkdir -p "$dir/repo"
 
 home="$dir/home"
 mkdir -p "$dir/cfg" "$home/.config/omarchy" "$home/.local/state" "$home/xdg-state" "$home/.cache" "$home/.local/share" "$dir/bin" "$dir/run"
+chmod 700 "$dir/run"
 [ -e "${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/current" ] && ln -s "$(readlink -f "${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/current")" "$home/.config/omarchy/current"
 ln -s /usr/share/omarchy/shell/Commons "$dir/cfg/Commons"
 ln -s /usr/share/omarchy/shell/Ui "$dir/cfg/Ui"
@@ -179,8 +180,9 @@ unset HYPRLAND_INSTANCE_SIGNATURE
 # while Omarchy's files (looknfeel.lua, the menu, shell.json) stay in
 # HOME/.config whatever it says, and a mix-up shows (R5 fit).
 mkdir -p "$home/xdg-config/omarchy"
-# XDG_STATE_HOME isn't HOME/.local/state either: Tracery's state (look.lua,
-# the backups) follows it, so a code path that ignores it shows.
+# XDG_STATE_HOME isn't HOME/.local/state either: Tracery's backups follow
+# it, so a code path that ignores it shows. (look.lua is in the runtime
+# folder, $dir/run/tracery here: no Hyprland signature.)
 HOME="$home" XDG_CONFIG_HOME="$home/xdg-config" XDG_STATE_HOME="$home/xdg-state" \
   XDG_CACHE_HOME="$home/.cache" XDG_DATA_HOME="$home/.local/share" XDG_RUNTIME_DIR="$dir/run" \
   OMARCHY_HYPRLAND_RELOAD_GUARD_STATE_DIR="$dir/guard" TRACERY_TAKEOVER_CHECKS=1 TRACERY_HELD_NOTICE_MS=1500 \
@@ -209,7 +211,7 @@ check "the version matches manifest.json" "$(st .version)" "$(jq -r .version "$r
 # listed (R2 fit F6).
 settle
 check "no settings file, nothing applied before: no eval, no repl" "$(evals),$(calls 'hyprctl repl'),$(st .moves),$(st .state)" "0,0,omarchy,applied"
-check "...and the line's file holds the empty look (never an earlier session's)" "$(grep -c 'local steps = {' "$home/xdg-state/tracery/look.lua" 2>/dev/null),$(grep -c '{ key = "' "$home/xdg-state/tracery/look.lua" 2>/dev/null)" "1,0"
+check "...and the line's file holds the empty look (never an earlier session's)" "$(grep -c 'local steps = {' "$dir/run/tracery/look.lua" 2>/dev/null),$(grep -c '{ key = "' "$dir/run/tracery/look.lua" 2>/dev/null)" "1,0"
 
 # A settings file appears through the command: saved, watched, applied.
 check "set saves a change" "$(tt setting motion.moves '"spring"')" "saved"
@@ -570,7 +572,7 @@ lua_event() {
   mv "$dir/state.tmp" "$dir/run/tracery/state"
 }
 printf '{"motion": {"moves": "spring", "workspaces": "slide"}}\n' > "$cfg"; settle 0.9
-lookfile="$home/xdg-state/tracery/look.lua"
+lookfile="$dir/run/tracery/look.lua"
 sig=$(sed -n 's/^  local look = "\(.*\)"$/\1/p' "$lookfile" 2>/dev/null)
 check "the look file is written for the startup line, with the look's fingerprint" "$([ -s "$lookfile" ] && echo yes),$(grep -c 'loaded_by = "line"' "$lookfile"),$([ -n "$sig" ] && echo sig)" "yes,1,sig"
 n=$(evals); line_load "$sig"
@@ -641,15 +643,15 @@ check "...no new record and an unrelated error listed: applied by eval, as with 
 cp "$dir/lnf-ours" "$home/.config/hypr/looknfeel.lua"; rm -f "$dir/config-errors"
 # A look file that can't be written, with the line in place: said once
 # (the line may load an older look: R6-L2).
-chmod 555 "$home/xdg-state/tracery"
+mv "$dir/run/tracery/look.lua" "$dir/look-saved"; mkdir "$dir/run/tracery/look.lua"
 printf '{"motion": {"moves": "spring", "workspaces": "fade"}}\n' > "$cfg"; settle 0.9
 printf '{"motion": {"moves": "spring", "workspaces": "slidefade"}}\n' > "$cfg"; settle 0.9
 check "with the line, a look file that can't be written: said, once" "$(grep -c "couldn't write its look file" "$dir/calls.txt")" "1"
-chmod 755 "$home/xdg-state/tracery"
+rmdir "$dir/run/tracery/look.lua"; mv "$dir/look-saved" "$dir/run/tracery/look.lua"
 # The same look written again once it can be: really written (the view
 # kept the failed text and skipped the same text: R9-L1).
 ipc apply >/dev/null; settle 0.8
-check "...once writable, the same look is written to it" "$(grep -c 'slidefade' "$home/xdg-state/tracery/look.lua")" "1"
+check "...once writable, the same look is written to it" "$(grep -c 'slidefade' "$dir/run/tracery/look.lua")" "1"
 printf '{"motion": {"moves": "spring", "workspaces": "slide"}}\n' > "$cfg"; settle 0.9
 line_load "$sig"; tt reloaded >/dev/null; settle 1.7
 check "line remove: looknfeel.lua is byte for byte what it was" "$(ipc line remove),$(sleep 0.4; cmp -s "$dir/lnf-before" "$home/.config/hypr/looknfeel.lua" && echo same)" "removed,same"
@@ -693,34 +695,67 @@ check "a config-errors check that couldn't start: after its deadline, applied as
 settle 7; tt reloaded >/dev/null; settle 0.6
 ipc line remove >/dev/null; settle 0.4
 # ...and the state folder at start: a change that needs a backup waits for
-# it, then goes ahead once its deadline has passed.
+# it, and when it never says the folder is private, none is made: no
+# backup, no change (R11 review: fail closed).
 tt service false >/dev/null; settle 1.2; unstartable; tt service true >/dev/null; settle 0.8
 check "a state folder step that couldn't start: a change needing a backup isn't made meanwhile" "$(ipc line add | cut -c1-11),$(ipc line state)" "not changed,none"
 settle 7.2; startable
-check "...and after its deadline it goes ahead" "$(ipc line add)" "added"
-ipc line remove >/dev/null; settle 0.4; tt reloaded >/dev/null; settle 0.8
-# A state folder that can't be made (a file in its place): a reload that
-# takes something off is still sent, once, and the shell doesn't spin on
-# mkdir (R6-M1).
+check "...nor after its deadline: the folder was never checked private" "$(ipc line add | cut -c1-11),$(ipc line state),$(ipc look calm | cut -c1-9)" "not changed,none,not saved"
+tt service false >/dev/null; settle 1.2; tt service true >/dev/null; settle 1.2; tt reloaded >/dev/null; settle 0.8
+# A state folder that isn't private (a link to another folder): no backup,
+# so no change that needs one, said in the answer (R11 review).
 tt service false >/dev/null; settle 1.2
-mv "$home/xdg-state/tracery" "$dir/state-saved"; : > "$home/xdg-state/tracery"
+mv "$home/xdg-state/tracery" "$dir/state-real"; ln -s "$dir/state-real" "$home/xdg-state/tracery"
 tt service true >/dev/null; settle 1.2
-echo 'error: tracery: reload needed' > "$dir/reply-eval"; r=$(calls 'hyprctl reload')
-printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 1.5
-check "a state folder that can't be made: the reload that takes something off is still sent, once" "$(( $(calls 'hyprctl reload') - r ))" "1"
-rm -f "$dir/reply-eval" "$home/xdg-state/tracery"; mv "$dir/state-saved" "$home/xdg-state/tracery"
-tt reloaded >/dev/null; settle 0.6
-# A reload asked for while the state folder step is still running (the
-# line's file must be emptied first) waits for it, then goes, once (R6-M1;
-# R11 made the step one, at start: a slow one, here 3 s).
-real_timeout=$(command -v timeout)
-printf '#!/bin/sh\ncase "$*" in *"umask 077"*) sleep 3 ;; esac\nexec %s "$@"\n' "$real_timeout" > "$dir/bin/timeout"; chmod +x "$dir/bin/timeout"
+check "a state folder that's a link: line add refused, the answer says why" "$(ipc line add | grep -c "couldn't be made private"),$(ipc line state)" "1,none"
 tt service false >/dev/null; settle 1.2
-echo 'error: tracery: reload needed' > "$dir/reply-eval"; r=$(calls 'hyprctl reload')
+rm "$home/xdg-state/tracery"; mv "$dir/state-real" "$home/xdg-state/tracery"
+tt service true >/dev/null; settle 1.2; tt reloaded >/dev/null; settle 0.6
+# The runtime folder: nothing is handed to Hyprland until it's checked
+# private (a slow check, here 3 s: a flock stand-in), and nothing at all
+# when it isn't (R11 review).
+real_flock=$(command -v flock)
+printf '#!/bin/sh\nsleep 3\nexec %s "$@"\n' "$real_flock" > "$dir/bin/flock"; chmod +x "$dir/bin/flock"
+tt service false >/dev/null; settle 1.2
+n=$(evals); tt service true >/dev/null; settle 1.5
+w=$(( $(evals) - n )); settle 3.5
+check "an apply waits for the runtime folder's check, then goes" "$w,$([ $(( $(evals) - n )) -ge 1 ] && echo sent)" "0,sent"
+rm -f "$dir/bin/flock"
+tt service false >/dev/null; settle 1.2
+chmod 755 "$dir/run"; n=$(evals); r0=$(grep -c "isn't private to you" "$dir/calls.txt"); cp "$lookfile" "$dir/look-before"
+# (Started with nothing set and no record: the path that writes the line's
+# file without an eval, "nothing to apply", must not write it either.)
+printf '{}\n' > "$cfg"; mv "$dir/run/tracery/state" "$dir/state-aside"
 tt service true >/dev/null; settle 1.5
-w=$(( $(calls 'hyprctl reload') - r )); settle 3
-check "a reload asked for while the state folder is being made: waits for it, then goes, once" "$w,$(( $(calls 'hyprctl reload') - r ))" "0,1"
-startable; rm -f "$dir/reply-eval"; tt reloaded >/dev/null; settle 0.6
+printf '{"motion": {"moves": "spring", "workspaces": "fade"}}\n' > "$cfg"; settle 0.9
+check "a runtime folder that isn't private: nothing applied, no look file written, said once" \
+  "$(( $(evals) - n )),$(st .state),$(cmp -s "$dir/look-before" "$lookfile" && echo untouched),$(( $(grep -c "isn't private to you" "$dir/calls.txt") - r0 ))" "0,error,untouched,1"
+tt service false >/dev/null; settle 1.2; chmod 700 "$dir/run"; mv "$dir/state-aside" "$dir/run/tracery/state"
+mv "$dir/run/tracery" "$dir/tracery-real"; ln -s "$dir/tracery-real" "$dir/run/tracery"; n=$(evals)
+tt service true >/dev/null; settle 1.5
+check "...nor when Tracery's folder in it is a link" "$(( $(evals) - n )),$(st .state)" "0,error"
+tt service false >/dev/null; settle 1.2
+rm "$dir/run/tracery"; mv "$dir/tracery-real" "$dir/run/tracery"
+printf '{"motion": {"moves": "spring"}}\n' > "$cfg"
+tt service true >/dev/null; settle 1.5; tt reloaded >/dev/null; settle 0.6
+# A check that can't start (sh itself, here): settled by its deadline, as
+# not private.
+tt service false >/dev/null; settle 1.2
+printf '#!/nonexistent/sh\n' > "$dir/bin/sh"; chmod +x "$dir/bin/sh"; n=$(evals)
+tt service true >/dev/null; settle 7.6; rm -f "$dir/bin/sh"
+check "a runtime folder check that couldn't start: settled by its deadline, nothing applied" "$(( $(evals) - n )),$(st .state)" "0,error"
+tt service false >/dev/null; settle 1.2; tt service true >/dev/null; settle 1.5; tt reloaded >/dev/null; settle 0.6
+# No XDG_RUNTIME_DIR at all: no other folder stands in (R11 review). A
+# second shell on the same files, briefly, without it.
+n=$(evals)
+env -u XDG_RUNTIME_DIR HOME="$home" XDG_CONFIG_HOME="$home/xdg-config" XDG_STATE_HOME="$home/xdg-state" \
+  XDG_CACHE_HOME="$home/.cache" XDG_DATA_HOME="$home/.local/share" TRACERY_TAKEOVER_CHECKS=1 \
+  QT_QPA_PLATFORM=offscreen timeout 15 qs -p "$dir/cfg" > "$dir/log-nort.txt" 2>&1 &
+nort=$!
+for _ in $(seq 1 60); do grep -q "XDG_RUNTIME_DIR isn't set" "$dir/log-nort.txt" 2>/dev/null && break; sleep 0.25; done
+kill "$nort" 2>/dev/null; wait "$nort" 2>/dev/null
+check "no XDG_RUNTIME_DIR: nothing applied, said, and nothing written in ~/.cache" \
+  "$(( $(evals) - n )),$(grep -c "XDG_RUNTIME_DIR isn't set" "$dir/log-nort.txt"),$(ls "$home/.cache" | grep -c tracery)" "0,1,0"
 # A smaller look refused right after the reload that took the bigger one
 # off: the bigger one (just reduced) doesn't stand in for it; Omarchy's does.
 printf '{"motion": {"moves": "spring", "workspaces": "slide"}}\n' > "$cfg"; settle 0.9
@@ -836,14 +871,14 @@ printf '{nope\n' > "$cfg"; n=$(evals); rm -f "$dir/run/tracery/state"
 tt service true >/dev/null; settle 1.2
 check "started on a broken file: nothing is applied" "$(st .hasSettings),$(( $(evals) - n ))" "false,0"
 check "...and the top-bar icon still shows (it's a way into the panel)" "$(st .iconShown)" "true"
-check "...and the line's file holds no look (not an earlier session's: R4-L3)" "$(grep -c 'local steps = {' "$home/xdg-state/tracery/look.lua"),$(grep -c '{ key = "' "$home/xdg-state/tracery/look.lua")" "1,0"
+check "...and the line's file holds no look (not an earlier session's: R4-L3)" "$(grep -c 'local steps = {' "$dir/run/tracery/look.lua"),$(grep -c '{ key = "' "$dir/run/tracery/look.lua")" "1,0"
 # The same for a file that's there but can't be read (R7-L4).
 tt service false >/dev/null; settle 1.2
 printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; chmod 000 "$cfg"
-printf 'local steps = {\n  { key = "anim:windowsMove" },\n}\n' > "$home/xdg-state/tracery/look.lua"
+printf 'local steps = {\n  { key = "anim:windowsMove" },\n}\n' > "$dir/run/tracery/look.lua"
 rm -f "$dir/run/tracery/state"
 tt service true >/dev/null; settle 1.2
-check "started on an unreadable file: the line's file holds no look (not an earlier session's)" "$(grep -c '{ key = "' "$home/xdg-state/tracery/look.lua")" "0"
+check "started on an unreadable file: the line's file holds no look (not an earlier session's)" "$(grep -c '{ key = "' "$dir/run/tracery/look.lua")" "0"
 # (Broken text swapped in whole: a chmod first would fire the watcher on the
 # readable spring settings for a moment, and their apply and "good again"
 # made the counts below flaky on a busy machine.)
@@ -853,10 +888,10 @@ printf '{nope\n' > "$dir/broken.json"; mv -f "$dir/broken.json" "$cfg"; settle 0
 # (Hyprland has the look: the record says so, and the line's file holds it.)
 settle 0.6; p0=$(grep -c "settings file has a problem" "$dir/calls.txt")
 printf 'plugin - 1 0 %s ok\napplied 1\n' "$(date +%s)" > "$dir/run/tracery/state"
-printf 'local steps = {\n  { key = "anim:windowsMove" },\n}\n' > "$home/xdg-state/tracery/look.lua"
+printf 'local steps = {\n  { key = "anim:windowsMove" },\n}\n' > "$dir/run/tracery/look.lua"
 tt service false >/dev/null; settle 1.2; tt service true >/dev/null; settle 1.2
 check "a broken file at a plugin reload: not notified again by the new copy" "$(( $(grep -c "settings file has a problem" "$dir/calls.txt") - p0 ))" "0"
-check "...and while Hyprland has the look, the line's file keeps it (R8-L2)" "$(grep -c '{ key = "' "$home/xdg-state/tracery/look.lua")" "1"
+check "...and while Hyprland has the look, the line's file keeps it (R8-L2)" "$(grep -c '{ key = "' "$dir/run/tracery/look.lua")" "1"
 tt reloaded >/dev/null; settle 0.4
 check "...not even after a config reload" "$(( $(evals) - n ))" "0"
 p0=$(calls 'omarchy-shell shell putBarWidget')

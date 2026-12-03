@@ -739,13 +739,6 @@
     "why": "two saves in one tick lose the first: the second's re-read finds the old text on disk (R5-M1; the only guard since the `writing` flag was dropped)"
   },
   {
-    "name": "r6-folder-retry-loop",
-    "file": "src/Service.qml",
-    "find": "    if (waiting) root.send(waiting)\n",
-    "replace": "",
-    "why": "a reload that waited for a state folder that can't be made is never sent (it waited for the folder once, R6-M1)"
-  },
-  {
     "name": "r6-look-file-unsaid",
     "file": "src/Service.qml",
     "find": "    root.notifyOnce(\"look-file\",",
@@ -993,9 +986,9 @@
   {
     "name": "r8-state-home-ignored",
     "file": "src/Service.qml",
-    "find": "(Quickshell.env(\"XDG_STATE_HOME\") || (Quickshell.env(\"HOME\") + \"/.local/state\")) + \"/tracery/look.lua\"",
-    "replace": "(Quickshell.env(\"HOME\") + \"/.local/state\") + \"/tracery/look.lua\"",
-    "why": "look.lua and the backups ignore XDG_STATE_HOME (the line follows it)"
+    "find": "(Quickshell.env(\"XDG_STATE_HOME\") || (Quickshell.env(\"HOME\") + \"/.local/state\")) + \"/tracery\"",
+    "replace": "(Quickshell.env(\"HOME\") + \"/.local/state\") + \"/tracery\"",
+    "why": "the backups ignore XDG_STATE_HOME"
   },
   {
     "name": "r9-fresh-path-skipped",
@@ -1239,8 +1232,8 @@
   {
     "name": "r11-state-folder-open",
     "file": "src/Service.qml",
-    "find": "command: [\"timeout\", \"5\", \"sh\", \"-c\", \"umask 077 && mkdir -p -- \\\"$1/backups\\\" && chmod 700 -- \\\"$1\\\" \\\"$1/backups\\\"\", \"sh\", root.stateDir]",
-    "replace": "command: [\"timeout\", \"5\", \"sh\", \"-c\", \"mkdir -p -- \\\"$1/backups\\\"\", \"sh\", root.stateDir]",
+    "find": "\"umask 077 && mkdir -p -- \\\"$1/backups\\\" && chmod 700 -- \\\"$1\\\" \\\"$1/backups\\\" || exit 3; \"",
+    "replace": "\"mkdir -p -- \\\"$1/backups\\\" || exit 3; \"",
     "why": "the state folder and the backups of the user's files are readable by other accounts"
   },
   {
@@ -1300,17 +1293,87 @@
     "why": "a state folder step that can't start blocks every backup, so line and menu changes are refused for good"
   },
   {
-    "name": "r11-backup-gate-skipped",
-    "file": "src/Service.qml",
-    "find": "    if (!root.stateFolderDone) return \"Tracery's backup folder isn't made yet; try again in a moment\"\n",
-    "replace": "",
-    "why": "a backup is written before its folder is made private"
-  },
-  {
     "name": "r11-space-dead",
     "file": "src/BarWidget.qml",
     "find": "onActivateRequested: root.activateCursor()",
     "replace": "onReturnRequested: root.activateCursor()",
     "why": "Space in the dropdown does nothing (Omarchy's catcher sends activateRequested alone for Space)"
+  },
+  {
+    "name": "r11b-state-not-verified",
+    "file": "src/Service.qml",
+    "find": "+ \"for d in \\\"$1\\\" \\\"$1/backups\\\"; do [ -d \\\"$d\\\" ] && [ ! -L \\\"$d\\\" ] && [ -O \\\"$d\\\" ] && [ \\\"$(stat -c %a -- \\\"$d\\\")\\\" = 700 ] || exit 4; done\",",
+    "replace": "+ \"true\",",
+    "why": "a state folder that's a link (or not owner-only) is trusted with backups of the user's files"
+  },
+  {
+    "name": "r11b-backup-not-private-allowed",
+    "file": "src/Service.qml",
+    "find": "    if (!root.statePrivate) return root.backupDir + \" couldn't be made private to you (owner-only, 0700)\"\n",
+    "replace": "",
+    "why": "backups are written into a state folder that couldn't be made private"
+  },
+  {
+    "name": "r11b-owncopy-not-private-allowed",
+    "file": "src/Service.qml",
+    "find": "      if (!root.statePrivate) return \"not saved: your own settings would be copied first, and \" + root.stateDir + \" couldn't be made private to you (owner-only, 0700)\"\n",
+    "replace": "",
+    "why": "a look copies one's own settings into a state folder that couldn't be made private"
+  },
+  {
+    "name": "r11b-rundir-fallback",
+    "file": "src/Service.qml",
+    "find": "readonly property string runtimeBase: Quickshell.env(\"XDG_RUNTIME_DIR\") || \"\"",
+    "replace": "readonly property string runtimeBase: Quickshell.env(\"XDG_RUNTIME_DIR\") || (Quickshell.env(\"HOME\") + \"/.cache\")",
+    "why": "without XDG_RUNTIME_DIR another folder stands in for the files Hyprland runs"
+  },
+  {
+    "name": "r11b-rundir-not-verified",
+    "file": "src/Service.qml",
+    "find": "+ \"own \\\"$3/tracery\\\" && own \\\"$1\\\" || exit 4; \"",
+    "replace": "+ \"\"",
+    "why": "Tracery's runtime folder (a link, or not owner-only) is trusted with the files Hyprland runs"
+  },
+  {
+    "name": "r11b-rundir-base-not-verified",
+    "file": "src/Service.qml",
+    "find": "+ \"own \\\"$3\\\" || exit 4; mkdir -p",
+    "replace": "+ \"mkdir -p",
+    "why": "an XDG_RUNTIME_DIR that isn't owner-only is trusted with the files Hyprland runs"
+  },
+  {
+    "name": "r11b-apply-before-check",
+    "file": "src/Service.qml",
+    "find": "    if (!root.runDirChecked) {\n      root.applyAfterRunDir = reason\n      return\n    }\n",
+    "replace": "",
+    "why": "the look is handed to Hyprland before its runtime folder is checked private"
+  },
+  {
+    "name": "r11b-apply-not-private",
+    "file": "src/Service.qml",
+    "find": "    if (!root.runDirPrivate) {\n      root.runDirRefused()\n      return\n    }\n",
+    "replace": "",
+    "why": "the look is handed to Hyprland from a runtime folder that isn't private"
+  },
+  {
+    "name": "r11b-look-not-private",
+    "file": "src/Service.qml",
+    "find": "    if (!root.runDirPrivate) return\n    root.freshPath(lookFileView, root.lookPath)",
+    "replace": "    root.freshPath(lookFileView, root.lookPath)",
+    "why": "the startup line's look file is written into a runtime folder that isn't private"
+  },
+  {
+    "name": "r11b-rundir-watchdog-missing",
+    "file": "src/Service.qml",
+    "find": "    markProc.running = true\n    runDirWatchdog.start()\n",
+    "replace": "    markProc.running = true\n",
+    "why": "a runtime folder check that can't start leaves Tracery waiting for good"
+  },
+  {
+    "name": "r11b-line-reads-state",
+    "file": "src/StartupLine.js",
+    "find": "\" local f = r .. \\\"/tracery\\\" .. (g and (\\\"/\\\" .. g) or \\\"\\\") .. \\\"/look.lua\\\";",
+    "replace": "\" local f = (os.getenv(\\\"XDG_STATE_HOME\\\") or \\\"\\\") .. \\\"/tracery/look.lua\\\";",
+    "why": "the startup line runs a look file from the state folder, not the private runtime folder"
   }
 ]

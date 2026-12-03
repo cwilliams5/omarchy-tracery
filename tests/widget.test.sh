@@ -25,6 +25,7 @@ mkdir -p "$dir/repo"
 sed -i '/WlrLayershell.namespace/d' "$dir/repo/src/Panel.qml"
 home="$dir/home"
 mkdir -p "$dir/cfg/Ui" "$home/.config/omarchy" "$home/xdg-config/omarchy" "$home/.local/state" "$home/.cache" "$home/.local/share" "$dir/bin" "$dir/run"
+chmod 700 "$dir/run"
 [ -e "${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/current" ] && ln -s "$(readlink -f "${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/current")" "$home/.config/omarchy/current"
 ln -s /usr/share/omarchy/shell/Commons "$dir/cfg/Commons"
 for f in /usr/share/omarchy/shell/Ui/*; do

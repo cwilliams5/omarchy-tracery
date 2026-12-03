@@ -255,8 +255,8 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
     row in the user's menu file (harmless, invisible), the startup line's
     block in `looknfeel.lua` if it was added (inert without Tracery's
     marker; its comment says it can be deleted), `~/.local/state/tracery/`
-    (look.lua and the backups) and `$XDG_RUNTIME_DIR/tracery/` until the
-    next login. The README is to say so (go-public). If the shell crashes
+    (the backups) and `$XDG_RUNTIME_DIR/tracery/` (the marker, the record,
+    apply.lua and look.lua) until the next login. The README is to say so (go-public). If the shell crashes
     and Tracery is removed before it restarts, the marker can survive
     until the next reboot (the row shows but does nothing).
   - The clean fix would be Omarchy letting a plugin's manifest declare menu
@@ -409,14 +409,25 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   reads `hyprctl configerrors` (which leaves the list as it is) and says
   so if the config has errors: a refused reload keeps the old look.
   A hyprctl that can't start (Quickshell sends no "exited") is caught by a
-  7 s watchdog; the state folder step and the config-errors check have
-  deadlines of their own (a test makes `timeout` unstartable for each).
+  7 s watchdog; the runtime folder check, the state folder step and the
+  config-errors check have deadlines of their own (a test makes `sh` or
+  `timeout` unstartable for each).
   **The look goes to Hyprland as a file, never as an argument:** written,
   blocking, to `apply.lua` in the instance's runtime folder just before
   `hyprctl eval 'return dofile("...")'` (`Generator.evalFile`), since every
   account can read a process's arguments in /proc and app classes (a web
   app's holds its site) are in the look. One hyprctl at a time, so the file
   isn't rewritten while Hyprland reads it. Rule fingerprints are hashes.
+  **Files Hyprland runs live only in a folder checked private:**
+  `$XDG_RUNTIME_DIR/tracery/<instance>` (apply.lua, look.lua), no other
+  place (no `~/.cache` stand-in: without XDG_RUNTIME_DIR, which Hyprland
+  needs anyway, nothing is applied and that's said). At start, before the
+  marker, one `sh` (not under `timeout`: the marker names its parent, the
+  shell; a deadline instead) checks that XDG_RUNTIME_DIR, its `tracery`
+  folder and the instance's folder are each a real folder (not a link),
+  owned by the user, 0700 (the last two made so first). Applies wait for
+  that check; when it fails, nothing is handed to Hyprland, look.lua isn't
+  written, and the reason is said once (marketplace review, #16663).
 - **Undo is a config reload**, measured 2026-11-25 in nested Hyprland: a
   reload takes 12-19 ms there (a near-empty config: a lower bound) and
   restores Omarchy's values exactly, including each leaf's "inherits from
@@ -429,8 +440,11 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   the old one. (Tracery's three curves stay defined after an undo: Lua config
   reloads never remove curves. Inert.)
 - **The startup line** (optional, PLAN D): three lines at the end of
-  `looknfeel.lua` load `~/.local/state/tracery/look.lua` (all of it in
-  `pcall`),
+  `looknfeel.lua` load look.lua from this Hyprland's runtime folder,
+  `$XDG_RUNTIME_DIR/tracery/<HYPRLAND_INSTANCE_SIGNATURE>/look.lua` (all
+  of it in `pcall`; the line runs whatever is there, so the file is only
+  ever in that checked, private folder; a new Hyprland has a new folder,
+  so an earlier session's look can't load),
   which the service writes from the last look Hyprland took (never from a
   refused one): the same chunk, run in `pcall` (an error at config load
   would stop the rest of looknfeel.lua and be listed: Hyprland 0.56.2's
@@ -536,18 +550,19 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   before each save finds the last save on disk: with asynchronous writes a
   second save straight after a first found the old text and reverted the
   first.
-- **The state folder** (`~/.local/state/tracery/`, with `backups/`: copies
-  of the user's files) is made private (0700) at start, before anything is
-  written in it, and made private again if an earlier version left it
-  open: one `sh` under `timeout` and a deadline. look.lua's writes, the
-  backups and a look's copy of one's own settings wait for its outcome,
-  once. (FileView makes missing parent folders on write, 0755, so nothing
-  may be written there before that step.)
+- **The state folder** (`~/.local/state/tracery/`: `backups/`, copies of
+  the user's files) is made private (0700) at start and checked: a real
+  folder (not a link), owned by the user, 0700, `backups/` too (one `sh`
+  under `timeout`, and a deadline). The backups and a look's copy of one's
+  own settings wait for that check, and are never written when it fails:
+  no backup, so no change that needs one, and the answer says why
+  (marketplace review, #16663: fail closed). (FileView makes missing
+  parent folders on write, 0755, so nothing may be written there before
+  the check.)
 - **`look.lua` has one writer** (a blocking file write, so the emptied file
-  is in place before the reload that follows it; that reload waits for the
-  state folder step, once: a folder that can't be made holds no look.lua,
-  so the reload goes anyway; with the line in place, a look file that
-  can't be written is said once); the running
+  is in place before the reload that follows it; written only once the
+  runtime folder is checked private, never otherwise; with the line in
+  place, a look file that can't be written is said once); the running
   marker is written and removed under `flock` on the runtime folder's
   lock, since a plugin reload runs the old copy's teardown and the new
   copy's start at once.

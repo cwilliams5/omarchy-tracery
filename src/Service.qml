@@ -299,6 +299,7 @@ Item {
     })
     if (own && root.settingsError === "" && Looks.byId(id)) {
       if (!root.stateFolderDone) return "not saved: Tracery's folder for the copy of your own settings isn't made yet; try again in a moment"
+      if (!root.statePrivate) return "not saved: your own settings would be copied first, and " + root.stateDir + " couldn't be made private to you (owner-only, 0700)"
       ownCopy.failed = ""
       root.freshPath(ownCopy, root.backupDir + "/tracery.json")
       ownCopy.setText(root.memoryText)
@@ -352,12 +353,14 @@ Item {
 
   // --- the startup line's file (PLAN D) ----------------------------------
   //
-  // ~/.local/state/tracery/look.lua: the same look, for the optional line
-  // in looknfeel.lua that loads it while Hyprland loads its config (before
-  // Omarchy's toggles, with no eval and no gap after each reload). Written
-  // whenever it would change, whether or not the line is there; it does
-  // nothing while Tracery isn't running.
-  readonly property string lookPath: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/tracery/look.lua"
+  // look.lua in this Hyprland's runtime folder (runDir): the same look, for
+  // the optional line in looknfeel.lua that loads it while Hyprland loads its
+  // config (before Omarchy's toggles, with no eval and no gap after each
+  // reload). Written whenever it would change, whether or not the line is
+  // there, and only once that folder is known to be private (the line runs
+  // whatever is there, so it never lives anywhere another account could
+  // change it); it does nothing while Tracery isn't running.
+  readonly property string lookPath: root.runDir === "" ? "" : root.runDir + "/look.lua"
   property string lookWritten: ""
   property string lookPending: ""
   // The one writer of look.lua. Writes block (a small file), so a write is
@@ -371,16 +374,20 @@ Item {
       root.lookFileFailed(FileViewError.toString(error))
     }
   }
-  // Tracery's state folder (look.lua, and backups/ with copies of the
-  // user's files), made private (0700) at start, before anything is written
-  // in it, and made private again if an earlier version left it open. One
-  // step under a deadline (a process that can't start sends no "exited"):
-  // writes into it wait for its outcome once, whatever it is.
-  readonly property string stateDir: root.lookPath.replace(/\/[^\/]*$/, "")
+  // Tracery's state folder: backups/, copies of the user's files from before
+  // Tracery changed them. Made private (0700) at start and checked: a real
+  // folder (not a link), owned by the user, 0700, backups/ too. Nothing is
+  // written there until that check passes, and never when it fails (no
+  // backup, so no change that needs one). One step under a deadline (a
+  // process that can't start sends no "exited").
+  readonly property string stateDir: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/tracery"
   property bool stateFolderDone: false
+  property bool statePrivate: false
   Process {
     id: stateFolder
-    command: ["timeout", "5", "sh", "-c", "umask 077 && mkdir -p -- \"$1/backups\" && chmod 700 -- \"$1\" \"$1/backups\"", "sh", root.stateDir]
+    command: ["timeout", "5", "sh", "-c", "umask 077 && mkdir -p -- \"$1/backups\" && chmod 700 -- \"$1\" \"$1/backups\" || exit 3; "
+      + "for d in \"$1\" \"$1/backups\"; do [ -d \"$d\" ] && [ ! -L \"$d\" ] && [ -O \"$d\" ] && [ \"$(stat -c %a -- \"$d\")\" = 700 ] || exit 4; done",
+      "sh", root.stateDir]
     onExited: function(exitCode) { root.stateFolderSettled(exitCode === 0) }
   }
   Timer {
@@ -391,22 +398,9 @@ Item {
   function stateFolderSettled(ok) {
     if (root.stateFolderDone) return
     root.stateFolderDone = true
+    root.statePrivate = ok
     stateFolderWatchdog.stop()
-    if (!ok) {
-      console.warn("tracery: couldn't make " + root.stateDir + " private (0700)")
-      root.lookFileFailed("its folder couldn't be made")
-    }
-    var text = root.lookPending
-    root.lookPending = ""
-    if (text !== "") {
-      root.freshPath(lookFileView, root.lookPath)
-      lookFileView.setText(text)
-    }
-    // Tried once: a folder that can't be made holds no look.lua for the
-    // line to load, so the reload goes anyway.
-    var waiting = root.reloadAfterFolder
-    root.reloadAfterFolder = null
-    if (waiting) root.send(waiting)
+    if (!ok) console.warn("tracery: couldn't make " + root.stateDir + " private (owner-only, 0700): no backups, so no changes that need one")
   }
   // Said once, and only with the line in place (without it, look.lua is
   // never read): the line may load an older look at the next reload.
@@ -417,7 +411,6 @@ Item {
     root.notifyOnce("look-file", "Tracery couldn't write its look file",
       root.lookPath + ": " + why + ". The startup line may load an older look at Hyprland's next reload.")
   }
-  property var reloadAfterFolder: null
   // Settings unreadable before anything was applied in this run: Hyprland
   // has Omarchy's look, so the line's file says the same (an earlier
   // session's look.lua would load at the next reload).
@@ -436,14 +429,16 @@ Item {
   function writeLookFile(text) {
     if (!text || text === root.lookWritten) return
     root.lookWritten = text
-    if (root.stateFolderDone) {
-      root.freshPath(lookFileView, root.lookPath)
-      lookFileView.setText(text)
+    // Its folder checked first (once): until then there's no look.lua for
+    // the line to load, old or new; and none at all in a folder that isn't
+    // private.
+    if (!root.runDirChecked) {
+      root.lookPending = text
       return
     }
-    // Its folder first (once): until then there's no look.lua for the line
-    // to load, old or new.
-    root.lookPending = text
+    if (!root.runDirPrivate) return
+    root.freshPath(lookFileView, root.lookPath)
+    lookFileView.setText(text)
   }
 
   // The line itself, in looknfeel.lua (StartupLine.js): added or removed
@@ -475,10 +470,11 @@ Item {
   // ~/.local/state/tracery/backups/ (never next to the user's config, where
   // it would be clutter a dotfile manager picks up). Written first, before
   // the change, blocking: "" when it's on disk, else why not (and then the
-  // change isn't made).
+  // change isn't made). Never into a folder that isn't private.
   readonly property string backupDir: root.stateDir + "/backups"
   function backup(name, text) {
     if (!root.stateFolderDone) return "Tracery's backup folder isn't made yet; try again in a moment"
+    if (!root.statePrivate) return root.backupDir + " couldn't be made private to you (owner-only, 0700)"
     backupView.failed = ""
     root.freshPath(backupView, root.backupDir + "/" + name)
     backupView.setText(text)
@@ -589,6 +585,17 @@ Item {
       standIn = true
       reason += ", the last look that worked"
     }
+    // The look goes to Hyprland as a file in this Hyprland's runtime folder,
+    // and Hyprland runs it: only once that folder is known to be private
+    // (checked at start), never anywhere else.
+    if (!root.runDirChecked) {
+      root.applyAfterRunDir = reason
+      return
+    }
+    if (!root.runDirPrivate) {
+      root.runDirRefused()
+      return
+    }
     var look = standIn ? root.lastGoodLook : Generator.lookFile(root.settings, { version: root.version, leaves: root.leaves })
     root.send({ kind: "apply", code: code, look: look, empty: empty, label: "applying (" + reason + ")" })
   }
@@ -600,13 +607,6 @@ Item {
   property var running: null
   property var queued: null
   function send(request) {
-    // A reload that empties the line's file waits for this copy to have
-    // made that file's folder, so the line can't load the old look.
-    if (request.kind === "reload" && typeof request.lookText === "string" && !root.stateFolderDone) {
-      root.reloadAfterFolder = request
-      root.writeLookFile(request.lookText)
-      return
-    }
     if (hyprctl.running) {
       root.queued = request
       return
@@ -705,7 +705,7 @@ Item {
   // runtime folder is usually new at each login).
   FileView {
     id: stateFile
-    path: root.runDir + "/state"
+    path: root.runDir === "" ? "" : root.runDir + "/state"
     blockAllReads: true
     printErrors: false
   }
@@ -927,7 +927,7 @@ Item {
   // nothing to compare. No answer from Hyprland: nothing done.
   FileView {
     id: shadowRecord
-    path: root.runDir + "/shadow"
+    path: root.runDir === "" ? "" : root.runDir + "/shadow"
     blockAllReads: true
     printErrors: false
   }
@@ -1133,7 +1133,7 @@ Item {
   // lock apart from this one's.
   readonly property string instance: /^[A-Za-z0-9_]+$/.test(Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE") || "") ? Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE") : ""
   // The look as Hyprland loads it for `hyprctl eval` (send()).
-  readonly property string applyPath: root.runDir + "/apply.lua"
+  readonly property string applyPath: root.runDir === "" ? "" : root.runDir + "/apply.lua"
   FileView {
     id: applyFile
     blockWrites: true
@@ -1141,20 +1141,71 @@ Item {
     property string failed: ""
     onSaveFailed: function(error) { failed = FileViewError.toString(error) }
   }
-  readonly property string runDir: (Quickshell.env("XDG_RUNTIME_DIR") || (Quickshell.env("HOME") + "/.cache")) + "/tracery" + (root.instance !== "" ? "/" + root.instance : "")
+  // $XDG_RUNTIME_DIR/tracery/<instance>: no other place. Hyprland won't
+  // start without XDG_RUNTIME_DIR; without it, Tracery applies nothing.
+  readonly property string runtimeBase: Quickshell.env("XDG_RUNTIME_DIR") || ""
+  readonly property string runDir: root.runtimeBase === "" ? "" : root.runtimeBase + "/tracery" + (root.instance !== "" ? "/" + root.instance : "")
   readonly property string runToken: String(Date.now()) + "-" + Math.floor(Math.random() * 1e9)
   // The marker holds the token and the shell's own pid ($PPID of this
   // child), so the startup line can tell a running shell from a marker a
   // crashed one left.
+  // The runtime folder is made and checked at start: $XDG_RUNTIME_DIR, its
+  // tracery folder and this Hyprland's folder in it must each be a real
+  // folder (not a link), owned by the user, 0700, before anything Hyprland
+  // runs is written there (apply.lua, look.lua) and before the marker goes
+  // in. Then the marker, under the folder's lock, as the teardown's
+  // read-then-remove: in a plugin reload the old copy's teardown and the new
+  // copy's start run together. (Not under `timeout`: the marker names this
+  // child's parent, the shell. A deadline catches a start that fails.)
+  property bool runDirChecked: false
+  property bool runDirPrivate: false
+  property string applyAfterRunDir: ""
   Process {
     id: markProc
-    // Under the folder's lock, as the teardown's read-then-remove: in a
-    // plugin reload the old copy's teardown and the new copy's start run
-    // together.
-    command: ["sh", "-c", "mkdir -p \"$1\" && exec 9>\"$1/lock\" && flock -w 2 9; printf '%s %s\\n' \"$2\" \"$PPID\" > \"$1/running\"", "sh", root.runDir, root.runToken]
+    command: ["sh", "-c", "umask 077; [ -n \"$1\" ] && [ -n \"$3\" ] || exit 3; "
+      + "own() { [ -d \"$1\" ] && [ ! -L \"$1\" ] && [ -O \"$1\" ] && [ \"$(stat -c %a -- \"$1\")\" = 700 ]; }; "
+      + "own \"$3\" || exit 4; mkdir -p -- \"$1\" || exit 5; chmod 700 -- \"$3/tracery\" \"$1\" 2>/dev/null; "
+      + "own \"$3/tracery\" && own \"$1\" || exit 4; "
+      + "{ command exec 9>\"$1/lock\"; } 2>/dev/null && flock -w 2 9; printf '%s %s\\n' \"$2\" \"$PPID\" > \"$1/running\"",
+      "sh", root.runDir, root.runToken, root.runtimeBase]
+    onExited: function(exitCode) { root.runDirSettled(exitCode === 0) }
+  }
+  Timer {
+    id: runDirWatchdog
+    interval: 7000
+    onTriggered: root.runDirSettled(false)
   }
   function markRunning() {
     markProc.running = true
+    runDirWatchdog.start()
+  }
+  function runDirSettled(ok) {
+    if (root.runDirChecked) return
+    root.runDirChecked = true
+    root.runDirPrivate = ok
+    runDirWatchdog.stop()
+    if (!ok) {
+      root.runDirRefused()
+      return
+    }
+    var text = root.lookPending
+    root.lookPending = ""
+    if (text !== "") {
+      root.freshPath(lookFileView, root.lookPath)
+      lookFileView.setText(text)
+    }
+    var reason = root.applyAfterRunDir
+    root.applyAfterRunDir = ""
+    if (reason !== "") root.applyLook(reason)
+  }
+  // No private runtime folder: nothing is handed to Hyprland. Said once.
+  function runDirRefused() {
+    root.applyState = "error"
+    root.statusText = root.runDir === ""
+      ? "XDG_RUNTIME_DIR isn't set, so Tracery has no private folder to hand Hyprland your look from: nothing applied"
+      : root.runDir + " isn't private to you (a real folder, owner-only, 0700) or couldn't be made: nothing applied"
+    console.warn("tracery: " + root.statusText)
+    root.notifyOnce("rundir", "Tracery couldn't apply your look", root.statusText + ".")
   }
 
   // --- the opt-in Omarchy menu row (MenuRow.js) ------------------------------
@@ -1241,6 +1292,7 @@ Item {
     root.undoOnTeardown()
   }
   function undoOnTeardown() {
+    if (root.runDir === "") return
     Quickshell.execDetached(["sh", "-c",
     "{ command exec 9>\"$1/lock\"; } 2>/dev/null; flock -w 2 9 2>/dev/null; t=; sp=; read -r t p < \"$1/running\" 2>/dev/null; [ \"$t\" = \"$2\" ] && { rm -f \"$1/running\"; sp=$p; }; exec 9>&-; sleep 0.2; "
     // A new Tracery taking over (a shell restart, a plugin update: its own
@@ -1291,8 +1343,8 @@ Item {
     if (look !== null) root.seenEvents = look.events
     Registry.service = root
     root.markRunning()
-    // The state folder now, private, so look.lua's first write and a
-    // look's copy of one's own settings never wait on it.
+    // The state folder now, private, so a backup or a look's copy of one's
+    // own settings never waits on it.
     stateFolder.running = true
     stateFolderWatchdog.start()
     root.send({ kind: "leaves" })

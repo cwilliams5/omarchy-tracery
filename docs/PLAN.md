@@ -1694,6 +1694,46 @@ release (2026-12-02).
   anywhere in the last statement, so indentation no longer matters to it
   (R6-L3's test stays; r11-return-only-at-start covers the check).
 
+## Marketplace review (#16663, HANCORE-linux, round 1 on 7a433b8, 2026-12-03)
+
+Both Medium (they block the listing). Fixed 2026-12-03 with Cody's go; no
+code for old startup lines (Cody: "this is our 1.0 and we aren't in the
+marketplace"): a block from 1.0.0 reads as changed by hand. Not yet
+released or answered on the issue (Cody holds both until his other fixes).
+
+- [x] M1 A failed owner-only setup still marked the state folder ready, so
+  backups and look.lua could be written into a folder that wasn't
+  private, and the startup line trusted whatever look.lua was there.
+  Fixed: the state folder (backups only now) is checked (a real folder,
+  owned by the user, 0700, backups/ too) and nothing is written there
+  when the check fails: no backup, no change that needs one, said in the
+  answer. look.lua moved to the per-instance runtime folder (below), so
+  the line only ever runs a file in a checked, private folder. Tests:
+  service (a linked state folder refuses line add; a check that couldn't
+  start fails closed, the look's own-settings copy refused too), node
+  (the line reads the runtime folder's look.lua, never the state
+  folder's, nor another instance's). Mutants r11b-state-not-verified,
+  r11b-backup-not-private-allowed, r11b-owncopy-not-private-allowed,
+  r11b-line-reads-state, r11-state-folder-open repointed.
+- [x] M2 Without XDG_RUNTIME_DIR the runtime folder fell back to
+  ~/.cache/tracery, whatever its permissions, and Hyprland ran apply.lua
+  from it. Fixed: no fallback; at start one `sh` checks XDG_RUNTIME_DIR,
+  its tracery folder and the instance's folder (each a real folder, owned
+  by the user, 0700) before the marker; applies wait for the check, and
+  when it fails nothing is handed to Hyprland, said once. Tests: service
+  (an apply waits for a slow check; a 0755 XDG_RUNTIME_DIR or a linked
+  tracery folder: nothing applied, look.lua untouched; a check that can't
+  start settles by its deadline; no XDG_RUNTIME_DIR: nothing applied,
+  said, nothing in ~/.cache), nested (applies through the checked folder).
+  Mutants r11b-rundir-fallback, r11b-rundir-not-verified,
+  r11b-rundir-base-not-verified, r11b-apply-before-check,
+  r11b-apply-not-private, r11b-look-not-private,
+  r11b-rundir-watchdog-missing.
+- The reload that waited for the look file's folder (R6-M1) is gone: every
+  reload follows an apply, and applies wait for the runtime folder's
+  check. r6-folder-retry-loop and r11-backup-gate-skipped (equivalent once
+  the gate failed closed) retired; r8-state-home-ignored repointed.
+
 ## Findings to decide with Cody
 
 None open. (Decided 2026-11-26: the startup line stays optional for

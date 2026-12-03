@@ -790,7 +790,7 @@ function evalFile(path) {
   return "return dofile(" + luaString(path) + ")"
 }
 
-// The file the startup line loads (~/.local/state/tracery/look.lua). It
+// The file the startup line loads (look.lua in the runtime folder). It
 // does nothing unless Tracery's service is running (its marker in
 // $XDG_RUNTIME_DIR), so a disabled or removed Tracery leaves Omarchy's look.
 // No settings text in its comments: only this fixed header.
