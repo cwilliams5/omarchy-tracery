@@ -283,7 +283,7 @@ Design notes (2026-11-25, from Hyprland 0.56.2's source, before building):
   confirm dialog. The record of what was built:
   C4 Profiles: save, apply, export/import (import validated exactly
   like the settings file; bounded size and time if it comes from the
-  clipboard, as Tricky Tiles' and Rice Bar's reviews found).
+  clipboard, as reviews of two other plugins found).
   (2026-11-25: `profiles` in tracery.json, up to 20, checked like the settings; save, wear, delete, export to the clipboard and import from it (2 s, 64 KB, `"tracery-profile": 1`, checked like the file, a taken name gets a number). R2-G3 answered here: settings of one's own are kept as "My own settings" (renamed "Before the last look" in R4-F2) before a look or profile replaces them. Delete and overwrite ask in Omarchy's ConfirmDialog since R6-F5. Panel section "Your profiles"; commands in CLAUDE.md. Tests: tests/profiles.test.js, the panel test with real clicks and typing, the service test; nine mutants.)
 - [x] C5 IPC: `omarchy-shell tracery status | apply | look <name> |
   nextLook | icon show|hide | open`.

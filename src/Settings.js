@@ -220,7 +220,7 @@ function checkValue(field, value) {
   }
   if (field.type === "text") {
     // No control characters (a newline or carriage return in a class is
-    // never real, and is how Hyprforge's injection worked).
+    // never real, and is how a Lua injection in another plugin worked).
     // Nor a lone UTF-16 surrogate: no character, and invalid UTF-8 once
     // written into a pattern.
     if (typeof value === "string" && value.length > 0 && value.length <= field.max && !/[\u0000-\u001f\u007f]/.test(value)

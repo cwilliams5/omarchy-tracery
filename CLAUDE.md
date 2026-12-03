@@ -3,7 +3,7 @@
 For an agent (or the maintainer, months later) picking this up with no memory
 of how it was built. Read this first. Then read `docs/PLAN.md` (what's left
 to build), `README.md` (what users see), `branding/BRANDING.md` (the name,
-logo and palette) and `docs/research/` (the prototype and the landscape).
+logo and palette) and `docs/research/` (the prototype and the glow findings).
 The reasons below matter as much as the rules.
 
 This file becomes public with the repo: no personal details, nothing about
@@ -62,14 +62,16 @@ layouts, keybindings, gaps, performance or render options. Window behaviour
 ## Design: why another one (the README's "why this exists")
 
 Written with Cody on 2026-11-24, after reading every marketplace plugin in
-this space (`docs/research/landscape.md`). Keep it true; the README's
-justification is built from it.
+this space, code and all (the notes on each are kept outside the repo: the
+public files describe what others did without naming them, and name them
+only to credit what Tracery borrowed). Keep it true; the README's "Why one
+more" is built from it.
 
 1. **Tight scope: windows' animation and decoration only.** Motion (a
    spring for moves, styles for workspace switches and open/close; layers
    are a possible later addition) and decoration (border, glow,
    shadow/halo, dim). No input, layout
-   or performance settings: Hyprforge exposes all ~350 options, including
+   or performance settings: one plugin exposes all ~350 options, including
    one that froze a test machine.
 2. **Tiled and floating styled apart,** using Omarchy's floating-workspace
    tag (`omarchy-floating-workspace`): for example a glow on tiled windows
@@ -93,8 +95,8 @@ justification is built from it.
    apply, read Hyprland's errors, roll back on failure. Anything that
    animates forever is labelled as a battery cost and off by default.
 6. **Native only: no compiled compositor plugin.** Nothing to rebuild when
-   Hyprland updates, nothing that can take the session down. (Border FX and
-   hyprtitles compile one on the user's machine.)
+   Hyprland updates, nothing that can take the session down. (Two plugins
+   in this space compile one on the user's machine.)
 7. **Omarchy-native UI:** a panel in Omarchy's own kit, with presets, a
    settle-time and bounce spring editor, Tiled/Floating tabs and per-app
    rules; IPC
@@ -138,8 +140,8 @@ justification is built from it.
 - **Origin:** a review of six cosmetic plugins (2026-11-24) found nothing
   worth installing; the effects Cody liked turned out to be native Hyprland
   settings. The prototype proved them in the Omarchy menu the same day, and
-  a deep review of Hyprforge supplied the design ideas and the mistakes to
-  avoid (`docs/research/`).
+  a deep review of a studio-style plugin supplied design ideas (credited
+  below) and mistakes to avoid (`docs/research/`).
 
 ## Identity
 
@@ -192,7 +194,7 @@ tests/mutate.js      the mutation check (tests/mutations.json)
 README.md, CLAUDE.md, icon.svg (the app tile)
 branding/            logo kit: picked mark in framed/, alternatives/
 docs/PLAN.md         the development plan
-docs/research/       the prototype (playground/), the landscape, the glow
+docs/research/       the prototype (playground/), the glow
                      and titlebar findings, the nested screenshot script
 ```
 
@@ -261,16 +263,15 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
    classes in per-app rules go through one quoting function, tested against
    a real Lua parser with hostile input (quotes, backslashes, newlines,
    *carriage returns*, `]]`). Never put text in a Lua comment. Never use
-   window titles. (Hyprforge: a carriage return in a rule name ended a Lua
-   comment and ran the rest. Kumiko rule 6, Transom rule 18.)
+   window titles. (In another plugin a carriage return in a rule name ended
+   a Lua comment and ran the rest. Kumiko rule 6, Transom rule 18.)
 2. **Never write the user's Hyprland config or `shell.json`.** The startup
    line is the user's to add (or an explicit, marked, idempotent install
    action that removes byte-identically, as Sash's `install.sh`). Plugins
-   that edited `hyprland.lua` left lines that outlived an uninstall
-   (Tricky Tiles, Border FX, Hyprforge).
+   that edited `hyprland.lua` left lines that outlived an uninstall.
 3. **Disabling or removing Tracery restores Omarchy's look.** Nothing keeps
-   applying after the plugin is gone. (Tricky Tiles' springs kept running
-   after `omarchy plugin remove`.) One exception, on purpose: while
+   applying after the plugin is gone. (Another plugin's springs kept
+   running after `omarchy plugin remove`.) One exception, on purpose: while
    Omarchy's reload guard holds reloads (an update in progress, or one that
    replaced Hyprland's binary), the undo waits for Hyprland's next reload
    rather than reload a compositor Omarchy is keeping still.

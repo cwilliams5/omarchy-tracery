@@ -29,11 +29,6 @@ Every option was loaded in Hyprland 0.56.2 with no config errors
 in its own JSON file and applies them from its service, but the Lua it
 generates should match what this produces.
 
-## `landscape.md`: what exists, and the lessons
-
-The marketplace plugins in this space, read in full on 2026-11-24, and why
-Tracery is built the way it is.
-
 ## The glow and titlebars
 
 - `glowshot.sh`: stages a screenshot in a disposable nested Hyprland (its
