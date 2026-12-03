@@ -1214,5 +1214,12 @@
     "find": "                visible: !!root.s && !root.s.floating.dim.same\n",
     "replace": "                visible: false\n",
     "why": "floating windows' own dim switch never shows"
+  },
+  {
+    "name": "r11-rig-stop-by-display",
+    "file": "media/make/rig.sh",
+    "find": "grep -qxF \"HOME=$home\" && echo \"$p\"",
+    "replace": "grep -qx \"WAYLAND_DISPLAY=$(source \"$state/env\"; echo \"$WAYLAND_DISPLAY\")\" && echo \"$p\"",
+    "why": "rig.sh stop picks the nested shell by Wayland display, which is the desktop's too (wayland-1): it ends the real desktop's shell"
   }
 ]

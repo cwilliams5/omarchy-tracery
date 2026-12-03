@@ -6,7 +6,7 @@ set -euo pipefail
 M=$(cd "$(dirname "$0")" && pwd)
 O=${MEDIA_OUT:-$XDG_RUNTIME_DIR/tracery-media}
 OUT=$M/..
-CAP=$HOME/.claude/skills/go-public/scripts/caption.sh
+CAP=$M/caption.sh
 THEMES=${THEMES:-ristretto hackerman catppuccin-latte ethereal}
 
 # The hero: the floating workspace's halos with Tracery's panel beside them

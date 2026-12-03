@@ -16,7 +16,7 @@ set -euo pipefail
 M=$(cd "$(dirname "$0")" && pwd)
 R=$M/rig.sh
 O=${MEDIA_OUT:-$XDG_RUNTIME_DIR/tracery-media}
-CAP=$HOME/.claude/skills/go-public/scripts/caption.sh
+CAP=$M/caption.sh
 mkdir -p "$O"
 H=$(source "$XDG_RUNTIME_DIR/tracery-nested-media/env" 2>/dev/null; echo "${NESTED_HOME:-}")
 CFG=$H/.config/omarchy/tracery.json
@@ -108,7 +108,7 @@ stage() { # workspace 1 tiled (three windows), 2 saved as floating (two)
   [[ $($R run hyprctl clients -j | jq '[.[] | select(.workspace.name == "2")] | length') -ge 2 ]] || {
     $R open com.mitchellh.ghostty 2; $R open nvim 2; }
   # Floating windows apart, as someone would place them.
-  local P=$HOME/.claude/skills/go-public/scripts/place-window.sh g n
+  local P=$M/place-window.sh g n
   g=$($R run hyprctl clients -j | jq -r '.[] | select(.workspace.name == "2" and .class == "com.mitchellh.ghostty") | .address' | head -1)
   n=$($R run hyprctl clients -j | jq -r '.[] | select(.workspace.name == "2" and .class == "nvim") | .address' | head -1)
   ws 2; settle 0.5
@@ -226,7 +226,7 @@ hero() { # the floating workspace's halos with the panel open on its Floating ta
   set_ floating.border.same false; set_ floating.border.width 3; set_ floating.border.colors '["accent"]'
   set_ floating.shadow.enabled true; set_ floating.shadow.range 40; set_ floating.shadow.colors '["accent"]'; set_ floating.shadow.opacity 0.7
   # The windows on the left two thirds: the panel takes the right.
-  local P=$HOME/.claude/skills/go-public/scripts/place-window.sh
+  local P=$M/place-window.sh
   ws 2; settle 1
   $R run bash "$P" "$(addr 2 com.mitchellh.ghostty)" 50 120 470 360 >/dev/null
   $R run bash "$P" "$(addr 2 nvim)" 240 330 450 380 >/dev/null

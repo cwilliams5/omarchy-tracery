@@ -6,15 +6,32 @@
 #   rig.sh start [theme]     rig.sh open DESKTOP-ID WORKSPACE
 #   rig.sh shot FILE         rig.sh fast FILE.jpg (a burst frame)
 #   rig.sh run CMD...        rig.sh tracery FN ARGS... (Tracery's IPC)
-#   rig.sh stop
-# Every command against it goes through the nested environment only.
+#   rig.sh stop              rig.sh pids (what stop would end, ending nothing)
+# Every command against it goes through the nested environment only, and
+# stop ends only processes whose HOME is the rig's scratch HOME.
 set -euo pipefail
 REPO=${REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}
 M=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 export TRACERY_NESTED=tracery-nested-media
 NESTED=$REPO/tests/nested.sh
-state=$XDG_RUNTIME_DIR/$TRACERY_NESTED
+state=${RIG_STATE:-$XDG_RUNTIME_DIR/$TRACERY_NESTED}
 nrun() { (source "$state/env" && timeout 20 "$@"); }
+# The rig's processes, found by their scratch HOME: never by command line
+# (the real desktop's shell runs the same command) and never by Wayland
+# display (a nested Hyprland takes the first free name in its own runtime
+# folder, wayland-1, the same name as the desktop's). Names limit it
+# (quickshell qs); none lists every process of the user with that HOME.
+scratch_pids() {
+  local home=$state/home p n list
+  [[ -d $home ]] || return 0
+  if (( $# )); then list=$(for n in "$@"; do pgrep -u "$UID" -x "$n"; done; true)
+  else list=$(pgrep -u "$UID" .); fi
+  for p in $list; do
+    [[ $p == "$$" || $p == "$BASHPID" ]] && continue
+    { tr '\0' '\n' < "/proc/$p/environ"; } 2>/dev/null | grep -qxF "HOME=$home" && echo "$p"
+  done
+  true
+}
 
 start() {
   local theme=${1:-tokyo-night}
@@ -127,22 +144,15 @@ case ${1:-} in
   tracery) shift; nrun omarchy-shell tracery "$@" ;;
   open) shift; open "$@" ;;
   stop)
-    # The nested shell: found by its Wayland display, never by its command
-    # line (the real desktop's shell runs the same command).
-    if [[ -f $state/env ]]; then
-      wl=$(source "$state/env"; echo "$WAYLAND_DISPLAY")
-      for p in $(pgrep -x quickshell; pgrep -x qs); do
-        { tr '\0' '\n' < "/proc/$p/environ"; } 2>/dev/null | grep -qx "WAYLAND_DISPLAY=$wl" && kill "$p" 2>/dev/null && echo "stopped nested shell $p"
-      done
-    fi
+    # The nested shell first (so its plugins stop while their Hyprland is
+    # still there), then the nested Hyprland, then anything it started
+    # that outlived it.
+    for p in $(scratch_pids quickshell qs); do kill "$p" 2>/dev/null && echo "stopped nested shell $p"; done
     "$NESTED" stop
-    # Anything the nested desktop started that outlived it: every process
-    # with the scratch HOME.
-    home=$state/home
-    for p in $(pgrep -u "$UID" .); do
-      [[ $p == "$$" ]] && continue
-      { tr '\0' '\n' < "/proc/$p/environ"; } 2>/dev/null | grep -qx "HOME=$home" && kill "$p" 2>/dev/null && echo "stopped leftover $p"
-    done
+    for p in $(scratch_pids); do kill "$p" 2>/dev/null && echo "stopped leftover $p"; done
     true ;;
-  *) echo "usage: rig.sh start [theme] | open ID WS | shot FILE | fast FILE | run CMD... | tracery FN... | stop" >&2; exit 2 ;;
+  pids)
+    for p in $(scratch_pids quickshell qs); do echo "shell $p"; done
+    for p in $(scratch_pids); do echo "any $p"; done ;;
+  *) echo "usage: rig.sh start [theme] | open ID WS | shot FILE | fast FILE | run CMD... | tracery FN... | stop | pids" >&2; exit 2 ;;
 esac
