@@ -215,6 +215,12 @@ test("a looknfeel.lua with a multi-line top-level return is refused too (R4-M1)"
   assert.strictEqual(L.add("local function f()\n  return 1\nend\nhl.config({})\n").ok, true)
 })
 
+test("a return anywhere in the last statement is refused, on one line with others too", () => {
+  for (const text of ["local M = {}; return M\n", "local M = {} return M\n", "local M = {}\n--[[\n]] return M\n", "x = 1\nlocal M = {}; return M -- the module\n"]) {
+    assert.strictEqual(L.add(text).ok, false, JSON.stringify(text))
+  }
+})
+
 test("an indented top-level return is refused too (R6-L3), and a file it adds to still compiles", () => {
   for (const text of ["local M = {}\nM.x = 1\n  return {\n    a = M.x,\n  }\n", "local x = 1\n  return x\n", "  return {\n  f = function() return 1 end,\n}\n"]) {
     assert.strictEqual(L.add(text).ok, false, JSON.stringify(text))
@@ -254,21 +260,25 @@ test("the line's Lua state counts each reload event it sees; the count carries a
 
 test("each Hyprland keeps its own folder: the line reads only its own marker, and the record goes there (R10-S-M1)", () => {
   // A second Hyprland of the same user (a nested one on the same config,
-  // another login) shares XDG_RUNTIME_DIR but not the signature.
+  // another login) shares XDG_RUNTIME_DIR but not the signature. Real-shaped
+  // signatures (<hash>_<seconds>_<random>): the underscores must pass the
+  // chunk's check.
+  const SIG_A = "b2a6a1d4c9e3f0e1a2b3c4d5e6f7a8b9c0d1e2f3_1796266003_123456789"
+  const SIG_B = "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c_1796266004_987654321"
   const rt = path.join(scratch, "inst" + (n++))
-  fs.mkdirSync(path.join(rt, "tracery/sigA"), { recursive: true })
-  fs.writeFileSync(path.join(rt, "tracery/sigA/running"), "1795762669320-715677086 " + shell.pid + "\n")
+  fs.mkdirSync(path.join(rt, "tracery/" + SIG_A), { recursive: true })
+  fs.writeFileSync(path.join(rt, "tracery/" + SIG_A + "/running"), "1795762669320-715677086 " + shell.pid + "\n")
   const look = lookFile(LOOK)
-  const mine = run(["dofile:" + OMARCHY_LOOK, "dofile:" + look], { HOME: home(), XDG_RUNTIME_DIR: rt, HYPRLAND_INSTANCE_SIGNATURE: "sigA" })
+  const mine = run(["dofile:" + OMARCHY_LOOK, "dofile:" + look], { HOME: home(), XDG_RUNTIME_DIR: rt, HYPRLAND_INSTANCE_SIGNATURE: SIG_A })
   assert.strictEqual(mine.tracery.loaded_by, "line")
-  assert.match(fs.readFileSync(path.join(rt, "tracery/sigA/state"), "utf8"), /^line /)
-  const other = run(["dofile:" + OMARCHY_LOOK, "dofile:" + look], { HOME: home(), XDG_RUNTIME_DIR: rt, HYPRLAND_INSTANCE_SIGNATURE: "sigB" })
+  assert.match(fs.readFileSync(path.join(rt, "tracery/" + SIG_A + "/state"), "utf8"), /^line /)
+  const other = run(["dofile:" + OMARCHY_LOOK, "dofile:" + look], { HOME: home(), XDG_RUNTIME_DIR: rt, HYPRLAND_INSTANCE_SIGNATURE: SIG_B })
   assert.strictEqual(other.tracery, undefined, "another Hyprland's line does nothing on this one's marker")
-  assert.strictEqual(fs.existsSync(path.join(rt, "tracery/sigB/state")) || fs.existsSync(path.join(rt, "tracery/state")), false)
+  assert.strictEqual(fs.existsSync(path.join(rt, "tracery/" + SIG_B + "/state")) || fs.existsSync(path.join(rt, "tracery/state")), false)
   // The service's eval in that Hyprland writes to the same folder.
-  run(["dofile:" + OMARCHY_LOOK, "eval:" + writeChunk(chunk(LOOK))], { HOME: home(), XDG_RUNTIME_DIR: rt, HYPRLAND_INSTANCE_SIGNATURE: "sigA" })
-  assert.match(fs.readFileSync(path.join(rt, "tracery/sigA/state"), "utf8"), /^plugin /)
-  assert.strictEqual(fs.existsSync(path.join(rt, "tracery/sigA/state.tmp")), false)
+  run(["dofile:" + OMARCHY_LOOK, "eval:" + writeChunk(chunk(LOOK))], { HOME: home(), XDG_RUNTIME_DIR: rt, HYPRLAND_INSTANCE_SIGNATURE: SIG_A })
+  assert.match(fs.readFileSync(path.join(rt, "tracery/" + SIG_A + "/state"), "utf8"), /^plugin /)
+  assert.strictEqual(fs.existsSync(path.join(rt, "tracery/" + SIG_A + "/state.tmp")), false)
 })
 
 test("the record is never rewritten in place: every writer writes a temporary file and renames it (R10-F4)", () => {

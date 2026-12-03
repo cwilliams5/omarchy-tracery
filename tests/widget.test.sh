@@ -216,6 +216,11 @@ check "the first arrow shows the cursor, on the first look" "$(wt keyMove 0 1)" 
 check "...arrows move it" "$(wt keyMove 1 0),$(wt keyMove 1 0)" "1,2"
 wt keyEnter >/dev/null; sleep 0.4
 check "...Enter wears the look under it" "$(file .look)" '"glide"'
+# Space: Omarchy's catcher sends activateRequested alone (R11, T1). (The
+# dropdown stays open after a look is worn, the cursor where it was.)
+check "...Space wears the look under it too" "$(wt keyMove 1 0),$(wt keyActivate >/dev/null; sleep 0.4; file .look)" '3,"lively"'
+# Back to Enter's look, the cursor on it, for the checks below.
+wt keyClose >/dev/null; wt openDropdown >/dev/null; wt keyMove 0 1 >/dev/null; wt keyMove 1 0 >/dev/null; wt keyMove 1 0 >/dev/null; wt keyEnter >/dev/null; sleep 0.4
 s0=$(st .summons); wt keyMove 0 1 >/dev/null; wt keyMove 0 1 >/dev/null; wt keyMove 0 1 >/dev/null; wt keyEnter >/dev/null; sleep 0.2
 check "...and past the looks, Enter on 'Open Tracery's panel' opens it" "$(( $(st .summons) - s0 ))" "1"
 check "Tab goes to the next bar panel, as Omarchy's do" "$(wt keyTab)" "1"

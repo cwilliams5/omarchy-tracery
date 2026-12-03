@@ -76,6 +76,10 @@ case "\$1" in
     fi
     exit 0 ;;
   eval)
+    # Tracery sends a dofile of its look file, never the look itself: the
+    # argument as given, then the file's text as the code Hyprland runs.
+    printf '%s\0' "\$2" >> "$dir/argv.bin"
+    case "\$2" in 'return dofile("'*'")') set -- eval "\$(cat "$dir/run/tracery/apply.lua" 2>/dev/null)" ;; esac
     printf '%s\0' "\$2" >> "$dir/evals.bin"; echo "hyprctl eval" >> "$dir/calls.txt"
     [ -e "$dir/hang" ] && sleep 30
     [ -e "$dir/slow" ] && sleep 1
@@ -132,9 +136,6 @@ ShellRoot {
   readonly property var svc: svcLoader.item
   ShellIpc {
     target: "tracery.test"
-    // A request hyprctl can't even start with (an argument over Linux's
-    // 128 KiB): the watchdog's way.
-    function sendUnstartable(): string { svc.send({ kind: "apply", code: "x".repeat(200000), look: "", empty: false, label: "applying (unstartable)" }); return "sent" }
     function state(): string {
       if (!svc) return JSON.stringify({ loaded: false })
       return JSON.stringify({ loaded: true, version: svc.version, state: svc.applyState, status: svc.statusText,
@@ -493,10 +494,21 @@ tt event openwindow >/dev/null; settle 0.6
 check "no shadow styled: a window opening costs no shadow check" "$(( $(calls 'hyprctl --batch') - b0 ))" "0"
 # A hyprctl that can't start (no "exited" from Quickshell): the watchdog
 # counts it as a failed request, and the next request still goes (R3-L2).
-tt sendUnstartable >/dev/null; settle 7.6
+# What fails to start is `timeout`, which every one of Tracery's helper
+# processes runs under: here a stand-in whose interpreter doesn't exist.
+unstartable() { printf '#!/nonexistent/sh\n' > "$dir/bin/timeout"; chmod +x "$dir/bin/timeout"; }
+startable() { rm -f "$dir/bin/timeout"; }
+unstartable; ipc apply >/dev/null; settle 7.6; startable
 check "a hyprctl that couldn't start: counted as failed, not left as applied" "$(st .state),$(st .status | cut -c1-14)" "error,hyprctl failed"
 n=$(evals); tt reloaded >/dev/null; settle 0.6
 check "...and the next request still goes" "$(( $(evals) - n )),$(st .state)" "1,applied"
+# The look reaches Hyprland as a file, never as an argument (R11): an app
+# class (a web app's holds its site) never shows in the process list.
+printf '{"motion": {"moves": "spring"}, "apps": [{"class": "chrome-intranet.example.com__-Default", "dim": false}]}\n' > "$cfg"; settle 0.9
+argv_last() { python3 -c 'import sys; d=open(sys.argv[1],"rb").read().split(b"\0"); print(d[-2].decode())' "$dir/argv.bin"; }
+check "the eval's argument is only a dofile of the look file; the look (with the class) is in the file" \
+  "$(argv_last | grep -c '^return dofile("'),$(argv_last | grep -c 'intranet'),$(last_eval | grep -c 'intranet')" "1,0,1"
+printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 0.9
 
 # A Hyprland without windowsMove (a rename): left out, and said once.
 printf '[[{"name":"global"},{"name":"windows"},{"name":"workspaces"}],[]]\n' > "$dir/reply-animations"
@@ -513,6 +525,8 @@ check "a Hyprland with every leaf: windowsMove is back" "$(last_eval | grep -c '
 # The running marker, for the menu row's when: (C7).
 marker="$dir/run/tracery/running"
 check "the running marker is there while the service runs" "$([ -s "$marker" ] && echo yes)" "yes"
+# Tracery's state folder holds copies of the user's files: private (R11).
+check "the state folder and its backups are private (0700)" "$(stat -c %a "$home/xdg-state/tracery" "$home/xdg-state/tracery/backups" | tr '\n' ' ')" "700 700 "
 
 # The opt-in Omarchy menu row: added only on request, removed byte for byte.
 menufile="$home/.config/omarchy/extensions/omarchy-menu.jsonc"
@@ -641,6 +655,50 @@ line_load "$sig"; tt reloaded >/dev/null; settle 1.7
 check "line remove: looknfeel.lua is byte for byte what it was" "$(ipc line remove),$(sleep 0.4; cmp -s "$dir/lnf-before" "$home/.config/hypr/looknfeel.lua" && echo same)" "removed,same"
 n=$(evals); tt reloaded >/dev/null; settle 0.4
 check "...and the reload that follows (no line to run) applies by eval: the last load's record isn't read as this one's (R4-L1)" "$(( $(evals) - n ))" "1"
+# Release review (R11): the folder made private again at start, backups
+# written first (no backup, no change), a change reported only once it's on
+# disk, and a line that breaks looknfeel.lua taken out again.
+lnf="$home/.config/hypr/looknfeel.lua"
+chmod 755 "$home/xdg-state/tracery" "$home/xdg-state/tracery/backups"
+tt service false >/dev/null; settle 1.2; tt service true >/dev/null; settle 1.2
+check "an open state folder (an earlier version's) is made private at start" "$(stat -c %a "$home/xdg-state/tracery" "$home/xdg-state/tracery/backups" | tr '\n' ' ')" "700 700 "
+chmod 500 "$home/xdg-state/tracery/backups"
+check "a backup that can't be made: line add refused, looknfeel.lua untouched" "$(ipc line add | cut -c1-11),$(cmp -s "$dir/lnf-before" "$lnf" && echo same)" "not changed,same"
+cp "$menufile" "$dir/menu-now"
+check "...and menu add refused, the menu file untouched" "$(ipc menu add | cut -c1-11),$(cmp -s "$dir/menu-now" "$menufile" && echo same)" "not changed,same"
+chmod 700 "$home/xdg-state/tracery/backups"
+chmod 555 "$home/.config/hypr"
+check "a looknfeel.lua that can't be saved: line add answers not changed, at once" "$(ipc line add | cut -c1-11),$(chmod 755 "$home/.config/hypr"; ipc line state)" "not changed,none"
+check "line add" "$(ipc line add)" "added"
+echo '["'"$lnf"':212: '"'"'<eof>'"'"' expected near '"'"'do'"'"'"]' > "$dir/config-errors"; t0=$(grep -c 'took its lines out' "$dir/calls.txt")
+tt reloaded >/dev/null; settle 0.8
+check "...an error naming looknfeel.lua at the next reload: the file is back as it was, and said" "$(cmp -s "$dir/lnf-before" "$lnf" && echo same),$(( $(grep -c 'took its lines out' "$dir/calls.txt") - t0 ))" "same,1"
+rm -f "$dir/config-errors"; tt reloaded >/dev/null; settle 0.6
+ipc line add >/dev/null; echo '-- mine' >> "$lnf"
+echo '["'"$lnf"':213: something"]' > "$dir/config-errors"
+tt reloaded >/dev/null; settle 0.8
+check "...but a file changed by hand since is left alone" "$(tail -1 "$lnf"),$(( $(grep -c 'took its lines out' "$dir/calls.txt") - t0 ))" "-- mine,1"
+cp "$dir/lnf-before" "$lnf"; rm -f "$dir/config-errors"; tt reloaded >/dev/null; settle 0.6
+ipc line add >/dev/null
+line_load "$sig"; tt reloaded >/dev/null; settle 0.6
+echo '["'"$lnf"':212: an error of its own"]' > "$dir/config-errors"
+tt reloaded >/dev/null; settle 0.8
+check "...and once a reload showed the line ran, a later error is never taken for its fault" "$(tail -1 "$lnf"),$(( $(grep -c 'took its lines out' "$dir/calls.txt") - t0 ))" "-- <<< tracery <<<,1"
+rm -f "$dir/config-errors"; tt reloaded >/dev/null; settle 0.6
+# Helpers that can't start are settled by their deadlines (R11): the
+# config-errors check after a reload the line didn't load...
+a0=$(grep -c 'applying (config reloaded)' "$dir/log.txt")
+unstartable; tt reloaded >/dev/null; settle 5.6; startable
+check "a config-errors check that couldn't start: after its deadline, applied as with none listed" "$(( $(grep -c 'applying (config reloaded)' "$dir/log.txt") - a0 ))" "1"
+settle 7; tt reloaded >/dev/null; settle 0.6
+ipc line remove >/dev/null; settle 0.4
+# ...and the state folder at start: a change that needs a backup waits for
+# it, then goes ahead once its deadline has passed.
+tt service false >/dev/null; settle 1.2; unstartable; tt service true >/dev/null; settle 0.8
+check "a state folder step that couldn't start: a change needing a backup isn't made meanwhile" "$(ipc line add | cut -c1-11),$(ipc line state)" "not changed,none"
+settle 7.2; startable
+check "...and after its deadline it goes ahead" "$(ipc line add)" "added"
+ipc line remove >/dev/null; settle 0.4; tt reloaded >/dev/null; settle 0.8
 # A state folder that can't be made (a file in its place): a reload that
 # takes something off is still sent, once, and the shell doesn't spin on
 # mkdir (R6-M1).

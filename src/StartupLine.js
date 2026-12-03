@@ -39,12 +39,15 @@ function state(text) {
 // Whether the file has a top-level `return` (a module that returns a
 // table): nothing may follow it, and a block appended after it stops the
 // whole file compiling (Hyprland then skips all of looknfeel.lua). Any
-// unindented line starting with `return`, or the file's last statement
-// starting with one, indented or not: from its last line back to where its
-// brackets open (a multi-line `return {` ... `}`). A `return` inside a
-// function is indented in any file a person wrote; one that isn't makes
-// this refuse, which is safe: `omarchy-shell tracery line text` prints the
-// lines to add by hand.
+// unindented line starting with `return`, or the word `return` anywhere in
+// the file's last statement, indented or not: from its last line back to
+// where its brackets open (a multi-line `return {` ... `}`, a
+// `local M = {}; return M` on one line). A `return` inside a function is
+// indented in any file a person wrote; one that isn't, or a last statement
+// that only mentions the word, makes this refuse, which is safe:
+// `omarchy-shell tracery line text` prints the lines to add by hand, and
+// the service takes the lines out again if Hyprland then lists an error in
+// the file.
 function endsInReturn(text) {
   var lines = String(text).split("\n")
   for (var j = 0; j < lines.length; j++) {
@@ -52,18 +55,20 @@ function endsInReturn(text) {
   }
   var depth = 0
   var started = false
+  var statement = ""
   for (var i = lines.length - 1; i >= 0; i--) {
     var line = lines[i].replace(/--.*$/, "").replace(/^\s+|\s+$/g, "")
     if (line === "" && !started) continue
     started = true
+    statement = line + "\n" + statement
     for (var k = line.length - 1; k >= 0; k--) {
       var c = line.charAt(k)
       if (c === "}" || c === ")" || c === "]") depth++
       else if (c === "{" || c === "(" || c === "[") depth--
     }
-    if (depth <= 0) return /^return\b/.test(line)
+    if (depth <= 0) return /\breturn\b/.test(statement)
   }
-  return false
+  return /\breturn\b/.test(statement)
 }
 
 function add(text) {

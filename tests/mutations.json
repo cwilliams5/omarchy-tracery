@@ -218,13 +218,6 @@
     "why": "the glow switches shadows on everywhere (rule 5, R1-T2)"
   },
   {
-    "name": "r1-no-padding",
-    "file": "src/Generator.js",
-    "find": "  if ((6 + text.length) % 1023 === 0) text += \" \"\n",
-    "replace": "",
-    "why": "a request of k*1023 bytes freezes Hyprland (R1-L1)"
-  },
-  {
     "name": "r1-unreachable-silent",
     "file": "src/Service.qml",
     "find": "      if (root.unreachable >= 3) root.notifyOnce(",
@@ -748,9 +741,9 @@
   {
     "name": "r6-folder-retry-loop",
     "file": "src/Service.qml",
-    "find": " && !request.folderTried) {",
-    "replace": ") {",
-    "why": "R6-M1: an uncreatable state folder spins mkdir for ever and the reload never goes"
+    "find": "    if (waiting) root.send(waiting)\n",
+    "replace": "",
+    "why": "a reload that waited for a state folder that can't be made is never sent (it waited for the folder once, R6-M1)"
   },
   {
     "name": "r6-look-file-unsaid",
@@ -762,8 +755,8 @@
   {
     "name": "r6-refused-reload-evals",
     "file": "src/Service.qml",
-    "find": "      if (errors.length === 0) {\n",
-    "replace": "      if (true) {\n",
+    "find": "    if (errors.length === 0) {\n",
+    "replace": "    if (true) {\n",
     "why": "R6-M2: a reload the line couldn't load past still gets an eval, emptying configerrors"
   },
   {
@@ -779,13 +772,6 @@
     "find": "    + \"[ -n \\\"$sp\\\" ] && [ ! -d \\\"/proc/$sp\\\" ] && exit 0; \"\n    // Nothing of Tracery's in Hyprland",
     "replace": "    // Nothing of Tracery's in Hyprland",
     "why": "R6-F2: a clean shell quit reloads Hyprland (a flash at every shell restart)"
-  },
-  {
-    "name": "r6-indented-return-added",
-    "file": "src/StartupLine.js",
-    "find": "    if (depth <= 0) return /^return\\b/.test(line)\n",
-    "replace": "    if (depth <= 0) return /^return\\b/.test(lines[i])\n",
-    "why": "R6-L3: an indented top-level return takes the block after it, and looknfeel.lua stops compiling"
   },
   {
     "name": "r6-borderless-dressed",
@@ -846,15 +832,15 @@
   {
     "name": "r7-app-unknown-dropped",
     "file": "src/Settings.js",
-    "find": "    for (var k in value[i]) if (own(value[i], k) && !own(field.item, k) && k !== \"__proto__\") item[k] = copy(value[i][k])\n",
+    "find": "    for (var k in value[i]) if (own(value[i], k) && !own(field.item, k)) setOwn(item, k, copy(value[i][k]))\n",
     "replace": "",
     "why": "R7-L2: an app edit from the panel drops the entry's unknown keys"
   },
   {
     "name": "r7-app-proto-copied",
     "file": "src/Settings.js",
-    "find": " && k !== \"__proto__\") item[k]",
-    "replace": ") item[k]",
+    "find": " setOwn(item, k, copy(value[i][k]))",
+    "replace": " item[k] = copy(value[i][k])",
     "why": "a hand-edited __proto__ in an app entry becomes its prototype"
   },
   {
@@ -1221,5 +1207,110 @@
     "find": "grep -qxF \"HOME=$home\" && echo \"$p\"",
     "replace": "grep -qx \"WAYLAND_DISPLAY=$(source \"$state/env\"; echo \"$WAYLAND_DISPLAY\")\" && echo \"$p\"",
     "why": "rig.sh stop picks the nested shell by Wayland display, which is the desktop's too (wayland-1): it ends the real desktop's shell"
+  },
+  {
+    "name": "r11-proto-top-dropped",
+    "file": "src/Settings.js",
+    "find": "    if (own(data, key) && key !== \"version\") setOwn(out, key, data[key])",
+    "replace": "    if (own(data, key) && key !== \"version\") out[key] = data[key]",
+    "why": "a top-level \"__proto__\" key in tracery.json is lost on the next save, though unknown keys are kept"
+  },
+  {
+    "name": "r11-sig-no-underscore",
+    "file": "src/Generator.js",
+    "find": "match(\\\"^[%w_]+$\\\")",
+    "replace": "match(\\\"^[%w]+$\\\")",
+    "why": "real instance signatures have underscores: the line and the chunk fall back to the shared folder and miss the service's marker"
+  },
+  {
+    "name": "r11-return-only-at-start",
+    "file": "src/StartupLine.js",
+    "find": "    if (depth <= 0) return /\\breturn\\b/.test(statement)",
+    "replace": "    if (depth <= 0) return /^return\\b/.test(line)",
+    "why": "a looknfeel.lua ending in 'local M = {}; return M' takes the block, which stops the whole file compiling"
+  },
+  {
+    "name": "r11-look-in-argv",
+    "file": "src/Service.qml",
+    "find": "argv = argv.concat([\"eval\", Generator.evalFile(root.applyPath)])",
+    "replace": "argv = argv.concat([\"eval\", request.code])",
+    "why": "the look (app classes, a web app's site among them) is a process argument again, readable by every account in /proc"
+  },
+  {
+    "name": "r11-state-folder-open",
+    "file": "src/Service.qml",
+    "find": "command: [\"timeout\", \"5\", \"sh\", \"-c\", \"umask 077 && mkdir -p -- \\\"$1/backups\\\" && chmod 700 -- \\\"$1\\\" \\\"$1/backups\\\"\", \"sh\", root.stateDir]",
+    "replace": "command: [\"timeout\", \"5\", \"sh\", \"-c\", \"mkdir -p -- \\\"$1/backups\\\"\", \"sh\", root.stateDir]",
+    "why": "the state folder and the backups of the user's files are readable by other accounts"
+  },
+  {
+    "name": "r11-line-backup-failure-ignored",
+    "file": "src/Service.qml",
+    "find": "    if (kept !== \"\") return \"not changed: \" + root.looknfeelPath + \": its backup couldn't be made (\" + kept + \")\"\n",
+    "replace": "",
+    "why": "looknfeel.lua is changed though its backup couldn't be made"
+  },
+  {
+    "name": "r11-menu-backup-failure-ignored",
+    "file": "src/Service.qml",
+    "find": "      if (kept !== \"\") return \"not changed: \" + root.menuPath + \": its backup couldn't be made (\" + kept + \")\"\n",
+    "replace": "",
+    "why": "the menu file is changed though its backup couldn't be made"
+  },
+  {
+    "name": "r11-line-save-failure-unreported",
+    "file": "src/Service.qml",
+    "find": "    if (looknfeelFile.failed !== \"\") return \"not changed: \" + root.looknfeelPath + \" couldn't be saved (\" + looknfeelFile.failed + \")\"\n",
+    "replace": "",
+    "why": "line add answers 'added' though looknfeel.lua couldn't be saved"
+  },
+  {
+    "name": "r11-no-rollback",
+    "file": "src/Service.qml",
+    "find": "    var added = root.lineAdded\n",
+    "replace": "    var added = null\n",
+    "why": "a startup line that stops looknfeel.lua compiling stays in it"
+  },
+  {
+    "name": "r11-rollback-over-hand-edit",
+    "file": "src/Service.qml",
+    "find": "    if (root.readLooknfeel() !== added.text) return false\n",
+    "replace": "",
+    "why": "the rollback overwrites a looknfeel.lua the user changed since Tracery's lines went in"
+  },
+  {
+    "name": "r11-line-ran-not-cleared",
+    "file": "src/Service.qml",
+    "find": "    if (lineSaw) root.lineAdded = null\n",
+    "replace": "",
+    "why": "an error long after the line loaded is taken for its fault, and the line taken out"
+  },
+  {
+    "name": "r11-errors-watchdog-missing",
+    "file": "src/Service.qml",
+    "find": "        configErrorsWatchdog.restart()\n",
+    "replace": "",
+    "why": "a config-errors check that can't start leaves the look unapplied after every reload"
+  },
+  {
+    "name": "r11-state-folder-watchdog-missing",
+    "file": "src/Service.qml",
+    "find": "    stateFolderWatchdog.start()\n",
+    "replace": "",
+    "why": "a state folder step that can't start blocks every backup, so line and menu changes are refused for good"
+  },
+  {
+    "name": "r11-backup-gate-skipped",
+    "file": "src/Service.qml",
+    "find": "    if (!root.stateFolderDone) return \"Tracery's backup folder isn't made yet; try again in a moment\"\n",
+    "replace": "",
+    "why": "a backup is written before its folder is made private"
+  },
+  {
+    "name": "r11-space-dead",
+    "file": "src/BarWidget.qml",
+    "find": "onActivateRequested: root.activateCursor()",
+    "replace": "onReturnRequested: root.activateCursor()",
+    "why": "Space in the dropdown does nothing (Omarchy's catcher sends activateRequested alone for Space)"
   }
 ]

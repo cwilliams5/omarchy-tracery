@@ -32,8 +32,12 @@ per Hyprland instance among them). Since then: floating windows can dim
 on their own (B5b), the mark drawn in QML (TraceryMark), the code moved to
 `src/`, and the E3 cost check. Going public as 1.0.0 (2026-12-02, the
 go-public skill): LICENSE (MIT), the README and its media (`media/`, shot
-in `media/make/`'s hidden Omarchy desktop) done; then reviews, the
-privacy scan and the marketplace.
+in `media/make/`'s hidden Omarchy desktop) done; the release review (round
+11: a correctness review and a prediction of the marketplace's review)
+found the media rig ending the desktop's shell and a handful of
+marketplace-style issues, all fixed (PLAN, "Release review"): the look now
+reaches Hyprland as a file, never as an argument; then the privacy scan
+and the marketplace.
 On the maintainer's machine Tracery replaced its prototype, the no-plugin
 "Motion playground" (`docs/research/playground/`), at A8 (2026-12-02),
 with the startup line and the menu row in place.
@@ -181,7 +185,8 @@ src/MenuRow.js       the Omarchy menu row: add/remove byte for byte (pure)
 tests/run            every test that needs no Hyprland (node + offscreen QML)
 tests/*.test.js      node tests (the Lua runs in lua5.5 against tests/lua/):
                      settings, generator, decoration, looks, panelmodel,
-                     menurow, startupline, static (rule 9 over the QML)
+                     menurow, startupline, static (rule 9 over the QML),
+                     rig (media/make/rig.sh ends only its own processes)
 tests/lua/           a stand-in for Hyprland's `hl` API (its options list is
                      generated from Hyprland's source), and its runner
 tests/service.test.sh  the real service offscreen, a stand-in hyprctl
@@ -191,7 +196,15 @@ tests/nested.sh      a private nested Hyprland with Omarchy's look
 tests/nested.test.sh the real service against it, end to end
 tests/panel.shot.sh  screenshots of the panel, drawn in the nested Hyprland
 tests/mutate.js      the mutation check (tests/mutations.json)
-README.md, CLAUDE.md, icon.svg (the app tile)
+README.md, CLAUDE.md, icon.svg (the app tile), preview.png (the
+                     marketplace card: a copy of media/hero.png)
+media/               the README's images; media/make/ the hidden Omarchy
+                     desktop that shoots them (rig.sh, shoot.sh, gif.py,
+                     compose.sh and their two helpers). rig.sh finds its
+                     processes by their scratch HOME, never by Wayland
+                     display: a nested Hyprland takes wayland-1, the
+                     desktop's name too (stopping by display once ended the
+                     real desktop's shell on every stop)
 branding/            logo kit: picked mark in framed/, alternatives/
 docs/PLAN.md         the development plan
 docs/research/       the prototype (playground/), the glow
@@ -355,8 +368,7 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   gone, reads its keys field in shell and then asks Hyprland itself. Window rules are exact: an unchanged
   one is left alone, a changed one asks for a reload (Hyprland appends a
   re-made rule's effects). Options are checked with `hl.get_config` and a
-  missing one skipped (rule 7); a request that would be a multiple of 1023
-  bytes gets a space.
+  missing one skipped (rule 7).
 - **`Service.qml`** sends one hyprctl at a time (latest wins, under
   `timeout 5`): the chunk on start, on every `configreloaded`, and when
   `tracery.json` settles (250 ms after a change). An empty look is never
@@ -397,8 +409,14 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   reads `hyprctl configerrors` (which leaves the list as it is) and says
   so if the config has errors: a refused reload keeps the old look.
   A hyprctl that can't start (Quickshell sends no "exited") is caught by a
-  7 s watchdog, and a look over 120 KB (one argument; Linux's limit is
-  128 KiB) is refused, not sent. Rule fingerprints are hashes.
+  7 s watchdog; the state folder step and the config-errors check have
+  deadlines of their own (a test makes `timeout` unstartable for each).
+  **The look goes to Hyprland as a file, never as an argument:** written,
+  blocking, to `apply.lua` in the instance's runtime folder just before
+  `hyprctl eval 'return dofile("...")'` (`Generator.evalFile`), since every
+  account can read a process's arguments in /proc and app classes (a web
+  app's holds its site) are in the look. One hyprctl at a time, so the file
+  isn't rewritten while Hyprland reads it. Rule fingerprints are hashes.
 - **Undo is a config reload**, measured 2026-11-25 in nested Hyprland: a
   reload takes 12-19 ms there (a near-empty config: a lower bound) and
   restores Omarchy's values exactly, including each leaf's "inherits from
@@ -472,7 +490,17 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
 - **The panel and the widget** edit `tracery.json` only through the
   service (`setSetting`, `wearLook`, `setIcon`), so every change gets the
   same checks as a hand edit or the command line; the menu file and
-  `looknfeel.lua` only through `setMenuRow` and `setStartupLine`.
+  `looknfeel.lua` only through `setMenuRow` and `setStartupLine`. Each
+  writes its backup first (blocking) and makes no change when the backup
+  can't be made; its own write blocks too, so "added" or "removed" means
+  on disk, and a failed save is the answer ("not changed: ..."), not a
+  notification after. A line just added is checked at the next reload: if
+  the line didn't run there and Hyprland lists an error naming
+  `looknfeel.lua`, the file goes back to what it was (only while it's
+  still exactly as Tracery wrote it), said once; a reload the line ran in,
+  or one with no errors, ends the check. `StartupLine.js` refuses a file
+  whose last statement contains the word `return` at all (a `return` hidden
+  in a string can still slip past: the check after the reload catches it).
 - **Notices said once** are remembered in `Registry.js` (a `.pragma
   library`, one per shell), not in the service: Omarchy remakes every
   plugin's service whenever any plugin folder changes, and a notice kept
@@ -508,11 +536,18 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   before each save finds the last save on disk: with asynchronous writes a
   second save straight after a first found the old text and reverted the
   first.
+- **The state folder** (`~/.local/state/tracery/`, with `backups/`: copies
+  of the user's files) is made private (0700) at start, before anything is
+  written in it, and made private again if an earlier version left it
+  open: one `sh` under `timeout` and a deadline. look.lua's writes, the
+  backups and a look's copy of one's own settings wait for its outcome,
+  once. (FileView makes missing parent folders on write, 0755, so nothing
+  may be written there before that step.)
 - **`look.lua` has one writer** (a blocking file write, so the emptied file
-  is in place before the reload that follows it; its folder is made
-  at start, and that reload waits for it, once: a folder that can't be
-  made holds no look.lua, so the reload goes anyway; with the line in
-  place, a look file that can't be written is said once); the running
+  is in place before the reload that follows it; that reload waits for the
+  state folder step, once: a folder that can't be made holds no look.lua,
+  so the reload goes anyway; with the line in place, a look file that
+  can't be written is said once); the running
   marker is written and removed under `flock` on the runtime folder's
   lock, since a plugin reload runs the old copy's teardown and the new
   copy's start at once.
@@ -623,16 +658,17 @@ Qt 6.12, 2026-11-24.
   else wipes those runtime values. `omarchy update` restarts the shell when
   migrations are pending.
 - **A request spanning two socket buffers** may end at a short read
-  (`HyprCtl.cpp` stops at any read shorter than its buffer; unverified):
-  typical looks are one buffer (6-8 KB); a huge app list could be cut,
-  which Hyprland would refuse as a syntax error (notified, rolled back),
-  never run in part.
+  (`HyprCtl.cpp` stops at any read shorter than its buffer; unverified).
+  Tracery's requests are short (a `dofile` of its look file), so it can't
+  happen to them.
 - **Hyprland reads a hyprctl request in 1023-byte reads** on a blocking
   socket and reads again after a full one (`HyprCtl.cpp`), so a request of
   exactly k * 1023 bytes blocks Hyprland's main loop until the client gives
-  up (hyprctl's own read timeout is 5 s). The request is `"/eval " + code`.
-  Sash, Transom, Latch and Kumiko send variable-length Lua too. Cody may
-  want to report it upstream (in his own words).
+  up (hyprctl's own read timeout is 5 s). Tracery's request is a `dofile`
+  of about 100 bytes, far from it (until 1.0.0 the chunk itself was the
+  request, padded with a space when it would land there). Sash, Transom,
+  Latch and Kumiko send variable-length Lua. Cody may want to report it
+  upstream (in his own words).
 - **Any `eval` or `repl` empties `hyprctl configerrors`**
   (`ConfigManager::eval` clears `m_errors`; verified in nested Hyprland
   2026-11-25). The red error bar is drawn once at load and stays, but a

@@ -298,6 +298,7 @@ Item {
       return data[k] !== null && typeof data[k] === "object" && Object.keys(data[k]).length > 0
     })
     if (own && root.settingsError === "" && Looks.byId(id)) {
+      if (!root.stateFolderDone) return "not saved: Tracery's folder for the copy of your own settings isn't made yet; try again in a moment"
       ownCopy.failed = ""
       root.freshPath(ownCopy, root.backupDir + "/tracery.json")
       ownCopy.setText(root.memoryText)
@@ -361,7 +362,6 @@ Item {
   property string lookPending: ""
   // The one writer of look.lua. Writes block (a small file), so a write is
   // in place before anything that follows it, a reload above all.
-  property bool lookFolderReady: false
   FileView {
     id: lookFileView
     printErrors: false
@@ -371,27 +371,42 @@ Item {
       root.lookFileFailed(FileViewError.toString(error))
     }
   }
+  // Tracery's state folder (look.lua, and backups/ with copies of the
+  // user's files), made private (0700) at start, before anything is written
+  // in it, and made private again if an earlier version left it open. One
+  // step under a deadline (a process that can't start sends no "exited"):
+  // writes into it wait for its outcome once, whatever it is.
+  readonly property string stateDir: root.lookPath.replace(/\/[^\/]*$/, "")
+  property bool stateFolderDone: false
   Process {
-    id: lookFolder
-    command: ["mkdir", "-p", root.lookPath.replace(/\/[^\/]*$/, "")]
-    onExited: function(exitCode) {
-      root.lookFolderReady = exitCode === 0
-      if (exitCode !== 0) root.lookFileFailed("its folder couldn't be made")
-      var text = root.lookPending
-      root.lookPending = ""
-      if (text !== "") {
-        root.freshPath(lookFileView, root.lookPath)
-        lookFileView.setText(text)
-      }
-      // Tried once: a folder that can't be made holds no look.lua for the
-      // line to load, so the reload goes anyway.
-      var waiting = root.reloadAfterFolder
-      root.reloadAfterFolder = null
-      if (waiting) {
-        waiting.folderTried = true
-        root.send(waiting)
-      }
+    id: stateFolder
+    command: ["timeout", "5", "sh", "-c", "umask 077 && mkdir -p -- \"$1/backups\" && chmod 700 -- \"$1\" \"$1/backups\"", "sh", root.stateDir]
+    onExited: function(exitCode) { root.stateFolderSettled(exitCode === 0) }
+  }
+  Timer {
+    id: stateFolderWatchdog
+    interval: 7000
+    onTriggered: root.stateFolderSettled(false)
+  }
+  function stateFolderSettled(ok) {
+    if (root.stateFolderDone) return
+    root.stateFolderDone = true
+    stateFolderWatchdog.stop()
+    if (!ok) {
+      console.warn("tracery: couldn't make " + root.stateDir + " private (0700)")
+      root.lookFileFailed("its folder couldn't be made")
     }
+    var text = root.lookPending
+    root.lookPending = ""
+    if (text !== "") {
+      root.freshPath(lookFileView, root.lookPath)
+      lookFileView.setText(text)
+    }
+    // Tried once: a folder that can't be made holds no look.lua for the
+    // line to load, so the reload goes anyway.
+    var waiting = root.reloadAfterFolder
+    root.reloadAfterFolder = null
+    if (waiting) root.send(waiting)
   }
   // Said once, and only with the line in place (without it, look.lua is
   // never read): the line may load an older look at the next reload.
@@ -421,7 +436,7 @@ Item {
   function writeLookFile(text) {
     if (!text || text === root.lookWritten) return
     root.lookWritten = text
-    if (root.lookFolderReady && !lookFolder.running) {
+    if (root.stateFolderDone) {
       root.freshPath(lookFileView, root.lookPath)
       lookFileView.setText(text)
       return
@@ -429,7 +444,6 @@ Item {
     // Its folder first (once): until then there's no look.lua for the line
     // to load, old or new.
     root.lookPending = text
-    if (!lookFolder.running) lookFolder.running = true
   }
 
   // The line itself, in looknfeel.lua (StartupLine.js): added or removed
@@ -445,40 +459,31 @@ Item {
     // never taken for an empty one.
     property int readError: -1
     onLoadFailed: function(error) { readError = error }
-    onSaveFailed: function(error) {
-      root.notify("Tracery couldn't change looknfeel.lua", root.looknfeelPath + " couldn't be saved (" + FileViewError.toString(error) + ").")
-    }
+    // Writes block, so a change is reported only once it's on disk.
+    blockWrites: true
+    property string failed: ""
+    onSaveFailed: function(error) { failed = FileViewError.toString(error) }
   }
   FileView {
     id: backupView
     printErrors: false
     blockWrites: true
-    onSaveFailed: function(error) {
-      console.warn("tracery: couldn't keep a backup in " + root.backupDir + " (" + FileViewError.toString(error) + ")")
-      root.notifyOnce("backup", "Tracery couldn't keep a backup", "The file before Tracery's change couldn't be kept in " + root.backupDir + " (" + FileViewError.toString(error) + ").")
-    }
+    property string failed: ""
+    onSaveFailed: function(error) { failed = FileViewError.toString(error) }
   }
   // The file as it was before Tracery's last change to it, kept in
   // ~/.local/state/tracery/backups/ (never next to the user's config, where
-  // it would be clutter a dotfile manager picks up). Written once its
-  // folder exists.
-  readonly property string backupDir: root.lookPath.replace(/\/[^\/]*$/, "") + "/backups"
-  property var backupPending: []
-  Process {
-    id: backupFolder
-    command: ["mkdir", "-p", root.backupDir]
-    onExited: {
-      var list = root.backupPending
-      root.backupPending = []
-      for (var i = 0; i < list.length; i++) {
-        root.freshPath(backupView, root.backupDir + "/" + list[i].name)
-        backupView.setText(list[i].text)
-      }
-    }
-  }
+  // it would be clutter a dotfile manager picks up). Written first, before
+  // the change, blocking: "" when it's on disk, else why not (and then the
+  // change isn't made).
+  readonly property string backupDir: root.stateDir + "/backups"
   function backup(name, text) {
-    root.backupPending = root.backupPending.concat([{ name: name, text: text }])
-    if (!backupFolder.running) backupFolder.running = true
+    if (!root.stateFolderDone) return "Tracery's backup folder isn't made yet; try again in a moment"
+    backupView.failed = ""
+    root.freshPath(backupView, root.backupDir + "/" + name)
+    backupView.setText(text)
+    if (backupView.failed !== "") console.warn("tracery: couldn't keep a backup in " + root.backupDir + " (" + backupView.failed + ")")
+    return backupView.failed
   }
   // looknfeel.lua's text; null when there's none; undefined when it can't
   // be read (then nothing is written to it).
@@ -502,13 +507,43 @@ Item {
     var result = on ? StartupLine.add(text) : StartupLine.remove(text)
     if (!result.ok) return "not changed: " + root.looknfeelPath + ": " + result.why
     if (!result.changed) return on ? "already there" : "not there"
+    var kept = root.backup("looknfeel.lua", text)
+    if (kept !== "") return "not changed: " + root.looknfeelPath + ": its backup couldn't be made (" + kept + ")"
     // The look file first (the last look Hyprland took), so the line finds
     // it when Hyprland reloads on the save.
     root.writeLookFile(root.lastGoodLook)
-    root.backup("looknfeel.lua", text)
+    looknfeelFile.failed = ""
     looknfeelFile.setText(result.text)
+    if (looknfeelFile.failed !== "") return "not changed: " + root.looknfeelPath + " couldn't be saved (" + looknfeelFile.failed + ")"
     console.log("tracery: " + (on ? "added" : "removed") + " the startup line in " + root.looknfeelPath)
+    // Added: checked at Hyprland's next reload, and taken out again if
+    // Hyprland then lists an error in looknfeel.lua (lineAddedCheck).
+    root.lineAdded = on ? { text: result.text, before: text } : null
     return on ? "added" : "removed"
+  }
+  // The line just added, until a reload shows looknfeel.lua still loads:
+  // { text: the file as Tracery wrote it, before: the file before }.
+  property var lineAdded: null
+  // After a reload with errors listed: when the line was just added, the
+  // file is still exactly as Tracery wrote it and an error names
+  // looknfeel.lua, the file goes back to what it was (Hyprland then reloads
+  // it on its own). True when it did.
+  function lineAddedCheck(errors) {
+    var added = root.lineAdded
+    if (!added) return false
+    root.lineAdded = null
+    var named = errors.filter(function(e) { return e.indexOf("looknfeel.lua") !== -1 })
+    if (named.length === 0) return false
+    if (root.readLooknfeel() !== added.text) return false
+    looknfeelFile.failed = ""
+    looknfeelFile.setText(added.before)
+    if (looknfeelFile.failed !== "") {
+      root.notify("Tracery couldn't take its lines out of looknfeel.lua", "Hyprland lists an error in " + root.looknfeelPath + " since Tracery's lines went in, and putting the file back failed (" + looknfeelFile.failed + "). Its copy from before is in " + root.backupDir + ".")
+      return false
+    }
+    console.warn("tracery: took the startup line out of " + root.looknfeelPath + " again: " + named[0])
+    root.notify("Tracery took its lines out of looknfeel.lua", "Hyprland listed an error in " + root.looknfeelPath + " once they went in (" + named[0] + "), so the file is back as it was. Tracery still applies your look without them.")
+    return true
   }
 
   function applyLook(reason) {
@@ -554,16 +589,6 @@ Item {
       standIn = true
       reason += ", the last look that worked"
     }
-    // Sent as one argument, which Linux limits to 128 KiB: a look that big
-    // (the settings' own limits keep looks far below it) is refused, not
-    // sent.
-    if (code.length > Generator.MAX_CHUNK) {
-      root.applyState = "error"
-      root.statusText = "the look is too big to send (" + Math.round(code.length / 1024) + " KB: fewer or shorter app classes)"
-      console.warn("tracery: " + root.statusText)
-      root.notifyOnce("apply too big", "Tracery couldn't apply your look", "It's " + root.statusText + ".")
-      return
-    }
     var look = standIn ? root.lastGoodLook : Generator.lookFile(root.settings, { version: root.version, leaves: root.leaves })
     root.send({ kind: "apply", code: code, look: look, empty: empty, label: "applying (" + reason + ")" })
   }
@@ -577,10 +602,9 @@ Item {
   function send(request) {
     // A reload that empties the line's file waits for this copy to have
     // made that file's folder, so the line can't load the old look.
-    if (request.kind === "reload" && typeof request.lookText === "string" && !root.lookFolderReady && !request.folderTried) {
+    if (request.kind === "reload" && typeof request.lookText === "string" && !root.stateFolderDone) {
       root.reloadAfterFolder = request
       root.writeLookFile(request.lookText)
-      if (!lookFolder.running) lookFolder.running = true
       return
     }
     if (hyprctl.running) {
@@ -590,7 +614,31 @@ Item {
     root.running = request
     if (request.label) console.log("tracery: " + request.label)
     var argv = ["timeout", "5", "hyprctl"]
-    if (request.kind === "apply") argv = argv.concat(["eval", request.code])
+    if (request.kind === "apply") {
+      // The look goes to Hyprland as a file it loads, never as an argument
+      // (every account can read a process's arguments in /proc, and app
+      // classes are in the look): written, blocking, into this Hyprland's
+      // own runtime folder ($XDG_RUNTIME_DIR is private) just before the
+      // eval. One hyprctl at a time, so it isn't rewritten while Hyprland
+      // reads it.
+      applyFile.failed = ""
+      root.freshPath(applyFile, root.applyPath)
+      applyFile.setText(request.code)
+      if (applyFile.failed !== "") {
+        root.running = null
+        root.applyState = "error"
+        root.statusText = "couldn't write the look for Hyprland to " + root.applyPath + " (" + applyFile.failed + ")"
+        console.warn("tracery: " + root.statusText)
+        root.notifyOnce("apply file", "Tracery couldn't apply your look", root.statusText + ".")
+        if (root.queued) {
+          var next = root.queued
+          root.queued = null
+          root.send(next)
+        }
+        return
+      }
+      argv = argv.concat(["eval", Generator.evalFile(root.applyPath)])
+    }
     else if (request.kind === "reload") {
       argv = ["sh", "-c", root.guardedReload, "sh"]
       // A reload to take things off: the startup line's file is emptied
@@ -645,7 +693,7 @@ Item {
     "if sh -c '" + root.reloadHeld.replace(/'/g, "'\\''") + "'; then echo held; exit 0; fi; exec timeout 5 hyprctl reload"
 
   // What Hyprland loaded, as the chunk recorded it on its last run (by
-  // eval or by the startup line) in $XDG_RUNTIME_DIR/tracery/state:
+  // eval or by the startup line) in $XDG_RUNTIME_DIR/tracery/<instance>/state:
   //   <by> <sig> <keys> <events> <time> <ok|error>
   //   <the status in words>
   // (events: how many reload events a Lua state with the line's look has
@@ -940,6 +988,8 @@ Item {
     var look = root.hyprlandLook()
     var lineSaw = look !== null && look.events > root.seenEvents
     if (lineSaw) root.seenEvents++
+    // The line ran: a line just added loads.
+    if (lineSaw) root.lineAdded = null
     // The current look was in: nothing to send (no eval, so Hyprland's list
     // of config errors stays as it was).
     if (root.settings !== null && lineSaw && look.ok && look.sig === Generator.lookSig(root.settings, { version: root.version, leaves: root.leaves })) {
@@ -962,7 +1012,11 @@ Item {
     // (Only the block as Tracery wrote it: one changed by hand, perhaps
     // commented out, may never run, and is treated as no line.)
     if (!lineSaw && root.startupLineState() === "ours") {
-      if (!configErrorsCheck.running) configErrorsCheck.running = true
+      if (!configErrorsCheck.running && !configErrorsWatchdog.running) {
+        configErrorsCheck.settled = false
+        configErrorsCheck.running = true
+        configErrorsWatchdog.restart()
+      }
       return
     }
     root.applyLook("config reloaded")
@@ -971,21 +1025,35 @@ Item {
     id: configErrorsCheck
     command: ["timeout", "3", "hyprctl", "-j", "configerrors"]
     stdout: StdioCollector { id: configErrorsOut }
-    onExited: {
-      var errors = []
-      try {
-        errors = JSON.parse(String(configErrorsOut.text || "")).filter(function(e) { return typeof e === "string" && e.trim() !== "" })
-      } catch (e) {
-        errors = []
-      }
-      if (errors.length === 0) {
-        root.applyLook("config reloaded")
-        return
-      }
-      console.log("tracery: Hyprland's config has errors and the startup line didn't run; waiting for a reload that works")
-      root.applyState = "waiting"
-      root.statusText = "Hyprland's config has errors (hyprctl configerrors), so the startup line didn't run: Tracery waits for a reload that works and leaves the errors listed"
+    property bool settled: true
+    onExited: root.configErrorsRead(String(configErrorsOut.text || ""))
+  }
+  // A hyprctl that can't start sends no "exited": after the deadline the
+  // list counts as read empty (as a hyprctl that timed out does).
+  Timer {
+    id: configErrorsWatchdog
+    interval: 5000
+    onTriggered: root.configErrorsRead("")
+  }
+  function configErrorsRead(text) {
+    if (configErrorsCheck.settled) return
+    configErrorsCheck.settled = true
+    configErrorsWatchdog.stop()
+    var errors = []
+    try {
+      errors = JSON.parse(text).filter(function(e) { return typeof e === "string" && e.trim() !== "" })
+    } catch (e) {
+      errors = []
     }
+    if (errors.length === 0) {
+      root.lineAdded = null
+      root.applyLook("config reloaded")
+      return
+    }
+    if (root.lineAddedCheck(errors)) return
+    console.log("tracery: Hyprland's config has errors and the startup line didn't run; waiting for a reload that works")
+    root.applyState = "waiting"
+    root.statusText = "Hyprland's config has errors (hyprctl configerrors), so the startup line didn't run: Tracery waits for a reload that works and leaves the errors listed"
   }
 
   // Opens the panel through Omarchy's shell (a plugin may summon its own).
@@ -1064,6 +1132,15 @@ Item {
   // same user, a nested one or another login, keeps its marker, record and
   // lock apart from this one's.
   readonly property string instance: /^[A-Za-z0-9_]+$/.test(Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE") || "") ? Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE") : ""
+  // The look as Hyprland loads it for `hyprctl eval` (send()).
+  readonly property string applyPath: root.runDir + "/apply.lua"
+  FileView {
+    id: applyFile
+    blockWrites: true
+    printErrors: false
+    property string failed: ""
+    onSaveFailed: function(error) { failed = FileViewError.toString(error) }
+  }
   readonly property string runDir: (Quickshell.env("XDG_RUNTIME_DIR") || (Quickshell.env("HOME") + "/.cache")) + "/tracery" + (root.instance !== "" ? "/" + root.instance : "")
   readonly property string runToken: String(Date.now()) + "-" + Math.floor(Math.random() * 1e9)
   // The marker holds the token and the shell's own pid ($PPID of this
@@ -1089,24 +1166,12 @@ Item {
     printErrors: false
     property int readError: -1
     onLoadFailed: function(error) { readError = error }
-    property string pendingWhat: ""
-    onSaved: console.log("tracery: Omarchy menu: " + pendingWhat)
-    onSaveFailed: function(error) {
-      console.warn("tracery: Omarchy menu: couldn't save " + root.menuPath + " (" + FileViewError.toString(error) + ")")
-      root.notify("Tracery couldn't change the Omarchy menu", root.menuPath + " couldn't be saved (" + FileViewError.toString(error) + ").")
-    }
-  }
-  // A first row with no menu file: its folder may not exist yet. The write
-  // waits for mkdir.
-  property string menuPending: ""
-  Process {
-    id: menuFolder
-    command: ["mkdir", "-p", root.menuPath.replace(/\/[^\/]*$/, "")]
-    onExited: {
-      var text = root.menuPending
-      root.menuPending = ""
-      if (text !== "") menuFile.setText(text)
-    }
+    // Writes block, so a change is reported only once it's on disk (and a
+    // first row with no menu file makes its folder: FileView makes missing
+    // folders on write).
+    blockWrites: true
+    property string failed: ""
+    onSaveFailed: function(error) { failed = FileViewError.toString(error) }
   }
 
   // The menu file's text; null when there's none; undefined when it can't
@@ -1135,15 +1200,19 @@ Item {
     var result = on ? MenuRow.add(text) : MenuRow.remove(text)
     if (!result.ok) return "not changed: " + root.menuPath + ": " + result.why
     if (!result.changed) return on ? "already there" : "not there"
-    // A copy of the file as it was goes to ~/.local/state/tracery/backups/.
-    menuFile.pendingWhat = on ? "added Appearance > Tracery" : "removed Appearance > Tracery"
-    if (text === null) {
-      root.menuPending = result.text
-      menuFolder.running = true
-      return "added"
+    // A copy of the file as it was goes to ~/.local/state/tracery/backups/
+    // first (none when there was no file).
+    if (text !== null) {
+      var kept = root.backup("omarchy-menu.jsonc", text)
+      if (kept !== "") return "not changed: " + root.menuPath + ": its backup couldn't be made (" + kept + ")"
     }
-    root.backup("omarchy-menu.jsonc", text)
+    menuFile.failed = ""
     menuFile.setText(result.text)
+    if (menuFile.failed !== "") {
+      console.warn("tracery: Omarchy menu: couldn't save " + root.menuPath + " (" + menuFile.failed + ")")
+      return "not changed: " + root.menuPath + " couldn't be saved (" + menuFile.failed + ")"
+    }
+    console.log("tracery: Omarchy menu: " + (on ? "added" : "removed") + " Appearance > Tracery")
     return on ? "added" : "removed"
   }
 
@@ -1222,11 +1291,10 @@ Item {
     if (look !== null) root.seenEvents = look.events
     Registry.service = root
     root.markRunning()
-    // look.lua's folder now, so its first write never waits on it; and the
-    // backups' folder, so a look's copy of one's own settings can be made
-    // at once.
-    if (!lookFolder.running) lookFolder.running = true
-    if (!backupFolder.running) backupFolder.running = true
+    // The state folder now, private, so look.lua's first write and a
+    // look's copy of one's own settings never wait on it.
+    stateFolder.running = true
+    stateFolderWatchdog.start()
     root.send({ kind: "leaves" })
   }
 

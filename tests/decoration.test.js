@@ -330,27 +330,26 @@ test("the apps list in tracery.json: bad entries left out and said, withChange r
   assert.strictEqual(S.withChange({}, "apps", [{ class: "a\rb" }]).ok, false)
 })
 
-// --- Hyprland's 1023-byte read (R1-L1) ---------------------------------------------------------
+// --- What hyprctl is given (R11; was the 1023-byte padding, R1-L1) ----------------------------
 
-test("no chunk is sent at a multiple of 1023 bytes (Hyprland would wait for more and freeze)", () => {
-  // The request is "/eval " and the chunk; app classes make its length
-  // anything, so sweep them, with a few looks around them. Two apps'
-  // classes (up to 128 characters each) span about 255 bytes, and each
-  // further app adds about 200, so the sweep covers every length modulo
-  // 1023: the boundary is reached whatever length the rest of the chunk has.
-  const bases = [S.defaults(), look({ "motion.moves": "spring", "tiled.glow.enabled": true }), look({ "tiled.border.enabled": true, "floating.border.same": false })]
-  let hits = 0
-  for (const base of bases) {
-    for (let k = 2; k <= 9; k++) for (const second of [1, 64, 128]) for (let n = 1; n <= 128; n++) {
-      const s = JSON.parse(JSON.stringify(base))
-      s.apps = Array.from({ length: k }, (_, i) => ({ class: "x".repeat(i === 0 ? n : i === 1 ? second : 1), open: i % 2 ? "same" : "fade", animate: true, dim: false }))
-      const text = G.chunk(s, { version: "0.1.0" })
-      assert.notStrictEqual((6 + Buffer.byteLength(text)) % 1023, 0, k + " apps, class of " + n)
-      assert.strictEqual(Buffer.byteLength(text), text.length, "ASCII only")
-      if ((6 + text.length - 1) % 1023 === 0 && text.endsWith(" ")) hits++
-    }
-  }
-  assert.ok(hits > 0, "the sweep reached the boundary at least once (so the padding was tested)")
+test("hyprctl is given only a dofile of the look file: short, one length, no look in it, and Hyprland runs the file", () => {
+  const dir = home()
+  const file = path.join(dir, "apply.lua")
+  const s = JSON.parse(JSON.stringify(look({ "motion.moves": "spring", "tiled.glow.enabled": true })))
+  s.apps = [{ class: "chrome-intranet.example.com__-Default", open: "fade", animate: true, dim: false }]
+  require("fs").writeFileSync(file, chunk(s))
+  const request = G.evalFile(file)
+  assert.match(request, /^return dofile\("[^"]*"\)$/)
+  assert.ok(!request.includes("intranet"), "the look isn't in the request")
+  // Far from Hyprland's 1023-byte read (a request of exactly k * 1023 bytes
+  // waits for more), and no hyprctl routing name ("/dispatch"...): its
+  // slashes are escapes.
+  assert.ok(6 + request.length < 1023, String(request.length))
+  assert.ok(!request.includes("/"))
+  const r = run(["dofile:" + OMARCHY_LOOK, "eval:" + writeChunk(request)], { HOME: dir })
+  assert.deepStrictEqual(r.errors, [])
+  assert.strictEqual(r.rules["tracery-app-0"].match.class, G.classPattern(s.apps[0].class), "the file ran")
+  assert.strictEqual(r.tracery.loaded_by, "plugin")
 })
 
 test("the glow takes the theme's own gradient angle (not a fixed 45)", () => {
@@ -386,7 +385,7 @@ test("a Hyprland whose version can't be read: steps that need a newer one are le
   assert.match(r.tracery.status, /rule:floating-glow \(needs Hyprland 0\.57\.0\)/)
 })
 
-test("the largest look the settings allow stays well inside one hyprctl argument (R3-L2)", () => {
+test("the largest look the settings allow stays small, and Hyprland takes it (R3-L2)", () => {
   // 50 apps, each class 128 characters of three-byte UTF-8 (12 bytes of
   // escapes per character), each with every per-app effect.
   const s = JSON.parse(JSON.stringify(look({ "motion.moves": "spring", "tiled.glow.enabled": true, "tiled.border.enabled": true, "tiled.dim.enabled": true,
@@ -394,7 +393,8 @@ test("the largest look the settings allow stays well inside one hyprctl argument
   s.apps = []
   for (let i = 0; i < 50; i++) s.apps.push({ class: String.fromCharCode(0x4e00 + i).repeat(128), open: "fade", animate: false, dim: false })
   const text = G.chunk(s, { version: "0.1.0" })
-  assert.ok(text.length < G.MAX_CHUNK, String(text.length))
+  // (A file Hyprland loads, so no argument limit; still well under 128 KiB.)
+  assert.ok(text.length < 128 * 1024, String(text.length))
   // Each rule is in it once: its fingerprint is a hash, not a second copy.
   assert.strictEqual(text.split(G.luaString(s.apps[7].class)).length - 1, 1)
   const r = run(["dofile:" + OMARCHY_LOOK, "eval:" + writeChunk(text)], { HOME: home() })

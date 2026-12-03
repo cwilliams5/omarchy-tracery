@@ -234,7 +234,10 @@ for _ in $(seq 1 60); do [ "$(st .card 2>/dev/null)" = "true" ] && break; sleep 
 sleep 0.6
 
 check "no panel until it's summoned (Omarchy makes it then)" "$(st .card)" "false"
-check "omarchy-shell tracery open summons it through Omarchy's shell" "$(pt open),$(sleep 0.3; st .opened),$(st .summons),$(st .card)" "true,true,1,true"
+# (The panel is built asynchronously: waited for, up to 5 s, not a fixed
+# 0.3 s, which a busy machine overran.)
+opened=$(pt open); for _ in $(seq 1 50); do [ "$(st .opened)" = "true" ] && break; sleep 0.1; done
+check "omarchy-shell tracery open summons it through Omarchy's shell" "$opened,$(st .opened),$(st .summons),$(st .card)" "true,true,1,true"
 sleep 0.3
 check "opened, the keyboard is the panel's (Esc works at once)" "$(pt focused)" "keys"
 pt key esc >/dev/null; sleep 0.2

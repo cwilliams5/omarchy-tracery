@@ -323,9 +323,9 @@ function readList(field, value, where, problems, notes) {
     }
     for (var j = 0; j < itemProblems.length; j++) problems.push(itemProblems[j])
     // Keys Tracery doesn't know stay with their entry (noted above), so a
-    // change to the list saves them back.
-    // ("__proto__" would set the entry's prototype: never copied.)
-    for (var k in value[i]) if (own(value[i], k) && !own(field.item, k) && k !== "__proto__") item[k] = copy(value[i][k])
+    // change to the list saves them back (a "__proto__" one too, as a plain
+    // key: setOwn never sets a prototype).
+    for (var k in value[i]) if (own(value[i], k) && !own(field.item, k)) setOwn(item, k, copy(value[i][k]))
     out.push(item)
   }
   return out
@@ -410,12 +410,19 @@ function withChange(data, path, value) {
 }
 
 // The text to save: a fixed key order (version first) so diffs stay small.
+// Every key the file had is kept, a "__proto__" one too (setOwn).
 function serialize(data) {
   var out = { version: VERSION }
   for (var key in data) {
-    if (own(data, key) && key !== "version") out[key] = data[key]
+    if (own(data, key) && key !== "version") setOwn(out, key, data[key])
   }
   return JSON.stringify(out, null, 2) + "\n"
+}
+
+// obj[key] = value as an own, plain key, whatever the key: assigning to
+// "__proto__" would set obj's prototype (and JSON.stringify would drop it).
+function setOwn(obj, key, value) {
+  Object.defineProperty(obj, key, { value: value, enumerable: true, writable: true, configurable: true })
 }
 
 if (typeof module !== "undefined") {

@@ -205,6 +205,28 @@ test("a hand-written __proto__ in an app entry never becomes its prototype", () 
   assert.strictEqual(Object.getPrototypeOf(w.data.apps[0]), Object.prototype, "the entry as saved")
 })
 
+test("a top-level __proto__ key is kept on save, as a plain key", () => {
+  // Raw text, as in the file (a JS literal would set the prototype instead).
+  const r = S.read('{"__proto__": {"mine": 1}, "motion": {"moves": "spring"}}')
+  const w = S.withChange(r.data, "motion.bounce", 0.3)
+  assert.ok(w.ok)
+  const saved = JSON.parse(S.serialize(w.data))
+  assert.ok(Object.prototype.hasOwnProperty.call(saved, "__proto__"), "the key is written back")
+  assert.deepStrictEqual(saved["__proto__"], { mine: 1 })
+  assert.strictEqual(Object.getPrototypeOf(saved), Object.prototype)
+  assert.strictEqual(saved.motion.bounce, 0.3)
+})
+
+test("a hand-written __proto__ in an app entry is kept on save, as a plain key", () => {
+  const r = S.read('{"apps": [{"class": "mpv", "__proto__": {"open": "grow"}}]}')
+  const w = S.withChange(r.data, "apps", r.settings.apps)
+  assert.ok(w.ok)
+  const saved = JSON.parse(S.serialize(w.data))
+  assert.ok(Object.prototype.hasOwnProperty.call(saved.apps[0], "__proto__"))
+  assert.deepStrictEqual(saved.apps[0]["__proto__"], { open: "grow" })
+  assert.strictEqual(saved.apps[0].open, "same", "the default, never the __proto__ key's value")
+})
+
 test("an app entry's unknown keys survive a change to the list (R7-L2)", () => {
   const r = S.read(JSON.stringify({ apps: [{ class: "mpv", dim: false, future_field: 1, __proto__: { open: "grow" } }] }))
   assert.deepStrictEqual(r.problems, [])

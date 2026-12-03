@@ -579,11 +579,6 @@ function hash(text) {
   return ("00000000000000" + n.toString(16)).slice(-14)
 }
 
-// The largest chunk sent: one argument to hyprctl, which Linux limits to
-// 128 KiB (MAX_ARG_STRLEN). Settings' own limits keep a look far below it
-// (50 apps of up to 128 characters); a bigger one is refused, not sent.
-var MAX_CHUNK = 120000
-
 // A short fingerprint of what a look sets (its plan and Tracery's version),
 // the same whether the service or the startup line applies it, so the
 // service can tell the line already loaded the current look.
@@ -781,14 +776,18 @@ function chunk(settings, meta) {
     return lines.join("\n")
   }
   lines.push("end)()")
-  var text = lines.join("\n")
-  // Hyprland reads a request in 1023-byte reads and reads again after a
-  // full one (HyprCtl.cpp), so a request of exactly k * 1023 bytes waits
-  // for more that never comes, freezing Hyprland until hyprctl gives up.
-  // The request is "/eval " and the chunk (ASCII only: luaString escapes
-  // everything else), so a chunk that would land there gets a space.
-  if ((6 + text.length) % 1023 === 0) text += " "
-  return text
+  return lines.join("\n")
+}
+
+// What `hyprctl eval` is given: the chunk is written to a file in this
+// Hyprland's runtime folder and Hyprland loads it, so the look (app classes
+// among it: a web app's class holds its site) is never a process argument,
+// which every account on the machine can read in /proc. The request stays
+// short and of one length (Hyprland reads a request in 1023-byte reads and
+// waits after a full one, HyprCtl.cpp: a chunk sent as the request could
+// land on a multiple and freeze it until hyprctl gave up).
+function evalFile(path) {
+  return "return dofile(" + luaString(path) + ")"
 }
 
 // The file the startup line loads (~/.local/state/tracery/look.lua). It
@@ -832,7 +831,6 @@ if (typeof module !== "undefined") {
   module.exports = {
     lookSig: lookSig,
     hash: hash,
-    MAX_CHUNK: MAX_CHUNK,
     lookFile: lookFile,
     CURVES: CURVES,
     TOGGLES: TOGGLES,
@@ -844,6 +842,7 @@ if (typeof module !== "undefined") {
     luaString: luaString,
     luaNumber: luaNumber,
     luaValue: luaValue,
-    chunk: chunk
+    chunk: chunk,
+    evalFile: evalFile
   }
 }

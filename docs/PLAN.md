@@ -389,8 +389,9 @@ Design notes (2026-11-25, from Hyprland 0.56.2's source, before building):
 - [ ] README's "why this exists" built from CLAUDE.md's design list
   (2026-12-02: the README has no section of its own; the points are spread
   through "What you get" and "How it works". Ask Cody.)
-- [ ] Then run the `go-public` skill (stages 1-2 done 2026-12-02; stage 3,
-  the release review, next)
+- [ ] Then run the `go-public` skill (stages 1-3 done 2026-12-02: the
+  release review is "Release review (round 11)" above; next the privacy
+  scan, Cody's go, the release, the marketplace)
 
 ## Testing
 
@@ -1574,6 +1575,116 @@ a real Lua parse (all safe) and a nested burst (5 events, 0 evals).
   readable (chmod) before writing broken text into it, so the watcher
   could read the valid settings for a moment; the broken text is now
   swapped in whole.
+
+## Release review (round 11, 2026-12-02, go-public stage 3)
+
+Reports: `~/Work/tracery-review/tracery-review11-correctness.md` (a fresh
+correctness reviewer on 892b299..87fe635, snapshot 87fe635) and
+`tracery-marketplace-prediction.md` (the marketplace bot's checks and its
+human reviewer's habits, from ~150 of their threads). Tracery's own code in
+`src/` passed every failure class of the correctness bar; the bot should
+pass with no capabilities. Cody chose to fix all of the below before the
+release (2026-12-02).
+
+- [x] R11-H1 (high, verified in the journal) `media/make/rig.sh stop` sent
+  SIGTERM to the real desktop's shell: it picked the nested shell by
+  Wayland display, and a nested Hyprland always takes `wayland-1`, the
+  desktop's name too (eight relaunches during the media shoot). Fixed: stop
+  picks only processes whose HOME is the rig's scratch HOME (`rig.sh pids`
+  lists them, ending nothing). Test: `tests/rig.test.js` (stand-in
+  processes with both environments); mutant r11-rig-stop-by-display. The
+  go-public skill's media rule taught the bug: fixed there (dotfiles
+  d4b7e05). Kumiko's rig has the same lines: a prompt for its session went
+  to Cody (not fixed from here, his choice).
+- [x] R11-L2 (low) The media scripts called two helpers from the
+  maintainer's own tools. Fixed: `caption.sh` and `place-window.sh` ship in
+  `media/make/`; the README lists the media's tools.
+- [x] R11-P1 (marketplace, likely Low; the same Low blocked another
+  listing) `~/.local/state/tracery/` and its backups (copies of
+  looknfeel.lua, the menu file, tracery.json) were 0755/0644. Fixed: made
+  0700 at start, before anything is written in it, and again if an earlier
+  version left them open (one `sh` under `timeout`, with a deadline). Tests:
+  service (0700 at start; an open folder made private at a restart);
+  mutant r11-state-folder-open.
+- [x] R11-P2 (marketplace, possible Low/Medium; verified) "Load with
+  Hyprland" never checked that looknfeel.lua still loaded, and the return
+  check missed `local M = {}; return M`. Fixed: the check refuses the word
+  `return` anywhere in the last statement; and a line just added is taken
+  out again when the next reload it didn't run in lists an error naming
+  looknfeel.lua (only while the file is exactly as Tracery wrote it).
+  Tests: node (one-line returns, a long comment hiding one), service (taken
+  out and said; a file changed by hand left alone; no blame after the line
+  ran), nested (a `return` hidden by a "--" in a string: Hyprland's real
+  error, the file put back, the look applied again); mutants
+  r11-return-only-at-start, r11-no-rollback, r11-rollback-over-hand-edit,
+  r11-line-ran-not-cleared.
+- [x] R11-P3 (marketplace, possible Low; verified) Add and Remove answered
+  before the write landed, and the backup could land after the edit.
+  Fixed: both FileViews block; the backup is written first and no change
+  is made without it; a failed save is the answer, not a notification
+  after. (The menu row's mkdir went: FileView makes missing folders.)
+  Tests: service (a backup that can't be made: line and menu refused,
+  files untouched; a looknfeel.lua that can't be saved: "not changed" at
+  once); mutants r11-line-backup-failure-ignored,
+  r11-menu-backup-failure-ignored, r11-line-save-failure-unreported,
+  r11-backup-gate-skipped.
+- [x] R11-P4 (marketplace, possible Low/Medium: four Mediums in two days
+  for argv exposure) App classes reached `hyprctl eval`'s argument,
+  readable by every account in /proc (a web app's class holds its site).
+  Fixed: the chunk is written to `apply.lua` in the instance's runtime
+  folder and Hyprland loads it (`return dofile(...)`, `Generator.evalFile`).
+  The 1023-byte padding and the 120 KB refusal went with it (the request
+  is ~100 bytes). Tests: node (the request is only the dofile, short, no
+  routing name, and Hyprland's stand-in runs the file), service (the
+  stand-in reads the file; a class never in the argument), nested (every
+  apply goes through the real Hyprland's dofile); mutant r11-look-in-argv
+  (r1-no-padding dropped with its code).
+- [x] R11-P5 (marketplace, possible Low) README claims: "never writes
+  shell.json" (`icon show` asks Omarchy to), "every timer runs once" (the
+  icon's service lookup repeats at start), jq "only for development" (used
+  at runtime; Omarchy ships it). Fixed in the README.
+- [x] R11-P6 (marketplace, unscored lifecycle) The three mkdir processes and
+  the config-errors check finished only on "exited", which Quickshell
+  never sends for a process that can't start. Fixed: one folder step and
+  the check each settle once, by exit or by a deadline. Tests: service
+  (`timeout` made unstartable: the check applies after its deadline; a
+  change needing a backup waits for the folder step, then goes ahead;
+  the hyprctl watchdog test moved to the same trick, its 200 KB argument
+  gone with P4); mutants r11-errors-watchdog-missing,
+  r11-state-folder-watchdog-missing, r6-folder-retry-loop repointed.
+- [x] R11-P11 (marketplace, unlikely Low; verified) A top-level `__proto__`
+  key in tracery.json was dropped on save (README: unknown keys are kept).
+  Fixed: `setOwn` keeps it as a plain key, in app entries too (never a
+  prototype). Tests: node; mutant r11-proto-top-dropped, r7 mutants
+  repointed.
+- [x] R11-L1 (low) With tiled dimming on and floating's own off, the panel
+  said "floating windows never dim", but that rule goes by workspace: a
+  dialog over a tiled workspace dims. Cody: reword, keep the behaviour.
+  The panel and the README's known limits say so.
+- [x] R11-T1/T2 (tests) Space in the widget's dropdown was untested (a
+  mutant survived all 30 widget checks; a panel flake counted it killed);
+  the node fixtures' signatures had no underscores. Tests: widget (Space
+  wears a look), startupline (real-shaped signatures); mutants
+  r11-space-dead, r11-sig-no-underscore. The flaky panel check
+  (panel.test.sh, a fixed 0.3 s) now waits up to 5 s.
+- [x] R11-N (nits) The stale `tracery/state` comment fixed; CLAUDE.md's
+  status contradiction fixed (05a3036). Accepted: the version in two
+  places (the tests compare them), the shadow record written in place (a
+  torn read costs one eval), per-instance folders accumulating on tmpfs,
+  the shell-exited check skipped when the runtime folder is deleted.
+- Accepted from the prediction (unlikely): reads of files that could be a
+  FIFO (a same-user process planting one at the user's own config path),
+  predictable temporary names (the reviewer accepted Kumiko's identical
+  pattern under the runtime folder), the detached teardown's per-call
+  timeouts without one overall deadline (each hyprctl is under
+  `timeout 3`; bounded at ~35 s), Omarchy wallpapers in the media (Transom's
+  passed).
+- Also with Cody: the README's "Why one more" (no plugin named); other
+  plugins' names out of the public files (88c5a07); `preview.png` (the
+  hero) for the marketplace card.
+- r6-indented-return-added retired: the return check now finds the word
+  anywhere in the last statement, so indentation no longer matters to it
+  (R6-L3's test stays; r11-return-only-at-start covers the check).
 
 ## Findings to decide with Cody
 

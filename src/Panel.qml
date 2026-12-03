@@ -659,7 +659,7 @@ Item {
                   path: "floating.dim.enabled"
                   label: "Dim unfocused windows"
                   description: root.s && root.s.tiled.dim.enabled
-                    ? "Off: floating windows never dim."
+                    ? "Off: windows on floating workspaces never dim (a dialog over a tiled workspace still does)."
                     : "Tiled windows don't. A window floating over a tiled workspace (a dialog) dims too."
                   on: !!root.s && root.s.floating.dim.enabled
                 }
