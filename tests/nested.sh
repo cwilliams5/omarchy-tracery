@@ -119,7 +119,7 @@ EOF
     echo "  Fix them first, or set NESTED_ALLOW_CLEARING_ERRORS=1." >&2
     exit 1
   fi
-  hyprctl dispatch "hl.dsp.exec_cmd(\"env XDG_RUNTIME_DIR=$rt WAYLAND_DISPLAY=$host_rt/$WAYLAND_DISPLAY GVFS_DISABLE_FUSE=1 HOME=$home XDG_CONFIG_HOME=$home/.config XDG_STATE_HOME=$home/.local/state XDG_CACHE_HOME=$home/.cache XDG_DATA_HOME=$home/.local/share dbus-run-session -- Hyprland --config $state/hyprland.lua > $state/hyprland.log 2>&1\", { workspace = \"special:$name silent\", no_initial_focus = true })" >/dev/null
+  hyprctl dispatch "hl.dsp.exec_cmd(\"env XDG_RUNTIME_DIR=$rt WAYLAND_DISPLAY=$host_rt/$WAYLAND_DISPLAY GVFS_DISABLE_FUSE=1 HOME=$home XDG_CONFIG_HOME=$home/.config XDG_STATE_HOME=$home/.local/state XDG_CACHE_HOME=$home/.cache XDG_DATA_HOME=$home/.local/share dbus-run-session --config-file=$here/nested-bus.conf -- Hyprland --config $state/hyprland.lua > $state/hyprland.log 2>&1\", { workspace = \"special:$name silent\", no_initial_focus = true })" >/dev/null
   # The only instance in its own runtime folder is ours. (Up to 30 s: two
   # starting at once, each with its own D-Bus session, can take a while.)
   for _ in $(seq 300); do
