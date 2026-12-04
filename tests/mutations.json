@@ -1557,5 +1557,26 @@
     "find": "      + \"{ [ -L \\\"$1/lock\\\" ] || [ -L \\\"$1/running\\\" ]; } && exit 4; \"\n",
     "replace": "",
     "why": "a linked lock or marker in the runtime folder is written through at start"
+  },
+  {
+    "name": "r15-state-checked-once-backup",
+    "file": "src/Service.qml",
+    "find": "    if (!root.stateFolderIntact()) return \"Tracery's backup folder is being checked again; try again in a moment\"\n",
+    "replace": "",
+    "why": "a state folder deleted mid-session is made again open (0755) by the next backup, and the backup lands there"
+  },
+  {
+    "name": "r15-state-checked-once-owncopy",
+    "file": "src/Service.qml",
+    "find": "      if (!root.stateFolderIntact()) return \"not saved: Tracery's folder for the copy of your own settings is being checked again; try again in a moment\"\n",
+    "replace": "",
+    "why": "a state folder deleted mid-session is made again open by the copy of one's own settings"
+  },
+  {
+    "name": "r15-rundir-checked-once",
+    "file": "src/Service.qml",
+    "find": "      if (!root.runDirIntact(\"the runtime folder checked again\")) {",
+    "replace": "      if (false) {",
+    "why": "a runtime folder deleted mid-session is made again open (0755, no marker) by apply.lua's write, and Hyprland runs the file from it"
   }
 ]

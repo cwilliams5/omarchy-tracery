@@ -674,6 +674,21 @@ lnf="$home/.config/hypr/looknfeel.lua"
 chmod 755 "$home/xdg-state/tracery" "$home/xdg-state/tracery/backups"
 tt service false >/dev/null; settle 1.2; tt service true >/dev/null; settle 1.2
 check "an open state folder (an earlier version's) is made private at start" "$(stat -c %a "$home/xdg-state/tracery" "$home/xdg-state/tracery/backups" | tr '\n' ' ')" "700 700 "
+# The state folder deleted while Tracery runs: a write would make it again,
+# open (FileView makes missing folders 0755). The token its check left is
+# gone, so it's checked again first, and a change asked for meanwhile is
+# refused (round 3).
+checked() { for _ in $(seq 50); do [ -e "$home/xdg-state/tracery/.checked" ] && break; sleep 0.1; done; }
+rm -rf "$home/xdg-state/tracery"
+check "the state folder deleted mid-session: line add refused (the folder is checked again), looknfeel.lua untouched (round 3)" \
+  "$(ipc line add | grep -c 'try again'),$(cmp -s "$dir/lnf-before" "$lnf" && echo same)" "1,same"
+checked
+check "...checked again: private, and the next try goes ahead" "$(stat -c %a "$home/xdg-state/tracery" "$home/xdg-state/tracery/backups" | tr '\n' ' '),$(ipc line add)" "700 700 ,added"
+ipc line remove >/dev/null; cp "$cfg" "$dir/cfg-aside"; printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 0.9; cp "$cfg" "$dir/cfg-own"
+rm -rf "$home/xdg-state/tracery"
+check "...and a look worn over one's own settings: refused the same way, the settings untouched" \
+  "$(ipc look lively | grep -c 'try again'),$(cmp -s "$dir/cfg-own" "$cfg" && echo same)" "1,same"
+checked; cp "$dir/cfg-aside" "$cfg"; settle 0.9
 chmod 500 "$home/xdg-state/tracery/backups"
 check "a backup that can't be made: line add refused, looknfeel.lua untouched" "$(ipc line add | cut -c1-11),$(cmp -s "$dir/lnf-before" "$lnf" && echo same)" "not changed,same"
 cp "$menufile" "$dir/menu-now"
@@ -784,6 +799,14 @@ printf '#!/nonexistent/sh\n' > "$dir/bin/sh"; chmod +x "$dir/bin/sh"; n=$(evals)
 tt service true >/dev/null; settle 7.6; rm -f "$dir/bin/sh"
 check "a runtime folder check that couldn't start: settled by its deadline, nothing applied" "$(( $(evals) - n )),$(st .state)" "0,error"
 tt service false >/dev/null; settle 1.2; tt service true >/dev/null; settle 1.5; tt reloaded >/dev/null; settle 0.6
+# The runtime folder deleted while Tracery runs: the next apply would make
+# it again, open and with no marker. The marker's gone, so it's checked
+# again first, the marker put back, and the look applied after (round 3).
+rm -rf "$dir/run/tracery"; n=$(evals)
+printf '{"motion": {"moves": "spring", "workspaces": "fade"}}\n' > "$cfg"; settle 1.5
+check "the runtime folder deleted mid-session: checked again (private, the marker back), then the look applied (round 3)" \
+  "$(stat -c %a "$dir/run/tracery"),$([ -s "$dir/run/tracery/running" ] && echo marker),$([ $(( $(evals) - n )) -ge 1 ] && echo sent)" "700,marker,sent"
+printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 0.9; tt reloaded >/dev/null; settle 0.6
 # No XDG_RUNTIME_DIR at all: no other folder stands in (R11 review). A
 # second shell on the same files, briefly, without it.
 n=$(evals)

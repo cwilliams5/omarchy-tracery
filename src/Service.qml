@@ -321,6 +321,7 @@ Item {
     if (own && root.settingsError === "" && Looks.byId(id)) {
       if (!root.stateFolderDone) return "not saved: Tracery's folder for the copy of your own settings isn't made yet; try again in a moment"
       if (!root.statePrivate) return "not saved: your own settings would be copied first, and " + root.stateDir + " couldn't be made private to you (owner-only, 0700)"
+      if (!root.stateFolderIntact()) return "not saved: Tracery's folder for the copy of your own settings is being checked again; try again in a moment"
       ownCopy.failed = ""
       root.freshPath(ownCopy, root.backupDir + "/tracery.json")
       ownCopy.setText(root.memoryText)
@@ -439,8 +440,11 @@ Item {
     // under umask 077; then 0700, checked. Its parent (XDG_STATE_HOME) is
     // the user's own and only made if missing.
     command: ["timeout", "5", "sh", "-c", "umask 077; " + root.privFunction
-      + "p=$(dirname -- \"$1\"); [ -d \"$p\" ] || mkdir -p -- \"$p\" || exit 3; priv \"$1\" && priv \"$1/backups\" || exit 4",
-      "sh", root.stateDir]
+      + "p=$(dirname -- \"$1\"); [ -d \"$p\" ] || mkdir -p -- \"$p\" || exit 3; priv \"$1\" && priv \"$1/backups\" || exit 4; "
+      // The token of this check (this copy's), read back before each write
+      // there (stateFolderIntact).
+      + "rm -f -- \"$1/.checked\" && printf '%s\\n' \"$2\" > \"$1/.checked\" || exit 4",
+      "sh", root.stateDir, root.runToken]
     onExited: function(exitCode) { root.stateFolderSettled(exitCode === 0) }
   }
   Timer {
@@ -454,6 +458,49 @@ Item {
     root.statePrivate = ok
     stateFolderWatchdog.stop()
     if (!ok) console.warn("tracery: couldn't make " + root.stateDir + " private (owner-only, 0700): no backups, so no changes that need one")
+  }
+  // Each folder is checked once, at start, but one deleted since would be
+  // made again by the next write, open (FileView makes missing folders,
+  // 0755). So before a write there, what the check left must still be
+  // there: the state folder's token, the runtime folder's marker. If it
+  // isn't, the folder is checked again.
+  FileView {
+    id: checkedView
+    blockAllReads: true
+    printErrors: false
+    property int readError: -1
+    onLoadFailed: function(error) { readError = error }
+  }
+  function readChecked(path) {
+    checkedView.readError = -1
+    root.freshPath(checkedView, path)
+    var text = checkedView.text()
+    if (checkedView.readError !== -1) text = null
+    checkedView.path = ""
+    return text
+  }
+  // The state folder still the one checked: true; else it's checked again
+  // (the write waiting on it is refused: "try again").
+  function stateFolderIntact() {
+    if (root.readChecked(root.stateDir + "/.checked") === root.runToken + "\n") return true
+    console.warn("tracery: " + root.stateDir + " changed since it was checked; checking it again")
+    root.stateFolderDone = false
+    root.statePrivate = false
+    stateFolder.running = true
+    stateFolderWatchdog.restart()
+    return false
+  }
+  // The runtime folder still the one checked (its marker there): true; else
+  // it's checked again and the marker put back, then `reason`'s apply made
+  // (applyAfterRunDir).
+  function runDirIntact(reason) {
+    if (root.readChecked(root.runDir + "/running") !== null) return true
+    console.warn("tracery: " + root.runDir + " lost its marker since it was checked; checking it again")
+    root.runDirChecked = false
+    root.runDirPrivate = false
+    if (reason) root.applyAfterRunDir = reason
+    root.markRunning()
+    return false
   }
   // Said once, and only with the line in place (without it, look.lua is
   // never read): the line may load an older look at the next reload.
@@ -490,6 +537,10 @@ Item {
       return
     }
     if (!root.runDirPrivate) return
+    if (!root.runDirIntact("")) {
+      root.lookPending = text
+      return
+    }
     root.putLookFile(text)
   }
 
@@ -527,6 +578,7 @@ Item {
   function backup(name, text) {
     if (!root.stateFolderDone) return "Tracery's backup folder isn't made yet; try again in a moment"
     if (!root.statePrivate) return root.backupDir + " couldn't be made private to you (owner-only, 0700)"
+    if (!root.stateFolderIntact()) return "Tracery's backup folder is being checked again; try again in a moment"
     backupView.failed = ""
     root.freshPath(backupView, root.backupDir + "/" + name)
     backupView.setText(text)
@@ -669,6 +721,15 @@ Item {
       // own runtime folder ($XDG_RUNTIME_DIR is private) just before the
       // eval. One hyprctl at a time, so it isn't rewritten while Hyprland
       // reads it.
+      // The folder still the one checked (else checked again, and the
+      // apply made after: a queued apply waits for that too).
+      if (!root.runDirIntact("the runtime folder checked again")) {
+        root.running = null
+        var waiting = root.queued
+        root.queued = null
+        if (waiting && waiting.kind !== "apply") root.send(waiting)
+        return
+      }
       applyFile.failed = ""
       root.freshPath(applyFile, root.applyPath)
       applyFile.setText(request.code)
