@@ -31,9 +31,11 @@ generates should match what this produces.
 
 ## The glow and titlebars
 
-- `glowshot.sh`: stages a screenshot in a disposable nested Hyprland (its
+- `glowshot.sh`: staged a screenshot in a disposable nested Hyprland (its
   own `XDG_RUNTIME_DIR`, `AQ_BACKEND=wayland`, cropped with `grim -g`).
-  It's the pattern for Tracery's visual tests.
+  Kept as the record of how these shots were made; it's unsealed (the real
+  session's bus, HOME and XDG folders) and refuses to run. New shots use
+  `tests/nested.sh`.
 - `glow-titlebar-clear.png`: Omarchy's titlebar on a floating window. The
   border (cyan) and shadow (magenta) wrap the titlebar; the inner glow
   (yellow) stops at it.

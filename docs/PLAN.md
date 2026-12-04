@@ -1734,6 +1734,51 @@ released or answered on the issue (Cody holds both until his other fixes).
   check. r6-folder-retry-loop and r11-backup-gate-skipped (equivalent once
   the gate failed closed) retired; r8-state-home-ignored repointed.
 
+## Sealed test desktops (2026-12-03, from the cross-project rig audit)
+
+Prompt: `~/Work/!scratch/testfixes/tracery.md` (superseding
+`~/Work/icon-race-audit/prompts/tracery.md`; Tracery's plugin code had no
+icon-race issue: it loads no theme icons). Done on branch
+`seal-test-desktops` with Cody's go to incorporate it into the next release.
+
+- [x] S1 (high) `tests/nested.sh` ran the nested Hyprland on a standard
+  throwaway bus: it auto-started the portals, gvfs, dconf, the a11y bus,
+  with the real desktop's display and signature; the Hyprland portal
+  crashed on every teardown (9 of Cody's 41 crash notifications, from the
+  media shoot of 2026-12-02). Fixed: `tests/nested-bus.conf` (no service
+  folders), no inherited signature or DISPLAY, `HYPRLAND_NO_SD_VARS=1`;
+  start refuses without a private bus and writes it into the env file
+  (with the real one, for `check`). `nested.sh check` prints broken seals.
+- [x] S2 (medium) Everything started from outside the nested desktop (the
+  suites' Quickshells, `panel.shot.sh`, the media rig's `nrun`) was on the
+  real bus: the env file now carries the private bus; their Quickshells
+  lose DISPLAY and the gtk3 platform theme. Checked in the nested suite and
+  panel.shot.sh (refuses to shoot unsealed).
+- [x] S3 (medium) The offscreen harnesses (service, panel, widget) ran on
+  the real bus: each starts a private `dbus-daemon` (tests/sealed.sh,
+  stopped by PID), no WAYLAND_DISPLAY/DISPLAY/platform theme, `qs ipc
+  --any-display`; each asserts its seals (the service test's
+  no-runtime-folder shell too). Mutants r12-nested-env-no-bus (nested
+  only), r12-offscreen-real-bus.
+- [x] S4 (low-medium) Omarchy's shell inside the media rig ran
+  `pkill -f wl-paste ...` (its clipboard plugin), which killed Cody's real
+  clipboard watchers at every rig start. Fixed: `media/make/pkill.sh`
+  first on the rig shell's PATH as pkill and killall, scratch HOME only,
+  logged. Test: rig.test.js (stand-ins with a pattern and name only the
+  test has, so even a mutant can't reach a real process); mutant
+  r12-rig-pkill-any-home. Verified live: the real watchers kept their PIDs
+  across a rig start, and the rig's log shows them skipped.
+- [x] S5 `docs/research/glowshot.sh` (unsealed, in no suite) refuses to
+  run; kept as a record.
+- [x] Found on the way: `panel.shot.sh`'s runtime folder came from
+  TMPDIR, on disk since 2026-11-28, so the socket path was too long and
+  the shots were empty: now made under `$XDG_RUNTIME_DIR`.
+- Proof (skill's isolation-check.sh, 2026-12-03): `tests/run`,
+  `tests/nested.test.sh`, `tests/panel.shot.sh` and a media-rig
+  start/shot/stop all clean (no change to the real session, no services,
+  no crash dumps); the real session checked after (portals active, the doc
+  mount, the a11y bus answering, no Hyprland-portal crash).
+
 ## Findings to decide with Cody
 
 None open. (Decided 2026-11-26: the startup line stays optional for

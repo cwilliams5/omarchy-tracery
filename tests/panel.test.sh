@@ -14,7 +14,15 @@ dir=$(mktemp -d -t tracery-panel.XXXXXX)
 qs_pid=""
 # (On exit: the service's teardown is detached and uses this folder's
 # stand-ins; the folder goes only once it has ended.)
-trap '[ "${KEEP:-}" = 1 ] && { echo "kept: $dir (qs $qs_pid)"; exit; }; [ -n "$qs_pid" ] && kill $qs_pid 2>/dev/null; for _ in $(seq 40); do pgrep -f "$dir/run" >/dev/null || break; sleep 0.1; done; rm -rf "$dir"' EXIT
+trap '[ "${KEEP:-}" = 1 ] && { echo "kept: $dir (qs $qs_pid)"; exit; }; [ -n "$qs_pid" ] && kill $qs_pid 2>/dev/null; for _ in $(seq 40); do pgrep -f "$dir/run" >/dev/null || break; sleep 0.1; done; rm -rf "$dir"; sealed_bus_stop' EXIT
+# Sealed off the real session (tests/sealed.sh; omarchy-plugin skill,
+# testing.md, "Sealing a test"): a private D-Bus that starts nothing,
+# stopped by its PID; the test's Quickshell gets it, no display, no platform
+# theme (a gtk3 one starts GTK, which would find a display), and a scratch
+# home and runtime folder; a check below proves it.
+# shellcheck disable=SC1091
+source "$repo/tests/sealed.sh"
+sealed_bus_start "$repo/tests/nested-bus.conf" || exit 1
 
 mkdir -p "$dir/repo"
 (cd "$repo" && tar --exclude=.git --exclude=branding --exclude=docs --exclude=tests -cf - .) | (cd "$dir/repo" && tar -xf -)
@@ -220,13 +228,13 @@ EOF
 
 export PATH="$dir/bin:$PATH"
 unset HYPRLAND_INSTANCE_SIGNATURE
-HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_STATE_HOME="$home/.local/state" \
+env -u WAYLAND_DISPLAY -u DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE -u QT_QPA_PLATFORMTHEME DBUS_SESSION_BUS_ADDRESS="$SEALED_BUS" HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_STATE_HOME="$home/.local/state" \
   XDG_CACHE_HOME="$home/.cache" XDG_DATA_HOME="$home/.local/share" XDG_RUNTIME_DIR="$dir/run" TRACERY_TAKEOVER_CHECKS=0 \
   QT_QPA_PLATFORM=offscreen qs -p "$dir/cfg" > "$dir/log.txt" 2>&1 &
 qs_pid=$!
 
 fail=0
-pt() { XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" call tracery.paneltest "$@" 2>/dev/null; }
+pt() { XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" --any-display call tracery.paneltest "$@" 2>/dev/null; }
 st() { pt state | jq -r "$1"; }
 cfg="$home/.config/omarchy/tracery.json"
 file() { jq -c "$1" "$cfg" 2>/dev/null; }
@@ -234,6 +242,7 @@ check() { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "not ok - $1"; echo
 for _ in $(seq 1 60); do [ "$(st .card 2>/dev/null)" = "true" ] && break; sleep 0.25; done
 sleep 0.6
 
+check "the test's Quickshell is sealed (private bus that starts nothing, scratch home, no display)" "$(sealed_problems "$qs_pid" "$home" "$SEALED_BUS")" ""
 check "no panel until it's summoned (Omarchy makes it then)" "$(st .card)" "false"
 # (The panel is built asynchronously: waited for, up to 5 s, not a fixed
 # 0.3 s, which a busy machine overran.)

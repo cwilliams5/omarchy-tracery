@@ -17,22 +17,28 @@ out=$(cd "$out" && pwd)
 repo=$(cd "$(dirname "$0")/.." && pwd)
 export TRACERY_NESTED=${TRACERY_NESTED:-tracery-nested-shot}
 nested=$repo/tests/nested.sh
-# Short: Hyprland's socket path through it must stay under 108 characters.
-dir=$(mktemp -d -t tqs.XXXX)
+dir=$(mktemp -d -t tracery-shot.XXXX)
+# The Quickshell's runtime folder, short: Hyprland's socket path through it
+# (run/hypr/<61-character signature>/.socket2.sock) must stay under 108
+# characters, and a TMPDIR on disk (~/.cache/...) is too long for that.
+run=$(mktemp -d -p "${XDG_RUNTIME_DIR:?}" tqs.XXXX)
 qs_pid=""
-cleanup() { [ -n "$qs_pid" ] && kill "$qs_pid" 2>/dev/null; "$nested" stop >/dev/null; rm -rf "$dir"; }
+cleanup() { [ -n "$qs_pid" ] && kill "$qs_pid" 2>/dev/null; "$nested" stop >/dev/null; rm -rf "$dir" "$run"; }
 trap cleanup EXIT
 
+# (sealed.sh keeps the real session's bus before the nested env replaces it.)
+# shellcheck disable=SC1091
+source "$repo/tests/sealed.sh"
 "$nested" stop >/dev/null
 NESTED_MODE=1600x1000 "$nested" start >/dev/null || { echo "nested Hyprland didn't start"; exit 1; }
 # shellcheck disable=SC1090
 source "$XDG_RUNTIME_DIR/$TRACERY_NESTED/env"
 home=$NESTED_HOME
 
-mkdir -p "$dir/repo" "$dir/cfg" "$dir/run" "$dir/bin"
-chmod 700 "$dir/run"
-ln -s "$XDG_RUNTIME_DIR/hypr" "$dir/run/hypr"
-(cd "$repo" && tar --exclude=.git --exclude=branding --exclude=docs --exclude=tests -cf - .) | (cd "$dir/repo" && tar -xf -)
+mkdir -p "$dir/repo" "$dir/cfg" "$dir/bin"
+chmod 700 "$run"
+ln -s "$XDG_RUNTIME_DIR/hypr" "$run/hypr"
+(cd "$repo" && tar --exclude=.git --exclude=branding --exclude=docs --exclude=tests --exclude=media -cf - .) | (cd "$dir/repo" && tar -xf -)
 ln -s /usr/share/omarchy/shell/Commons "$dir/cfg/Commons"
 ln -s /usr/share/omarchy/shell/Ui "$dir/cfg/Ui"
 printf '#!/bin/sh\nexit 0\n' > "$dir/bin/notify-send"; chmod +x "$dir/bin/notify-send"
@@ -84,12 +90,17 @@ socket="$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
 # TRACERY_EVENTS=<file>: Hyprland's event stream, kept (to see what reloads).
 [ -n "${TRACERY_EVENTS:-}" ] && { socat -u "UNIX-CONNECT:$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket2.sock" - \
   | while IFS= read -r line; do echo "$(date +%T.%N | cut -c1-12) $line"; done > "$TRACERY_EVENTS" & }
-PATH="$dir/bin:$PATH" XDG_RUNTIME_DIR="$dir/run" WAYLAND_DISPLAY="$socket" QT_QPA_PLATFORM=wayland \
+env -u DISPLAY -u QT_QPA_PLATFORMTHEME PATH="$dir/bin:$PATH" XDG_RUNTIME_DIR="$run" WAYLAND_DISPLAY="$socket" QT_QPA_PLATFORM=wayland \
   qs -p "$dir/cfg" > "$dir/log.txt" 2>&1 &
 qs_pid=$!
+# Sealed, or no shots (tests/sealed.sh): the nested desktop's private bus
+# and home for both, never the real desktop's display.
+sleep 1
+problems=$("$nested" check; sealed_problems "$qs_pid" "$home" "$NESTED_BUS")
+[ -z "$problems" ] || { echo "not sealed:"; echo "$problems"; exit 1; }
 # qs ipc finds an instance only on the display it was started with: the
 # same full socket path.
-shot() { XDG_RUNTIME_DIR="$dir/run" WAYLAND_DISPLAY="$socket" qs ipc -p "$dir/cfg" call tracery.shot "$@" >/dev/null 2>&1; }
+shot() { XDG_RUNTIME_DIR="$run" WAYLAND_DISPLAY="$socket" qs ipc -p "$dir/cfg" call tracery.shot "$@" >/dev/null 2>&1; }
 for _ in $(seq 40); do shot tab tiled && break; sleep 0.25; done
 sleep 1
 shot open; sleep 1.2

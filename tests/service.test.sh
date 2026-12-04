@@ -16,7 +16,15 @@ dir=$(mktemp -d -t tracery-service.XXXXXX)
 qs_pid=""
 # (On exit: the service's teardown is detached and uses this folder's
 # stand-ins; the folder goes only once it has ended.)
-trap '[ -n "$qs_pid" ] && kill $qs_pid 2>/dev/null; for _ in $(seq 40); do pgrep -f "$dir/run" >/dev/null || break; sleep 0.1; done; rm -rf "$dir"' EXIT
+trap '[ -n "$qs_pid" ] && kill $qs_pid 2>/dev/null; for _ in $(seq 40); do pgrep -f "$dir/run" >/dev/null || break; sleep 0.1; done; rm -rf "$dir"; sealed_bus_stop' EXIT
+# Sealed off the real session (tests/sealed.sh; omarchy-plugin skill,
+# testing.md, "Sealing a test"): a private D-Bus that starts nothing,
+# stopped by its PID; the test's Quickshell gets it, no display, no platform
+# theme (a gtk3 one starts GTK, which would find a display), and a scratch
+# home and runtime folder; a check below proves it.
+# shellcheck disable=SC1091
+source "$repo/tests/sealed.sh"
+sealed_bus_start "$repo/tests/nested-bus.conf" || exit 1
 
 # The repo (code only).
 mkdir -p "$dir/repo"
@@ -183,14 +191,14 @@ mkdir -p "$home/xdg-config/omarchy"
 # XDG_STATE_HOME isn't HOME/.local/state either: Tracery's backups follow
 # it, so a code path that ignores it shows. (look.lua is in the runtime
 # folder, $dir/run/tracery here: no Hyprland signature.)
-HOME="$home" XDG_CONFIG_HOME="$home/xdg-config" XDG_STATE_HOME="$home/xdg-state" \
+env -u WAYLAND_DISPLAY -u DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE -u QT_QPA_PLATFORMTHEME DBUS_SESSION_BUS_ADDRESS="$SEALED_BUS" HOME="$home" XDG_CONFIG_HOME="$home/xdg-config" XDG_STATE_HOME="$home/xdg-state" \
   XDG_CACHE_HOME="$home/.cache" XDG_DATA_HOME="$home/.local/share" XDG_RUNTIME_DIR="$dir/run" \
   OMARCHY_HYPRLAND_RELOAD_GUARD_STATE_DIR="$dir/guard" TRACERY_TAKEOVER_CHECKS=1 TRACERY_HELD_NOTICE_MS=1500 \
   QT_QPA_PLATFORM=offscreen qs -p "$dir/cfg" > "$dir/log.txt" 2>&1 &
 qs_pid=$!
 
 fail=0
-tt() { XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" call tracery.test "$@" 2>/dev/null; }
+tt() { XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" --any-display call tracery.test "$@" 2>/dev/null; }
 st() { tt state | jq -r "$1"; }
 check() { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "not ok - $1"; echo "    got:  $2"; echo "    want: $3"; fail=1; fi; }
 for _ in $(seq 1 60); do [ "$(st .loaded 2>/dev/null)" = "true" ] && break; sleep 0.25; done
@@ -203,6 +211,7 @@ file() { jq -c "$1" "$cfg" 2>/dev/null; }
 settle() { sleep "${1:-0.6}"; }
 
 check "the service loads" "$(st .loaded)" "true"
+check "the test's Quickshell is sealed (private bus that starts nothing, scratch home, no display)" "$(sealed_problems "$qs_pid" "$home" "$SEALED_BUS")" ""
 check "...and says it started, with its version" "$(grep -c "tracery: started $(jq -r .version "$repo/manifest.json")" "$dir/log.txt")" "1"
 check "the version matches manifest.json" "$(st .version)" "$(jq -r .version "$repo/manifest.json")"
 
@@ -423,9 +432,9 @@ rm -f "$dir/reload-fails" "$dir/reply-eval"; tt reloaded >/dev/null; settle 0.4
 
 # An unreadable file (mode 000) isn't taken for a missing one (R1-T8).
 printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 0.9
-chmod 000 "$cfg"; XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" call tracery apply >/dev/null 2>&1; settle 0.4
+chmod 000 "$cfg"; XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" --any-display call tracery apply >/dev/null 2>&1; settle 0.4
 check "an unreadable file: the look stays, and it says so" "$(st .moves),$(st '.problem | test("couldn.t be read")')" "spring,true"
-chmod 644 "$cfg"; XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" call tracery apply >/dev/null 2>&1; settle 0.6
+chmod 644 "$cfg"; XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" --any-display call tracery apply >/dev/null 2>&1; settle 0.6
 
 # A typo keeps the last good value: no change to the look (R1-M1).
 n=$(evals)
@@ -434,7 +443,7 @@ check "a typo keeps the last good value, and the look is sent unchanged" "$(st .
 printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 0.9
 
 # Looks: worn through the command and cycled; the apps stay.
-ipc() { XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" call tracery "$@" 2>/dev/null; }
+ipc() { XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" --any-display call tracery "$@" 2>/dev/null; }
 printf '{"motion": {"open": "grow"}, "apps": [{"class": "mpv", "dim": false}], "_mine": 1}\n' > "$cfg"; settle 0.9
 before=$(cat "$cfg")
 check "a look is worn" "$(ipc look lively)" "saved"
@@ -748,11 +757,12 @@ tt service false >/dev/null; settle 1.2; tt service true >/dev/null; settle 1.5;
 # No XDG_RUNTIME_DIR at all: no other folder stands in (R11 review). A
 # second shell on the same files, briefly, without it.
 n=$(evals)
-env -u XDG_RUNTIME_DIR HOME="$home" XDG_CONFIG_HOME="$home/xdg-config" XDG_STATE_HOME="$home/xdg-state" \
+env -u XDG_RUNTIME_DIR -u WAYLAND_DISPLAY -u DISPLAY -u QT_QPA_PLATFORMTHEME DBUS_SESSION_BUS_ADDRESS="$SEALED_BUS" HOME="$home" XDG_CONFIG_HOME="$home/xdg-config" XDG_STATE_HOME="$home/xdg-state" \
   XDG_CACHE_HOME="$home/.cache" XDG_DATA_HOME="$home/.local/share" TRACERY_TAKEOVER_CHECKS=1 \
   QT_QPA_PLATFORM=offscreen timeout 15 qs -p "$dir/cfg" > "$dir/log-nort.txt" 2>&1 &
 nort=$!
 for _ in $(seq 1 60); do grep -q "XDG_RUNTIME_DIR isn't set" "$dir/log-nort.txt" 2>/dev/null && break; sleep 0.25; done
+check "...that shell is sealed too (the private bus: with no runtime folder, no other bus to fall back on)" "$(sealed_problems "$nort" "$home" "$SEALED_BUS")" ""
 kill "$nort" 2>/dev/null; wait "$nort" 2>/dev/null
 check "no XDG_RUNTIME_DIR: nothing applied, said, and nothing written in ~/.cache" \
   "$(( $(evals) - n )),$(grep -c "XDG_RUNTIME_DIR isn't set" "$dir/log-nort.txt"),$(ls "$home/.cache" | grep -c tracery)" "0,1,0"
@@ -898,7 +908,7 @@ p0=$(calls 'omarchy-shell shell putBarWidget')
 shown=$(tt iconShow | cut -c1-9); settle 0.4   # the put-back is a detached command: let it run
 check "icon show while the file is broken: refused, and the widget isn't put back" "$shown,$(( $(calls 'omarchy-shell shell putBarWidget') - p0 ))" "not saved,0"
 
-check "the command's status is JSON" "$(XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" call tracery status 2>/dev/null | jq -r .version)" "$(jq -r .version "$repo/manifest.json")"
+check "the command's status is JSON" "$(XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" --any-display call tracery status 2>/dev/null | jq -r .version)" "$(jq -r .version "$repo/manifest.json")"
 
 if grep -E "ReferenceError|TypeError|Error:|Invalid write|is not defined|Cannot assign|Unable to assign|unavailable|Failed to load|failed to load" "$dir/log.txt" >/dev/null; then
   echo "not ok - QML errors in the log:"; grep -E "ReferenceError|TypeError|Error:|Invalid write|is not defined|Cannot assign|Unable to assign|unavailable|Failed to load|failed to load" "$dir/log.txt" | head -20 | sed 's/^/    /'; fail=1

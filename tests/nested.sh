@@ -12,7 +12,16 @@
 #   nested.sh window TITLE [WORKSPACE] [floating]   open a test window, wait for it
 #   nested.sh shot OUT.png [GEOMETRY]   screenshot TEST-A (or a region "x,y wxh")
 #   nested.sh toggle NAME on|off        an Omarchy toggle in the scratch HOME (reloads)
+#   nested.sh check        print every broken seal (nothing = sealed)
 #   nested.sh stop         stop it and everything inside
+#
+# Sealed off the real session (omarchy-plugin skill, testing.md, "Sealing a
+# test"): a private D-Bus that starts nothing (nested-bus.conf: no service
+# folders; a standard throwaway bus started portals with the real desktop's
+# display, which crashed on every teardown), its own HOME and XDG folders,
+# and the env file carries the private bus, so everything started from
+# outside with it (`run`, the suites' Quickshells, the media rig) is on it
+# too. start refuses to go on without a private bus.
 #
 # TRACERY_NESTED=<name> runs a separate one (its own state folder and hidden
 # workspace), so two test runs at once don't stop each other's.
@@ -119,7 +128,10 @@ EOF
     echo "  Fix them first, or set NESTED_ALLOW_CLEARING_ERRORS=1." >&2
     exit 1
   fi
-  hyprctl dispatch "hl.dsp.exec_cmd(\"env XDG_RUNTIME_DIR=$rt WAYLAND_DISPLAY=$host_rt/$WAYLAND_DISPLAY GVFS_DISABLE_FUSE=1 HOME=$home XDG_CONFIG_HOME=$home/.config XDG_STATE_HOME=$home/.local/state XDG_CACHE_HOME=$home/.cache XDG_DATA_HOME=$home/.local/share dbus-run-session --config-file=$here/nested-bus.conf -- Hyprland --config $state/hyprland.lua > $state/hyprland.log 2>&1\", { workspace = \"special:$name silent\", no_initial_focus = true })" >/dev/null
+  # HYPRLAND_NO_SD_VARS: Hyprland would push its display and signature into
+  # the user's systemd environment (and take them out at exit); no inherited
+  # signature or DISPLAY, so nothing inside reaches the real desktop's.
+  hyprctl dispatch "hl.dsp.exec_cmd(\"env -u HYPRLAND_INSTANCE_SIGNATURE -u DISPLAY HYPRLAND_NO_SD_VARS=1 XDG_RUNTIME_DIR=$rt WAYLAND_DISPLAY=$host_rt/$WAYLAND_DISPLAY GVFS_DISABLE_FUSE=1 HOME=$home XDG_CONFIG_HOME=$home/.config XDG_STATE_HOME=$home/.local/state XDG_CACHE_HOME=$home/.cache XDG_DATA_HOME=$home/.local/share dbus-run-session --config-file=$here/nested-bus.conf -- Hyprland --config $state/hyprland.lua > $state/hyprland.log 2>&1\", { workspace = \"special:$name silent\", no_initial_focus = true })" >/dev/null
   # The only instance in its own runtime folder is ours. (Up to 30 s: two
   # starting at once, each with its own D-Bus session, can take a while.)
   for _ in $(seq 300); do
@@ -134,10 +146,22 @@ EOF
     echo "nested Hyprland did not start; see $state/hyprland.log" >&2
     exit 1
   fi
-  local signature socket pid
+  local signature socket pid bus
   read -r signature socket pid <<< "$instance"
-  printf 'export HYPRLAND_INSTANCE_SIGNATURE=%s WAYLAND_DISPLAY=%s XDG_RUNTIME_DIR=%s NESTED_HOST_RUNTIME=%s NESTED_HOME=%s HOME=%s XDG_CONFIG_HOME=%s XDG_STATE_HOME=%s XDG_CACHE_HOME=%s XDG_DATA_HOME=%s\nNESTED_PID=%s\n' \
-    "$signature" "$socket" "$rt" "$host_rt" "$home" "$home" "$home/.config" "$home/.local/state" "$home/.cache" "$home/.local/share" "$pid" > "$state/env"
+  # Its private bus, from its own environment (dbus-run-session's): refuse
+  # to go on without one, or with the real one.
+  bus=$({ tr '\0' '\n' < "/proc/$pid/environ"; } 2>/dev/null | sed -n 's/^DBUS_SESSION_BUS_ADDRESS=//p')
+  if [[ -z $bus || $bus == "${DBUS_SESSION_BUS_ADDRESS:-}" ]]; then
+    kill "$pid" 2>/dev/null
+    echo "nested Hyprland has no private D-Bus; refusing (see $state/hyprland.log)" >&2
+    exit 1
+  fi
+  printf 'export HYPRLAND_INSTANCE_SIGNATURE=%s WAYLAND_DISPLAY=%s XDG_RUNTIME_DIR=%s NESTED_HOST_RUNTIME=%s NESTED_HOME=%s HOME=%s XDG_CONFIG_HOME=%s XDG_STATE_HOME=%s XDG_CACHE_HOME=%s XDG_DATA_HOME=%s\n' \
+    "$signature" "$socket" "$rt" "$host_rt" "$home" "$home" "$home/.config" "$home/.local/state" "$home/.cache" "$home/.local/share" > "$state/env"
+  printf 'export DBUS_SESSION_BUS_ADDRESS=%q NESTED_BUS=%q HYPRLAND_NO_SD_VARS=1\nNESTED_PID=%s\n' "$bus" "$bus" "$pid" >> "$state/env"
+  # The real session's bus, for `check` (whoever runs it later may have
+  # sourced this file, so their own bus is the private one).
+  printf 'NESTED_HOST_BUS=%q\n' "${DBUS_SESSION_BUS_ADDRESS:-}" >> "$state/env"
   for _ in $(seq 50); do run hyprctl monitors >/dev/null 2>&1 && break; sleep 0.1; done
   run hyprctl output create headless TEST-A >/dev/null
   sleep 0.3
@@ -174,6 +198,24 @@ toggle() { # toggle NAME on|off: as omarchy-hyprland-toggle does, in the scratch
   run hyprctl reload >/dev/null
 }
 
+# Every broken seal, one per line; nothing when the nested desktop is sealed.
+check() {
+  [[ -f $state/env ]] || { echo "not running"; return 0; }
+  local pid bus home names host_bus
+  pid=$(source "$state/env"; echo "$NESTED_PID")
+  bus=$(source "$state/env"; echo "$NESTED_BUS")
+  home=$(source "$state/env"; echo "$NESTED_HOME")
+  host_bus=$(source "$state/env"; echo "$NESTED_HOST_BUS")
+  [[ $({ tr '\0' '\n' < "/proc/$pid/environ"; } 2>/dev/null | sed -n 's/^HOME=//p') == "$home" ]] || echo "the nested Hyprland's HOME isn't $home"
+  [[ -n $bus && $bus != "$host_bus" ]] || echo "no private bus"
+  [[ $(run sh -c 'echo "$DBUS_SESSION_BUS_ADDRESS"') == "$bus" ]] || echo "run doesn't carry the private bus"
+  [[ $(run sh -c 'echo "$HOME $XDG_CONFIG_HOME $XDG_STATE_HOME $XDG_DATA_HOME $XDG_CACHE_HOME"') == "$home $home/.config $home/.local/state $home/.local/share $home/.cache" ]] || echo "run doesn't carry the scratch home"
+  names=$(timeout 5 dbus-send --bus="$bus" --print-reply --dest=org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus.ListActivatableNames 2>/dev/null) || { echo "the private bus doesn't answer"; return 0; }
+  names=$(grep -o 'string "[^"]*"' <<< "$names" | tr '\n' ' ' | sed 's/ $//')
+  [[ $names == 'string "org.freedesktop.DBus"' ]] || echo "the private bus can start services: $names"
+  return 0
+}
+
 stop() {
   [[ -f $state/env ]] || { echo "not running"; return 0; }
   local pid
@@ -201,5 +243,6 @@ case ${1:-} in
   window) shift; window "$@" ;;
   shot) shift; shot "$@" ;;
   toggle) shift; toggle "$@" ;;
-  *) sed -n 2,15p "$0"; exit 2 ;;
+  check) check ;;
+  *) sed -n 2,16p "$0"; exit 2 ;;
 esac

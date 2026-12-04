@@ -99,6 +99,10 @@ exec foot -e "\$@"
 EOF
   # Tracery's notifications land in a file here, not on a notification server.
   printf '#!/bin/sh\necho "$*" >> %s/notifications.txt\n' "$H" > "$H/bin/notify-send"
+  # Omarchy's shell kills by pattern (its clipboard plugin's pkill -f
+  # wl-paste would end the real desktop's clipboard watchers): pkill and
+  # killall here act only on processes with this scratch HOME (pkill.sh).
+  cp "$M/pkill.sh" "$H/bin/pkill"; cp "$M/pkill.sh" "$H/bin/killall"
   chmod +x "$H/apps/"* "$H/bin/"*
   # Tracery, as a plugin in the scratch HOME (the working tree's code only).
   local P=$H/.config/omarchy/plugins/io.github.cwilliams5.tracery

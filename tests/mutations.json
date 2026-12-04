@@ -1375,5 +1375,26 @@
     "find": "\" local f = r .. \\\"/tracery\\\" .. (g and (\\\"/\\\" .. g) or \\\"\\\") .. \\\"/look.lua\\\";",
     "replace": "\" local f = (os.getenv(\\\"XDG_STATE_HOME\\\") or \\\"\\\") .. \\\"/tracery/look.lua\\\";",
     "why": "the startup line runs a look file from the state folder, not the private runtime folder"
+  },
+  {
+    "name": "r12-rig-pkill-any-home",
+    "file": "media/make/pkill.sh",
+    "find": "  if { tr '\\0' '\\n' < \"/proc/$p/environ\"; } 2>/dev/null | grep -qxF \"HOME=$home\"; then",
+    "replace": "  if true; then",
+    "why": "the media rig's pkill ends processes outside the rig (Omarchy's clipboard plugin would end the real desktop's watchers)"
+  },
+  {
+    "name": "r12-nested-env-no-bus",
+    "file": "tests/nested.sh",
+    "find": "printf 'export DBUS_SESSION_BUS_ADDRESS=%q NESTED_BUS=%q HYPRLAND_NO_SD_VARS=1\\nNESTED_PID=%s\\n' \"$bus\" \"$bus\" \"$pid\"",
+    "replace": "printf 'export NESTED_BUS=%q HYPRLAND_NO_SD_VARS=1\\nNESTED_PID=%s\\n' \"$bus\" \"$pid\"",
+    "why": "everything started from outside the nested desktop (the suites' Quickshells, the media rig) is back on the real session bus"
+  },
+  {
+    "name": "r12-offscreen-real-bus",
+    "file": "tests/service.test.sh",
+    "find": "env -u WAYLAND_DISPLAY -u DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE -u QT_QPA_PLATFORMTHEME DBUS_SESSION_BUS_ADDRESS=\"$SEALED_BUS\" HOME=\"$home\" XDG_CONFIG_HOME=\"$home/xdg-config\" XDG_STATE_HOME=\"$home/xdg-state\" \\\n  XDG_CACHE_HOME=\"$home/.cache\" XDG_DATA_HOME=\"$home/.local/share\" XDG_RUNTIME_DIR=\"$dir/run\" \\",
+    "replace": "env -u WAYLAND_DISPLAY -u DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE -u QT_QPA_PLATFORMTHEME HOME=\"$home\" XDG_CONFIG_HOME=\"$home/xdg-config\" XDG_STATE_HOME=\"$home/xdg-state\" \\\n  XDG_CACHE_HOME=\"$home/.cache\" XDG_DATA_HOME=\"$home/.local/share\" XDG_RUNTIME_DIR=\"$dir/run\" \\",
+    "why": "the offscreen test Quickshell is back on the real session bus"
   }
 ]

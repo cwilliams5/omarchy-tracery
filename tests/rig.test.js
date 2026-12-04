@@ -11,7 +11,7 @@ const assert = require("node:assert")
 const fs = require("node:fs")
 const os = require("node:os")
 const path = require("node:path")
-const { spawn, execFileSync } = require("node:child_process")
+const { spawn, spawnSync, execFileSync } = require("node:child_process")
 
 const RIG = path.join(__dirname, "..", "media", "make", "rig.sh")
 
@@ -75,4 +75,59 @@ test("rig.sh pids lists nothing when the rig was never started", () => {
   } finally {
     fs.rmSync(state, { recursive: true, force: true })
   }
+})
+
+test("the rig's pkill and killall end only processes with its scratch HOME (Omarchy's shell kills by pattern)", async (t) => {
+  // Omarchy's clipboard plugin starts with `pkill -f "wl-paste .*--watch
+  // .*/shell/plugins/clipboard/capture\.sh"`, and its lock path runs
+  // `pkill -x ttfx`: both would match the real desktop's processes. The
+  // same shapes here, but with a pattern and a name only this test's
+  // stand-ins have, so even a broken stand-in (a mutant without its HOME
+  // check) can never reach a real process.
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "tracery-rig-"))
+  const home = path.join(root, "home")
+  fs.mkdirSync(path.join(home, "bin"), { recursive: true })
+  for (const name of ["pkill", "killall"]) {
+    fs.copyFileSync(path.join(__dirname, "..", "media", "make", "pkill.sh"), path.join(home, "bin", name))
+    fs.chmodSync(path.join(home, "bin", name), 0o755)
+  }
+  const ttfx = path.join(root, "trc-rig-ttfx")
+  fs.copyFileSync(execFileSync("sh", ["-c", "command -v sleep"], { encoding: "utf8" }).trim(), ttfx)
+  fs.chmodSync(ttfx, 0o755)
+  const kids = []
+  function run(cmd, args, env, want) {
+    const child = spawn(cmd, args, { env: Object.assign({}, process.env, env), stdio: "ignore" })
+    child.want = want
+    child.gone = new Promise((resolve) => child.on("exit", () => resolve(true)))
+    kids.push(child)
+    return child
+  }
+  t.after(() => {
+    for (const child of kids) child.kill("SIGKILL")
+    fs.rmSync(root, { recursive: true, force: true })
+  })
+  const unique = "tracery-rig-test-" + process.pid
+  const watcher = ["-c", "import time; time.sleep(60)", "wl-paste", "--type", "text", "--watch", "/" + unique + "/shell/plugins/clipboard/capture.sh"]
+  const rigWatcher = run("python3", watcher, { HOME: home }, "python3")
+  const realWatcher = run("python3", watcher, {}, "python3")
+  const rigTtfx = run(ttfx, ["60"], { HOME: home }, "trc-rig-ttfx")
+  const realTtfx = run(ttfx, ["60"], {}, "trc-rig-ttfx")
+  const deadline = Date.now() + 10000
+  const execd = (c) => { try { return fs.readFileSync("/proc/" + c.pid + "/comm", "utf8").trim() === c.want } catch (e) { return false } }
+  while (Date.now() < deadline && !kids.every(execd)) execFileSync("sleep", ["0.05"])
+  assert.ok(kids.every(execd), "every stand-in started")
+
+  const pk = spawnSync(path.join(home, "bin", "pkill"), ["-f", "wl-paste .*--watch /" + unique + "/shell/plugins/clipboard/capture\\.sh"], { encoding: "utf8" })
+  assert.strictEqual(pk.status, 0, "pkill says it signalled something")
+  const ka = spawnSync(path.join(home, "bin", "killall"), ["trc-rig-ttfx"], { encoding: "utf8" })
+  assert.strictEqual(ka.status, 0, "killall says it signalled something")
+  const timeout = (ms) => new Promise((resolve) => setTimeout(() => resolve(false), ms))
+  assert.strictEqual(await Promise.race([rigWatcher.gone, timeout(3000)]), true, "the rig's watcher is ended")
+  assert.strictEqual(await Promise.race([rigTtfx.gone, timeout(3000)]), true, "the rig's ttfx is ended")
+  assert.ok(execd(realWatcher), "a watcher with another HOME (the real desktop's) is left alone")
+  assert.ok(execd(realTtfx), "a ttfx with another HOME is left alone")
+  const log = fs.readFileSync(path.join(home, "pkill.log"), "utf8")
+  assert.match(log, new RegExp("skipped \\(not the rig's\\) \\[[^\\]]*\\b" + realWatcher.pid + "\\b"), "the skip is logged")
+  // Nothing of the rig's to end: exits 1, as pkill does.
+  assert.strictEqual(spawnSync(path.join(home, "bin", "pkill"), ["-x", "trc-no-such-pr"]).status, 1)
 })

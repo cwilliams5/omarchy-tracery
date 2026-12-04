@@ -2,6 +2,14 @@
 # Stage one screenshot in a disposable nested Hyprland: Omarchy's titlebar
 # plugin on a floating window, with border, shadow and inner glow all on.
 # usage: glowshot.sh <out.png> <border> <shadow> <glow> <bg>
+#
+# UNSEALED: DON'T RUN. Kept as the record of how the titlebar screenshots
+# were made (2026-11-24). It starts a visible Hyprland on the real session
+# bus with the real HOME and XDG folders, so services it starts reach the
+# real session (see tests/nested.sh and the omarchy-plugin skill's
+# testing.md, "Sealing a test"). For a new shot, use tests/nested.sh.
+echo "glowshot.sh is unsealed and kept only as a record; use tests/nested.sh" >&2
+exit 1
 set -euo pipefail
 OUT=$1 BORDER=$2 SHADOW=$3 GLOW=$4 BG=$5
 SCR=$(mktemp -d "${TMPDIR:-/tmp}/glowshot.XXXXXX")

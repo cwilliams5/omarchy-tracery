@@ -6,8 +6,10 @@
 # `hyprctl animations -j` and `getoption`.
 #
 # Nothing reaches the desktop: the nested Hyprland draws to a headless
-# monitor, has its own HOME, and its window on the desktop is switched off
-# as it starts. The only stand-in is notify-send.
+# monitor, has its own HOME and a private D-Bus that starts nothing, and its
+# window on the desktop is switched off as it starts; the test's Quickshell
+# gets the same (from the nested env file) and no DISPLAY. Both are checked
+# (tests/sealed.sh). The only stand-in is notify-send.
 #
 #   tests/nested.test.sh            run it (about 30 s)
 #   KEEP=1 tests/nested.test.sh     leave the nested Hyprland running after
@@ -24,6 +26,10 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# (The real session's bus and runtime folder, kept by sealed.sh before the
+# nested env file replaces them.)
+# shellcheck disable=SC1091
+source "$repo/tests/sealed.sh"
 "$nested" stop >/dev/null
 "$nested" start >/dev/null || { echo "not ok - the nested Hyprland didn't start"; exit 1; }
 # shellcheck disable=SC1091
@@ -67,8 +73,9 @@ cat > "$cfgfile" <<'EOF'
 EOF
 
 start_qs() {
-  # The shipped takeover wait (3 s), not a shortened one.
-  PATH="$dir/bin:$PATH" QT_QPA_PLATFORM=offscreen qs -p "$dir/cfg" >> "$dir/log.txt" 2>&1 &
+  # The shipped takeover wait (3 s), not a shortened one. (No DISPLAY and no
+  # platform theme: a gtk3 theme starts GTK, which would find a display.)
+  env -u DISPLAY -u QT_QPA_PLATFORMTHEME PATH="$dir/bin:$PATH" QT_QPA_PLATFORM=offscreen qs -p "$dir/cfg" >> "$dir/log.txt" 2>&1 &
   qs_pid=$!
 }
 start_qs
@@ -93,6 +100,11 @@ check "before Tracery: Omarchy's look (window moves inherit, workspaces off, no 
   "$(anim windowsMove),$(anim workspaces | jq -r .e),$(opt decoration:glow:enabled .bool)" "$OMARCHY_MOVE,false,false"
 
 wait_for 10 is_applied 4
+# The seals (tests/sealed.sh): the nested desktop on a private bus that
+# starts nothing, with its scratch home; the test's Quickshell on that bus
+# with that home, never the real desktop's display.
+check "the nested desktop is sealed (private bus that starts nothing, scratch home)" "$("$nested" check)" ""
+check "the test's Quickshell is sealed (the nested desktop's private bus, its home)" "$(sealed_problems "$qs_pid" "$home" "$NESTED_BUS")" ""
 check "started: Cody's look is applied (4 things set)" "$(applied)" "4"
 check "...window moves spring" "$(anim windowsMove)" "$SPRING_MOVE"
 check "...workspaces slide on the spring" "$(anim workspaces)" '{"o":true,"c":"spring:traceryMove","e":true,"s":"slide"}'

@@ -16,7 +16,15 @@ dir=$(mktemp -d -t tracery-widget.XXXXXX)
 qs_pid=""
 # (On exit: the service's teardown is detached and uses this folder's
 # stand-ins; the folder goes only once it has ended.)
-trap '[ -n "$qs_pid" ] && kill $qs_pid 2>/dev/null; for _ in $(seq 40); do pgrep -f "$dir/run" >/dev/null || break; sleep 0.1; done; rm -rf "$dir"' EXIT
+trap '[ -n "$qs_pid" ] && kill $qs_pid 2>/dev/null; for _ in $(seq 40); do pgrep -f "$dir/run" >/dev/null || break; sleep 0.1; done; rm -rf "$dir"; sealed_bus_stop' EXIT
+# Sealed off the real session (tests/sealed.sh; omarchy-plugin skill,
+# testing.md, "Sealing a test"): a private D-Bus that starts nothing,
+# stopped by its PID; the test's Quickshell gets it, no display, no platform
+# theme (a gtk3 one starts GTK, which would find a display), and a scratch
+# home and runtime folder; a check below proves it.
+# shellcheck disable=SC1091
+source "$repo/tests/sealed.sh"
+sealed_bus_start "$repo/tests/nested-bus.conf" || exit 1
 
 mkdir -p "$dir/repo"
 (cd "$repo" && tar --exclude=.git --exclude=branding --exclude=docs --exclude=tests -cf - .) | (cd "$dir/repo" && tar -xf -)
@@ -156,14 +164,14 @@ unset HYPRLAND_INSTANCE_SIGNATURE
 # XDG_CONFIG_HOME isn't HOME/.config: tracery.json follows it, Omarchy's
 # shell.json stays in HOME/.config whatever it says (R2-G5).
 [ -e "$home/.config/omarchy/current" ] && ln -s "$(readlink -f "$home/.config/omarchy/current")" "$home/xdg-config/omarchy/current"
-HOME="$home" XDG_CONFIG_HOME="$home/xdg-config" XDG_STATE_HOME="$home/.local/state" \
+env -u WAYLAND_DISPLAY -u DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE -u QT_QPA_PLATFORMTHEME DBUS_SESSION_BUS_ADDRESS="$SEALED_BUS" HOME="$home" XDG_CONFIG_HOME="$home/xdg-config" XDG_STATE_HOME="$home/.local/state" \
   XDG_CACHE_HOME="$home/.cache" XDG_DATA_HOME="$home/.local/share" XDG_RUNTIME_DIR="$dir/run" TRACERY_TAKEOVER_CHECKS=0 \
   QT_QPA_PLATFORM=offscreen qs -p "$dir/cfg" > "$dir/log.txt" 2>&1 &
 qs_pid=$!
 
 fail=0
-wt() { XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" call tracery.widgettest "$@" 2>/dev/null; }
-ipc() { XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" call tracery "$@" 2>/dev/null; }
+wt() { XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" --any-display call tracery.widgettest "$@" 2>/dev/null; }
+ipc() { XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" --any-display call tracery "$@" 2>/dev/null; }
 st() { wt state | jq -r "$1"; }
 cfg="$home/xdg-config/omarchy/tracery.json"
 file() { jq -c "$1" "$cfg" 2>/dev/null; }
@@ -171,6 +179,7 @@ check() { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "not ok - $1"; echo
 for _ in $(seq 1 60); do [ "$(st .ready 2>/dev/null)" = "true" ] && break; sleep 0.25; done
 sleep 0.4
 
+check "the test's Quickshell is sealed (private bus that starts nothing, scratch home, no display)" "$(sealed_problems "$qs_pid" "$home" "$SEALED_BUS")" ""
 check "the widget finds the service (through Registry.js) and counts itself" "$(st .ready),$(st .copies)" "true,1"
 check "...it shows, with a size" "$(st .visible),$(st '.width > 0')" "true,true"
 check "a press on the icon opens its dropdown" "$(wt iconPress)" "true"

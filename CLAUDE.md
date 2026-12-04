@@ -192,8 +192,11 @@ tests/lua/           a stand-in for Hyprland's `hl` API (its options list is
 tests/service.test.sh  the real service offscreen, a stand-in hyprctl
 tests/panel.test.sh  the real panel and service offscreen
 tests/widget.test.sh the real top-bar widget and service offscreen
-tests/nested.sh      a private nested Hyprland with Omarchy's look
+tests/nested.sh      a private nested Hyprland with Omarchy's look, sealed
+                     (nested-bus.conf; `check` prints broken seals)
 tests/nested.test.sh the real service against it, end to end
+tests/sealed.sh      the offscreen harnesses' private bus and seal checks
+                     (from the omarchy-plugin skill's rig/)
 tests/panel.shot.sh  screenshots of the panel, drawn in the nested Hyprland
 tests/mutate.js      the mutation check (tests/mutations.json)
 README.md, CLAUDE.md, icon.svg (the app tile), preview.png (the
@@ -204,7 +207,8 @@ media/               the README's images; media/make/ the hidden Omarchy
                      processes by their scratch HOME, never by Wayland
                      display: a nested Hyprland takes wayland-1, the
                      desktop's name too (stopping by display once ended the
-                     real desktop's shell on every stop)
+                     real desktop's shell on every stop); pkill.sh is the
+                     rig shell's pkill and killall (scratch HOME only)
 branding/            logo kit: picked mark in framed/, alternatives/
 docs/PLAN.md         the development plan
 docs/research/       the prototype (playground/), the glow
@@ -753,13 +757,45 @@ Qt 6.12, 2026-11-24.
 
 ## Working on it
 
-- **Tests:** `tests/run` (node, the service and the panel offscreen, ~3 min,
-  nothing near the desktop); `tests/nested.test.sh` (the real service
+- **Tests:** `tests/run` (node, the service and the panel offscreen, ~6 min,
+  nothing near the desktop: see "Sealed tests" below); `tests/nested.test.sh` (the real service
   against a private nested Hyprland with Omarchy's look, ~30 s, a minute
   or more on a busy machine). Run both
   before a commit that touches the service, the panel or the generator.
   `node tests/mutate.js` (and `--all` for the nested-only mutants) after a
   review round: every entry in `tests/mutations.json` must be killed.
+- **Sealed tests** (omarchy-plugin skill, testing.md, "Sealing a test";
+  added 2026-12-03 after test desktops across Cody's projects crashed the
+  real session's portals 41 times): every test that starts a Quickshell or
+  a nested Hyprland is cut off the real session four ways, and checks it.
+  1. A private D-Bus that starts nothing (`tests/nested-bus.conf`: no
+     service folders; never widen it). The nested Hyprland runs under
+     `dbus-run-session` with it; the offscreen harnesses (service, panel,
+     widget) each start a bare `dbus-daemon` with it (`tests/sealed.sh`,
+     stopped by its PID). A standard throwaway bus started the portals,
+     gvfs and dconf with the real desktop's display; they crashed on
+     every teardown.
+  2. Its own HOME and the four XDG folders, scratch.
+  3. Everything started from outside gets the same: `nested.sh` writes the
+     private bus into its env file (refusing to start without one), so the
+     suites' Quickshells, `run` and the media rig all use it; the offscreen
+     Quickshells get the bus, no `WAYLAND_DISPLAY`/`DISPLAY`, no
+     `QT_QPA_PLATFORMTHEME` (Cody's gtk3 theme starts GTK, which finds a
+     display), so `qs ipc` calls take `--any-display`.
+  4. Teardown by recorded PID or scratch HOME only. Inside the media rig,
+     Omarchy's own shell kills by pattern (its clipboard plugin's `pkill -f
+     wl-paste ...` matches the real desktop's watchers), so the rig puts
+     `media/make/pkill.sh` first on its PATH as `pkill` and `killall`:
+     only processes with the rig's HOME, the rest skipped and logged
+     (`$HOME/pkill.log` inside).
+  Each suite asserts its seals (`sealed_problems`, `nested.sh check`), and
+  mutants r12-nested-env-no-bus and r12-offscreen-real-bus show the checks
+  catch a regression. Proof runs go through the skill's
+  `isolation-check.sh` (2026-12-03: `tests/run`, the nested suite,
+  `panel.shot.sh` and a media-rig start/shot/stop all clean; Cody's
+  clipboard watchers kept their PIDs). A test that needs a service starts
+  it on the private bus itself. `docs/research/glowshot.sh` is unsealed and
+  refuses to run.
 - **Starting a nested Hyprland empties the desktop's config-error list**
   (its start is a dispatch on the desktop's Hyprland, and any dispatch
   does): `nested.sh start` refuses while that list has errors, unless
@@ -781,8 +817,10 @@ Qt 6.12, 2026-11-24.
   over the new source (the file's header says how).
 - **Panel screenshots:** `tests/panel.shot.sh <dir>` (a real Quickshell on
   the nested Hyprland, top and scrolled). Its runtime folder must be short
-  (Unix socket paths stop at 107 characters), and `qs ipc` must be given
-  the same `WAYLAND_DISPLAY` the instance was started with.
+  (Unix socket paths stop at 107 characters): it's made under
+  `$XDG_RUNTIME_DIR`, since a TMPDIR on disk (`~/.cache/...`) is too long
+  and the Quickshell then can't reach Hyprland (an empty shot). `qs ipc`
+  must be given the same `WAYLAND_DISPLAY` the instance was started with.
 - **Real input in the panel test:** the panel sits in a real offscreen
   `Window` (built when summoned, asynchronously, and destroyed when hidden,
   as Omarchy's host does) and QtTest's `TestCase` helpers (`mouseWheel`,
@@ -806,7 +844,8 @@ Qt 6.12, 2026-11-24.
   aborts ("CBackend::create() failed"), drops a crash report in the real
   `~/.cache/hyprland`, and leaves a coredump entry.
 - **Old visual checks:** `docs/research/glowshot.sh` (a nested Hyprland
-  with its own window, on the desktop) made the titlebar screenshots.
+  with its own window, on the desktop) made the titlebar screenshots. It's
+  unsealed and now refuses to run; use `tests/nested.sh`.
 - (Deploy steps come with PLAN A8.)
 
 ## Credits
