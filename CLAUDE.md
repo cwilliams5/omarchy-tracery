@@ -13,7 +13,9 @@ Cody's work setup.
 ## Status (2026-12-03)
 
 Public since 2026-12-02 (1.0.0); 1.0.1 (2026-12-03) carries the
-marketplace review's fixes and sealed tests. Built and tested, and
+marketplace review's fixes and sealed tests; 1.0.2, built and not yet
+released, carries its second round and a pre-review's third (PLAN,
+"Open"). Built and tested, and
 installed on the maintainer's machine: phase A (its last step, A8, the first deploy, with Cody on
 2026-12-02), phase B's engine (border, glow
 colours, dim, floating overrides, shadow style, per-app rules, missing
@@ -160,8 +162,8 @@ more" is built from it.
   - log prefix `tracery:`
   - Hyprland side: Lua global `tracery`; the optional startup line loads a
     generated file, `look.lua` in the runtime folder
-- Version: 1.0.1 (1.0.0, 2026-12-02, the first public release; 0.1.0 during
-  development).
+- Version: 1.0.2 (1.0.0, 2026-12-02, the first public release; 1.0.1,
+  2026-12-03; 0.1.0 during development).
 - Branding: `branding/` (`python3 branding/build.py` regenerates it). See
   BRANDING.md for words to avoid in later renames.
 
@@ -210,7 +212,9 @@ media/               the README's images; media/make/ the hidden Omarchy
                      processes by their scratch HOME, never by Wayland
                      display: a nested Hyprland takes wayland-1, the
                      desktop's name too (stopping by display once ended the
-                     real desktop's shell on every stop); pkill.sh is the
+                     real desktop's shell on every stop); each process's
+                     environment read whole, then matched (under pipefail
+                     `| grep -q` skipped matching ones); pkill.sh is the
                      rig shell's pkill and killall (scratch HOME only)
 branding/            logo kit: picked mark in framed/, alternatives/
 docs/PLAN.md         what's open, decisions not to reopen, accepted findings
@@ -262,10 +266,12 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
     row in the user's menu file (harmless, invisible), the startup line's
     block in `looknfeel.lua` if it was added (inert without Tracery's
     marker; its comment says it can be deleted), `~/.local/state/tracery/`
-    (the backups) and `$XDG_RUNTIME_DIR/tracery/` (the marker, the record,
-    apply.lua and look.lua) until the next login. The README is to say so (go-public). If the shell crashes
-    and Tracery is removed before it restarts, the marker can survive
-    until the next reboot (the row shows but does nothing).
+    (the backups) and `$XDG_RUNTIME_DIR/tracery/` (the record of the last
+    load; turned off, Tracery removes its marker, apply.lua and look.lua)
+    until the next login. The README is to say so (go-public). If the
+    shell crashes and Tracery is removed before it restarts, the marker
+    and the look files can survive until the next reboot (the row shows
+    but does nothing; the line loads nothing without a live shell).
   - The clean fix would be Omarchy letting a plugin's manifest declare menu
     rows that come and go with the plugin (the same gap Sash hit for
     Hyprland lines). Cody writes any such suggestion himself.
@@ -415,6 +421,14 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   reload, as it does when Hyprland doesn't answer. After its reload it
   reads `hyprctl configerrors` (which leaves the list as it is) and says
   so if the config has errors: a refused reload keeps the old look.
+  The teardown touches its runtime folder only as the start did: none at
+  all when the folder never passed its check (nothing was applied from
+  it); otherwise the folder is checked again first (a real folder, the
+  user's own, 0700, no linked lock or marker), and one that fails is
+  neither read nor written: Hyprland itself is asked, as when the folder
+  is gone. With no new copy taking over, it removes look.lua and
+  apply.lua (under the lock, checked once more), so nothing Hyprland
+  would run is left behind.
   A hyprctl that can't start (Quickshell sends no "exited") is caught by a
   7 s watchdog; the runtime folder check, the state folder step and the
   config-errors check have deadlines of their own (a test makes `sh` or
@@ -432,9 +446,18 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   marker, one `sh` (not under `timeout`: the marker names its parent, the
   shell; a deadline instead) checks that XDG_RUNTIME_DIR, its `tracery`
   folder and the instance's folder are each a real folder (not a link),
-  owned by the user, 0700 (the last two made so first). Applies wait for
+  owned by the user, 0700 (the last two made so first; the permission
+  bits compared masked, so a setgid bit doesn't fail it; `chmod -h
+  00700`, which never follows a link and clears a setgid bit), with no
+  linked lock or marker in it. Applies wait for
   that check; when it fails, nothing is handed to Hyprland, look.lua isn't
   written, and the reason is said once (marketplace review, #16663).
+  Checked once, but a folder deleted since would be made again, open, by
+  the next write (FileView makes missing folders 0755): before writing
+  apply.lua or look.lua the service reads the marker its check wrote;
+  when it's gone, the folder is checked again and the apply made after.
+  Environment folders count only when absolute (the XDG spec ignores
+  relative ones); without an absolute HOME nothing under it is touched.
 - **Undo is a config reload**, measured 2026-11-25 in nested Hyprland: a
   reload takes 12-19 ms there (a near-empty config: a lower bound) and
   restores Omarchy's values exactly, including each leaf's "inherits from
@@ -453,7 +476,17 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   ever in that checked, private folder; a new Hyprland has a new folder,
   so an earlier session's look can't load),
   which the service writes from the last look Hyprland took (never from a
-  refused one): the same chunk, run in `pcall` (an error at config load
+  refused one). Before loading, the line checks the chain itself (the
+  service's checks only guard its own writes): nothing is opened first
+  (`os.rename(f, f)`, which leaves a file as it is, only answers whether
+  look.lua is there, so a FIFO or a link can't block or redirect it),
+  then one `stat` whose command is fixed text, the paths reaching it as
+  variables the shell expands, under `timeout 2`; types and permissions
+  come from the raw mode (`%f`: `%F` is translated, and on a system in
+  another language the line never loaded): three folders with permission
+  bits 0700, then a regular file no one else can write, each owned by
+  Hyprland's own uid (from `/proc/self/status`). The look file is the same
+  chunk, run in `pcall` (an error at config load
   would stop the rest of looknfeel.lua and be listed: Hyprland 0.56.2's
   own `require` catches a module's error), only while Tracery's running marker
   exists and names a live process called `quickshell` or `qs` (a crash
@@ -517,11 +550,14 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   on disk, and a failed save is the answer ("not changed: ..."), not a
   notification after. A line just added is checked at the next reload: if
   the line didn't run there and Hyprland lists an error naming
-  `looknfeel.lua`, the file goes back to what it was (only while it's
-  still exactly as Tracery wrote it), said once; a reload the line ran in,
-  or one with no errors, ends the check. `StartupLine.js` refuses a file
+  `looknfeel.lua` while the file is still exactly as Tracery wrote it,
+  that's said once (a notification in Tracery's own words, and the
+  status: press Remove under "Load with Hyprland", or `line remove`); a
+  reload the line ran in, or one with no errors, ends the check. Tracery
+  never writes the file back itself (Cody, 2026-12-03: a compare-then-write
+  could overwrite a save made in between). `StartupLine.js` refuses a file
   whose last statement contains the word `return` at all (a `return` hidden
-  in a string can still slip past: the check after the reload catches it).
+  in a string can still slip past: the check after the reload says so).
 - **Notices said once** are remembered in `Registry.js` (a `.pragma
   library`, one per shell), not in the service: Omarchy remakes every
   plugin's service whenever any plugin folder changes, and a notice kept
@@ -552,15 +588,29 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   afresh** (`freshPath`; the settings file re-attached after a failed
   save): a FileView keeps the text of a write that failed and skips the
   same text later without a word, so a retry would answer "saved" and
-  write nothing.
+  write nothing. **And every write counts only once it reads back as
+  written** (`readsBack`, through a blocking view of its own): Quickshell
+  0.3.2's FileView says "saved" after an atomic commit that failed, and
+  for a file under 16 KiB a full disk or a quota shows up only at the
+  commit. A mismatch is a failed write: no change after a backup that
+  didn't land, "not changed" rather than "added", no eval of an apply.lua
+  that isn't the look, look.lua forgotten (written again next time),
+  tracery.json's memory back to the disk. A view pointed afresh holds "",
+  and FileView skips a write of the text it holds, so a backup of an
+  empty file goes in as one character first, then "" (else no backup was
+  written at all, or an older one stayed).
 - **`tracery.json` is written with blocking writes,** so the re-read
   before each save finds the last save on disk: with asynchronous writes a
   second save straight after a first found the old text and reverted the
   first.
 - **The state folder** (`~/.local/state/tracery/`: `backups/`, copies of
   the user's files) is made private (0700) at start and checked: a real
-  folder (not a link), owned by the user, 0700, `backups/` too (one `sh`
-  under `timeout`, and a deadline). The backups and a look's copy of one's
+  folder (not a link), owned by the user, 0700, `backups/` too, its
+  parent the user's own and writable by no one else, links followed (a
+  dotfile setup may link it) (one `sh` under `timeout`, and a deadline).
+  The check leaves a token (this copy's) in `.checked`, read back before
+  each backup: a folder deleted since is checked again and that backup
+  refused ("try again in a moment"). The backups and a look's copy of one's
   own settings wait for that check, and are never written when it fails:
   no backup, so no change that needs one, and the answer says why
   (marketplace review, #16663: fail closed). (FileView makes missing
@@ -587,7 +637,10 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   what Tab reaches scrolls into view. The widget's dropdown takes the
   arrows, Enter and Tab as Omarchy's bar panels do. It opens again on the
   tab it was closed on (kept by the service: Omarchy destroys a hidden
-  panel). Backups of `looknfeel.lua` and the menu file (the file before
+  panel). A look the dropdown can't wear is notified in Tracery's own
+  words (the reason can quote tracery.json, and a notification is
+  notify-send's argument): the panel and the `look` command give it.
+  Backups of `looknfeel.lua` and the menu file (the file before
   Tracery's last change to it), and of `tracery.json` before a look
   replaces settings of one's own, go to `~/.local/state/tracery/backups/`.
 - **Commands** (`omarchy-shell tracery <fn>`): `status`, `apply`, `open`,
@@ -739,6 +792,13 @@ Qt 6.12, 2026-11-24.
   lost wakeups", 2026-11-23); Arch has 0.5.1. Not Tracery's, but its
   tests show the error bar many times, so the nested config turns it off.
   The same could freeze a desktop showing a config error under load.
+- **Quickshell 0.3.2's FileView** reports `saved` after an atomic commit
+  that failed (`fileview.cpp` only prints "Atomic commit failed"); Qt
+  buffers 16 KiB, so a smaller file's full disk shows only at the commit.
+  `setText` skips a write of the text the view holds (a view pointed
+  afresh holds ""). Tracery reads every write back.
+- **`stat -c %F` is translated** (`LANGUAGE=de` prints "Verzeichnis"):
+  file types come from the raw mode (`%f`).
 - **Hyprland 0.57.0** was released 2026-10-28; Omarchy 4.5 is still on
   0.56.2 (Arch `hyprland 0.56.2-4`).
 - **The Omarchy menu** reads `~/.config/omarchy/extensions/omarchy-menu.jsonc`
@@ -767,6 +827,11 @@ Qt 6.12, 2026-11-24.
   before a commit that touches the service, the panel or the generator.
   `node tests/mutate.js` (and `--all` for the nested-only mutants) after a
   review round: every entry in `tests/mutations.json` must be killed.
+  A write that fails at its commit is tested for real: the service suite
+  ends with a second sealed shell under `ulimit -f 12` (SIGXFSZ ignored),
+  so a file of 12 to 16 KiB fails exactly at the commit while smaller ones
+  go through (the stand-ins inherit the limit: that section counts evals
+  from calls.txt).
 - **Sealed tests** (omarchy-plugin skill, testing.md, "Sealing a test";
   added 2026-12-03 after test desktops across Cody's projects crashed the
   real session's portals 41 times): every test that starts a Quickshell or

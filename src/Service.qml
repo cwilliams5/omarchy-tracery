@@ -35,7 +35,7 @@ Item {
   property var shell: null
   property var manifest: null
 
-  readonly property string version: "1.0.1"
+  readonly property string version: "1.0.2"
   // Outside the plugin folder on purpose: Omarchy reloads a plugin whenever
   // anything in its folder changes, and an update replaces the folder.
   // An environment folder only when it's an absolute path, as the XDG spec

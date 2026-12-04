@@ -10,7 +10,8 @@ release review) is this file at 1.0.1, `git show v1.0.1:docs/PLAN.md`.
 
 1.0.1 is public and released, installed on the maintainer's machine, and
 under review on the Omarchy plugin marketplace (#16663). The reviewer's
-second round is being fixed (below).
+second round and a pre-review's third are fixed in 1.0.2, built and
+tested locally, not pushed: the release waits on Cody (below).
 
 ## Open
 
@@ -48,43 +49,73 @@ A), and to look for the next findings before resubmitting.
   30 s; the maps keyed by text (`failedCodes`, the notices) without a
   prototype.
 - [x] The suites on acdfccf (offscreen all pass, nested 83/83). The new
-  mutants with `--confirm`: [ ] not yet judged (the run was stopped; redo
-  with round 3's).
+  mutants with `--confirm`: judged with round 3's (below).
 - [x] A fresh pre-review as the marketplace reviewer would (acdfccf):
   `~/Work/tracery-review/tracery-marketplace-prediction-r3.md`. Its findings
   are round 3 below.
 
 ### Round 3 (from the pre-review; all agreed with Cody, 2026-12-03)
 
-- [ ] The startup line: no open before the checks (`os.rename(f, f)` as the
-  probe), the stat command fixed text with the paths as shell-expanded
-  variables, under `timeout 2`, types and permissions from the raw mode (`%f`):
-  `stat -c %F` is translated, so on a non-English locale the line never loaded.
-- [ ] The widget's refusal notification: Tracery's own words only.
-- [ ] No automatic take-back of the startup line (Cody: "notify instead"):
-  an error in looknfeel.lua after the line went in is said, and the user
-  presses Remove (a compare-then-replace could overwrite a concurrent save).
-- [ ] Verified writes: Quickshell's FileView reports `saved` after a failed
-  atomic commit; read every write back (backups, the line and menu edits,
-  the look's copy, apply.lua before the eval, look.lua, tracery.json).
-- [ ] The teardown: nothing when the runtime folder never passed its check;
-  the folder validated at its start; a linked `lock` or `running` refused
-  (in markProc too).
-- [ ] Checked once: a token written at the check and read back before each
-  backup or apply, so a folder deleted mid-session (FileView re-creates it
-  0755) is checked again.
-- [ ] `priv`: permissions checked masked (a setgid parent), the state
-  folder's parent owned and not writable by others.
-- [ ] The teardown removes look.lua and apply.lua when no new copy takes
-  over; absolute XDG_*/HOME values only; `putBarWidget` under a deadline;
-  `docs/research/playground/hypr-motion` refuses to run; dev tooling
-  (`nested.sh` `mkdir -m 700`, odd repo paths refused).
-- [ ] The rig test's flake under load (tests/rig.test.js, first test).
-- [ ] 1.0.2: privacy scan, push, release (Cody approves the notes), update
-  the issue's maintainer notes (re-runs the bot; it didn't re-run after
-  the round-1 edit), the reply drafted for Cody, Cody's machine (update,
-  restart the shell, swap the startup line again: 1.0.1's block reads as
-  changed by hand).
+The pre-review (`~/Work/tracery-review/tracery-marketplace-prediction-r3.md`,
+as the reviewer would read acdfccf) found five likely Mediums, Lows and a
+real bug. All fixed; mutants `r15-*`.
+
+- [x] The startup line opens nothing before its checks: `os.rename(f, f)`
+  answers whether look.lua is there (a FIFO or link can't block or
+  redirect it), then one fixed `stat` command, the paths as variables the
+  shell expands, under `timeout 2`, types and permissions from the raw
+  mode (`%f`): `stat -c %F` is translated, so on a system in another
+  language the line never loaded. Permission bits masked (a setgid folder
+  loads, as the service accepts it). Tests: a FIFO (private folder, open
+  folder, through a link) returns at once and loads nothing;
+  `LANGUAGE=de` loads; a hanging `stat` is ended by its deadline and
+  loads nothing; the command is fixed text.
+- [x] The widget's refusal notification in Tracery's own words (the
+  reason, which can quote tracery.json, stays in the panel and the `look`
+  command's answer).
+- [x] No automatic take-back of the startup line (Cody: "notify
+  instead"): an error naming looknfeel.lua after the line went in is said
+  once (notification and status), and the file is left to the user.
+- [x] Verified writes: every write reads back through a blocking view of
+  its own (backups, the line and menu edits, the look's copy, apply.lua
+  before the eval, look.lua, tracery.json). Tested for real: a second
+  sealed shell under `ulimit -f 12` (SIGXFSZ ignored) makes writes of 12
+  to 16 KiB fail exactly at the commit.
+- [x] The teardown: none when the runtime folder never passed its check;
+  the folder checked again at its start (and a linked `lock` or `running`
+  refused, in `markProc` too); a folder that fails is neither read nor
+  written (Hyprland asked instead, as when it's gone).
+- [x] Checked once: the state folder's check leaves a token that each
+  backup reads back; the runtime folder's marker is read before apply.lua
+  or look.lua is written. Missing: checked again (a backup meanwhile
+  refused, "try again"; an apply made after).
+- [x] `priv`: permission bits masked, `chmod -h 00700` (never through a
+  link; clears setgid), the state folder's parent owned and not writable
+  by others (links followed).
+- [x] The leftovers: look.lua and apply.lua removed when no new copy takes
+  over; absolute XDG_*/HOME values only; `putBarWidget` under `timeout
+  10`; `docs/research/playground/hypr-motion` refuses to run (mode 644);
+  `tests/nested.sh` `mkdir -m 700`, and it and `media/make/rig.sh` refuse
+  paths and names with characters they won't put in a command line.
+- [x] The rig test's flake was `rig.sh`'s: under pipefail, `tr < environ |
+  grep -q` skipped a matching process when grep quit before tr's last
+  write (SIGPIPE), so `pids` missed the rig's shell and `stop` would have
+  left it. The environment is read whole now; the test's stand-ins carry
+  a large environment, so the old check failed every run (24 parallel
+  runs clean after).
+- [x] Found on the way, by the nested suite through the read-back: the
+  backup of an empty looknfeel.lua was never written (FileView skips a
+  write of the text a fresh view holds, ""), yet "made" was said. Fixed:
+  one character first, then "".
+- [x] Version 1.0.2 (manifest and `Service.qml`).
+- [ ] The suites and the mutants on the result (`--all --confirm`), the
+  privacy scan.
+- [ ] 1.0.2 out, on Cody's go: push, the release (Cody approves the
+  notes), the issue's maintainer notes edited (re-runs the bot; it didn't
+  re-run after the round-1 edit), the reply drafted for Cody, Cody's
+  machine (update, restart the shell, swap the startup line again:
+  1.0.1's block reads as changed by hand; remove it byte for byte, then
+  `omarchy-shell tracery line add`, and re-add looknfeel.lua in dotfiles).
 
 ### Later
 
@@ -123,6 +154,10 @@ A), and to look for the next findings before resubmitting.
   one backup slot first.
 - **Files Hyprland runs** live only in the checked, private runtime folder;
   no fallback folder (marketplace review, 2026-12-03).
+- **No automatic take-back of the startup line** (Cody, 2026-12-03:
+  "notify instead"): an error after the line went in is said; the user
+  presses Remove. A compare-then-write on live config could overwrite a
+  save made in between.
 - **No code for older startup lines** (Cody, 2026-12-03: "this is our 1.0
   and we aren't in the marketplace"): an earlier block reads as changed by
   hand, and the release notes say how to swap it.
@@ -164,7 +199,8 @@ marketplace prediction; the round in brackets.
   end`, or a last statement that only mentions `return`); safe, `line
   text` prints the lines to add by hand. A `return` it can't see (its
   value on the next line, or hidden by a `--` in a string) is caught by
-  the check after the next reload, which takes the lines out (R8-L4, R11).
+  the check after the next reload, which says how to take the lines out
+  (R8-L4, R11; round 3: no take-back).
 
 **Looks and decoration**
 - A sweep on a single colour shows nothing but still redraws (R8-F-L1).
@@ -188,11 +224,21 @@ marketplace prediction; the round in brackets.
   (R11-N, R7-L3).
 - Reads of the user's own `looknfeel.lua` and menu file have no size limit
   (Quickshell already refuses a non-regular file, so a FIFO can't block
-  them; only the user's own process could make them huge); temporary names
+  them). What's left is size, and these are the user's own config files,
+  in the user's own folders: only the user's own process could make them
+  huge, and Hyprland itself reads looknfeel.lua on every reload; temporary names
   in the private runtime folder are predictable (the reviewer accepted
   the same in Kumiko, #16118) (R11 prediction).
 - Not covered by a mutant: the teardown's overall deadline, and the
-  prototype-free maps (no behaviour a test can tell apart cheaply).
+  prototype-free maps (no behaviour a test can tell apart cheaply). Nor,
+  from round 3: `chmod -h` against a link swapped in between (a race no
+  test can set up), `putBarWidget`'s deadline (a hanging stand-in costs
+  10 s), the look.lua-only re-check of the runtime folder (look.lua is
+  written after an apply, which re-checks first), and the teardown's
+  second takeover check under the lock (it only matters in the moment
+  between the wait's last look and the removal).
+  `r10-teardown-lock-fatal` is retired: the lock is opened only in a
+  folder that passed its check.
 
 **Media**
 - The screenshots show Omarchy's own theme wallpapers (Transom's passed
