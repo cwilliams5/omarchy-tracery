@@ -1487,5 +1487,54 @@
     "find": "    console.warn(\"tracery: Hyprland lists an error in \" + root.looknfeelPath + \" since the startup line went in\")\n",
     "replace": "    looknfeelFile.setText(StartupLine.remove(added).text)\n    console.warn(\"tracery: Hyprland lists an error in \" + root.looknfeelPath + \" since the startup line went in\")\n",
     "why": "Tracery writes looknfeel.lua back itself after an error (a compare-then-write that can overwrite a save made in between)"
+  },
+  {
+    "name": "r15-unverified-backup",
+    "file": "src/Service.qml",
+    "find": "    if (backupView.failed === \"\") backupView.failed = root.readsBack(root.backupDir + \"/\" + name, text)\n",
+    "replace": "",
+    "why": "a backup that failed at its commit (FileView still says saved) lets the change go ahead"
+  },
+  {
+    "name": "r15-unverified-line",
+    "file": "src/Service.qml",
+    "find": "    if (looknfeelFile.failed === \"\") looknfeelFile.failed = root.readsBack(root.looknfeelPath, result.text)\n",
+    "replace": "",
+    "why": "line add answers 'added' though looknfeel.lua's save failed at its commit"
+  },
+  {
+    "name": "r15-unverified-menu",
+    "file": "src/Service.qml",
+    "find": "    if (menuFile.failed === \"\") menuFile.failed = root.readsBack(root.menuPath, result.text)\n",
+    "replace": "",
+    "why": "menu add answers 'added' though the menu file's save failed at its commit"
+  },
+  {
+    "name": "r15-unverified-apply",
+    "file": "src/Service.qml",
+    "find": "      if (applyFile.failed === \"\") applyFile.failed = root.readsBack(root.applyPath, request.code)\n",
+    "replace": "",
+    "why": "Hyprland is told to run an apply.lua whose write failed at its commit: it runs the file before it"
+  },
+  {
+    "name": "r15-unverified-look",
+    "file": "src/Service.qml",
+    "find": "    var why = lookFileView.failed !== \"\" ? lookFileView.failed : root.readsBack(root.lookPath, text)\n",
+    "replace": "    var why = lookFileView.failed\n",
+    "why": "a look.lua that failed at its commit counts as written: the line loads an older look, unsaid"
+  },
+  {
+    "name": "r15-unverified-owncopy",
+    "file": "src/Service.qml",
+    "find": "      if (ownCopy.failed === \"\") ownCopy.failed = root.readsBack(root.backupDir + \"/tracery.json\", root.memoryText)\n",
+    "replace": "",
+    "why": "a look is worn though the copy of one's own settings failed at its commit"
+  },
+  {
+    "name": "r15-unverified-settings",
+    "file": "src/Service.qml",
+    "find": "      var back = root.readsBack(root.settingsPath, text)\n",
+    "replace": "      var back = \"\"\n",
+    "why": "a tracery.json save that failed at its commit answers 'saved'"
   }
 ]

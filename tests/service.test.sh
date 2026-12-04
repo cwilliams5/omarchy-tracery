@@ -933,6 +933,99 @@ check "icon show while the file is broken: refused, and the widget isn't put bac
 
 check "the command's status is JSON" "$(XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" --any-display call tracery status 2>/dev/null | jq -r .version)" "$(jq -r .version "$repo/manifest.json")"
 
+# Writes that "saved" but never reached the disk (round 3). Quickshell's
+# FileView reports a write as saved when its atomic commit failed, and for
+# a small file a full disk or a quota shows up only at the commit. A second
+# shell on the same files, with a file-size limit, stands in for the full
+# disk: `ulimit -f 12` (12 KiB), SIGXFSZ ignored (that's inherited across
+# exec), so a write past the limit fails with EFBIG instead of ending the
+# shell. Qt buffers 16 KiB, so a file of 12 to 16 KiB fails exactly at the
+# commit, while a smaller one goes through. Each such write must count as
+# failed: no change after a backup that didn't land, no "added", no eval of
+# an apply.lua that isn't the look.
+limit=12288
+tt service false >/dev/null; settle 1.2
+kill "$qs_pid" 2>/dev/null; wait "$qs_pid" 2>/dev/null; qs_pid=""
+for _ in $(seq 40); do pgrep -f "$dir/run" >/dev/null || break; sleep 0.1; done
+# The stand-ins append to these and inherit the limit: fresh ones. (Evals
+# are counted from calls.txt here: evals.bin holds each look whole.)
+for f in calls.txt evals.bin argv.bin; do [ -e "$dir/$f" ] && mv "$dir/$f" "$dir/unlimited-$f"; done
+rm -f "$dir/reply-eval" "$dir/reply-status" "$dir/config-errors" "$dir/hypr-keys" "$menufile"
+printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; cp "$dir/lnf-before" "$lnf"
+# padded FILE SIZE MARK [END]: FILE's text ("-" for none), MARK and x's to
+# the end of that line, then END: SIZE bytes in all.
+padded() { python3 -c '
+import sys
+head = open(sys.argv[1], "rb").read() if sys.argv[1] != "-" else b""
+mark, end, n = sys.argv[3].encode(), sys.argv[4].encode(), int(sys.argv[2])
+sys.stdout.buffer.write(head + mark + b"x" * (n - len(head) - len(mark) - len(end) - 1) + b"\n" + end)' "$1" "$2" "$3" "${4:-}"; }
+# How many apps put apply.lua (n1) or look.lua alone (n2) between the limit
+# and 16 KiB, with a margin: sizes from the real generator, as the service
+# builds them.
+read -r n1 n2 < <(node -e '
+const repo = process.argv[1], G = require(repo + "/src/Generator.js"), S = require(repo + "/src/Settings.js")
+const leaves = JSON.parse(require("fs").readFileSync(process.argv[2], "utf8"))[0].map((x) => x.name)
+const meta = { version: require(repo + "/manifest.json").version, leaves }
+const limit = Number(process.argv[3]), lo = limit + 500, hi = 16384 - 500
+const sizes = (n) => {
+  const apps = []; for (let i = 0; i < n; i++) apps.push({ class: "app" + i, open: "fade", animate: true, dim: false })
+  const s = S.read(JSON.stringify({ motion: { moves: "spring" }, apps })).settings
+  return [G.chunk(s, meta).length, G.lookFile(s, meta).length]
+}
+let n1 = -1, n2 = -1
+for (let n = 0; n < 80; n++) {
+  const [c, l] = sizes(n)
+  if (n2 < 0 && c < limit - 500 && l >= lo && l <= hi) n2 = n
+  if (n1 < 0 && c >= lo && c <= hi) n1 = n
+}
+console.log(n1, n2)' "$repo" "$dir/leaves-all.json" "$limit")
+appsjson() { python3 -c '
+import json, sys
+d = {"motion": {"moves": "spring"}, "apps": [{"class": "app%d" % i, "open": "fade", "animate": True, "dim": False} for i in range(int(sys.argv[1]))]}
+if len(sys.argv) > 2: d["zpad"] = "x" * int(sys.argv[2])
+print(json.dumps(d))' "$@"; }
+mkfifo "$dir/limited.fifo"; cat "$dir/limited.fifo" > "$dir/log-limited.txt" & logcat=$!
+( trap '' XFSZ; ulimit -f $((limit / 1024))
+  exec env -u WAYLAND_DISPLAY -u DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE -u QT_QPA_PLATFORMTHEME DBUS_SESSION_BUS_ADDRESS="$SEALED_BUS" HOME="$home" XDG_CONFIG_HOME="$home/xdg-config" XDG_STATE_HOME="$home/xdg-state" \
+    XDG_CACHE_HOME="$home/.cache" XDG_DATA_HOME="$home/.local/share" XDG_RUNTIME_DIR="$dir/run" \
+    OMARCHY_HYPRLAND_RELOAD_GUARD_STATE_DIR="$dir/guard" TRACERY_TAKEOVER_CHECKS=1 \
+    QT_QPA_PLATFORM=offscreen qs -p "$dir/cfg" ) > "$dir/limited.fifo" 2>&1 &
+qs_pid=$!
+for _ in $(seq 1 60); do [ "$(st .loaded 2>/dev/null)" = "true" ] && break; sleep 0.25; done
+settle 1.5
+check "a shell with a 12 KiB file-size limit: sealed, and a small look goes through as usual (round 3)" \
+  "$(sealed_problems "$qs_pid" "$home" "$SEALED_BUS"),$(st .state),$([ "$(calls "hyprctl eval")" -ge 1 ] && echo sent),$([ "$n1" -gt 0 ] && [ "$n2" -gt 0 ] && echo sized)" ",applied,sent,sized"
+padded "$dir/lnf-before" 13500 "-- " > "$lnf"; cp "$lnf" "$dir/lnf-padded"
+check "...a backup that didn't land (failed at the commit): line add refused, looknfeel.lua untouched" \
+  "$(ipc line add | grep -c "its backup couldn't be made (it didn't read back"),$(cmp -s "$dir/lnf-padded" "$lnf" && echo same)" "1,same"
+padded "$dir/lnf-before" $((limit - 300)) "-- " > "$lnf"; cp "$lnf" "$dir/lnf-padded"
+check "...a looknfeel.lua save that didn't land: not changed, said, the file as it was" \
+  "$(ipc line add | grep -c "couldn't be saved (it didn't read back"),$(cmp -s "$dir/lnf-padded" "$lnf" && echo same),$(ipc line state)" "1,same,none"
+mkdir -p "$(dirname "$menufile")"; padded - $((limit - 190)) "// " $'{\n}\n' > "$menufile"; cp "$menufile" "$dir/menu-padded"
+check "...a menu file save that didn't land: not changed, said, the file as it was" \
+  "$(ipc menu add | grep -c "couldn't be saved (it didn't read back"),$(cmp -s "$dir/menu-padded" "$menufile" && echo same),$(ipc menu state)" "1,same,none"
+cp "$dir/lnf-before" "$lnf"; rm -f "$menufile"
+check "...while small files still go through: line add" "$(ipc line add)" "added"
+n=$(calls "hyprctl eval"); appsjson "$n1" > "$cfg"; settle 1.2
+check "...an apply.lua that didn't land: nothing sent to Hyprland (it would run the file before it), said" \
+  "$(( $(calls "hyprctl eval") - n )),$(st .state),$(st .status | grep -c "didn't read back"),$(grep -c "couldn't apply your look" "$dir/calls.txt")" "0,error,1,1"
+n=$(calls "hyprctl eval"); f0=$(grep -c "couldn't write its look file" "$dir/calls.txt"); appsjson "$n2" > "$cfg"; settle 1.2
+check "...a look.lua that didn't land (apply.lua did): the look applied, the look file's failure said (the line is in)" \
+  "$(( $(calls "hyprctl eval") - n )),$(st .state),$(( $(grep -c "couldn't write its look file" "$dir/calls.txt") - f0 )),$(grep -c '"app'$((n2 - 1))'"' "$lookfile")" "1,applied,1,0"
+appsjson "$n2" 13000 > "$cfg"; cp "$cfg" "$dir/cfg-padded"; settle 1.2
+check "...a copy of one's own settings that didn't land: the look isn't worn, the file untouched" \
+  "$(ipc look lively | grep -c "couldn't be copied to .* first (it didn't read back"),$(cmp -s "$dir/cfg-padded" "$cfg" && echo same)" "1,same"
+check "...a tracery.json save that didn't land: not saved, said, the file untouched" \
+  "$(ipc set motion.bounce 0.3 | grep -c "it couldn't be saved (it didn't read back"),$(cmp -s "$dir/cfg-padded" "$cfg" && echo same),$(st .saveError | grep -c "didn't read back")" "1,same,1"
+appsjson "$n2" > "$cfg"; settle 1.2
+check "...and once there's room, the same change saves (the view was pointed at the file afresh)" "$(ipc set motion.bounce 0.3),$(file .motion.bounce)" "saved,0.3"
+check "...the stand-ins' log stayed under the limit (no call went unlogged)" "$([ "$(stat -c %s "$dir/calls.txt")" -lt "$limit" ] && echo under)" "under"
+tt service false >/dev/null; settle 1.2
+kill "$qs_pid" 2>/dev/null; wait "$qs_pid" 2>/dev/null; qs_pid=""; wait "$logcat" 2>/dev/null
+if grep -E "ReferenceError|TypeError|Error:|Invalid write|is not defined|Cannot assign|Unable to assign|unavailable|Failed to load|failed to load" "$dir/log-limited.txt" >/dev/null; then
+  echo "not ok - QML errors in the limited shell's log:"; grep -E "ReferenceError|TypeError|Error:|Invalid write|is not defined|Cannot assign|Unable to assign|unavailable|Failed to load|failed to load" "$dir/log-limited.txt" | head -20 | sed 's/^/    /'; fail=1
+fi
+
 if grep -E "ReferenceError|TypeError|Error:|Invalid write|is not defined|Cannot assign|Unable to assign|unavailable|Failed to load|failed to load" "$dir/log.txt" >/dev/null; then
   echo "not ok - QML errors in the log:"; grep -E "ReferenceError|TypeError|Error:|Invalid write|is not defined|Cannot assign|Unable to assign|unavailable|Failed to load|failed to load" "$dir/log.txt" | head -20 | sed 's/^/    /'; fail=1
 else

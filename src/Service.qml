@@ -170,6 +170,27 @@ Item {
     view.path = ""
     view.path = path
   }
+  // A write counts only once the file reads back as written: Quickshell's
+  // FileView reports a write as saved even when its atomic commit failed
+  // (fileview.cpp only prints that), and for a small file a full disk or a
+  // quota shows up only at the commit. Read through a view of its own,
+  // blocking, pointed at the file afresh. "" when the file holds `text`,
+  // else why not.
+  FileView {
+    id: readBack
+    blockAllReads: true
+    printErrors: false
+    property int readError: -1
+    onLoadFailed: function(error) { readError = error }
+  }
+  function readsBack(path, text) {
+    readBack.readError = -1
+    root.freshPath(readBack, path)
+    var got = readBack.text()
+    var ok = readBack.readError === -1 && got === text
+    readBack.path = ""
+    return ok ? "" : "it didn't read back as written (is the disk full?)"
+  }
 
   function readText(text) {
     text = text === undefined || text === null ? "" : String(text)
@@ -303,6 +324,7 @@ Item {
       ownCopy.failed = ""
       root.freshPath(ownCopy, root.backupDir + "/tracery.json")
       ownCopy.setText(root.memoryText)
+      if (ownCopy.failed === "") ownCopy.failed = root.readsBack(root.backupDir + "/tracery.json", root.memoryText)
       if (ownCopy.failed !== "") return "not saved: your own settings couldn't be copied to " + root.backupDir + " first (" + ownCopy.failed + ")"
     }
     return root.change(function(d) { return Looks.wear(d, id) }, "look " + id)
@@ -339,7 +361,16 @@ Item {
     root.saveError = ""
     settingsFile.setText(text)
     // Writes block, so a write that failed has already said so (and rolled
-    // memory back): nothing that depends on this save may follow it.
+    // memory back): nothing that depends on this save may follow it. One
+    // that "saved" but doesn't read back failed too: the same way back.
+    if (root.saveError === "") {
+      var back = root.readsBack(root.settingsPath, text)
+      if (back !== "") {
+        root.readText(disk)
+        Qt.callLater(root.reattachSettingsFile)
+        root.saveError = "it couldn't be saved (" + back + ")"
+      }
+    }
     if (root.saveError !== "") return "not saved: " + root.settingsPath + ": " + root.saveError
     if (created) {
       root.fileExists = true
@@ -369,10 +400,20 @@ Item {
     id: lookFileView
     printErrors: false
     blockWrites: true
-    onSaveFailed: function(error) {
-      root.lookWritten = ""
-      root.lookFileFailed(FileViewError.toString(error))
-    }
+    property string failed: ""
+    onSaveFailed: function(error) { failed = FileViewError.toString(error) }
+  }
+  // Writes look.lua (its folder already checked private) and reads it back;
+  // a write that failed is said, and forgotten so the same look is written
+  // again next time.
+  function putLookFile(text) {
+    lookFileView.failed = ""
+    root.freshPath(lookFileView, root.lookPath)
+    lookFileView.setText(text)
+    var why = lookFileView.failed !== "" ? lookFileView.failed : root.readsBack(root.lookPath, text)
+    if (why === "") return
+    root.lookWritten = ""
+    root.lookFileFailed(why)
   }
   // Tracery's state folder: backups/, copies of the user's files from before
   // Tracery changed them. Made private (0700) at start and checked: a real
@@ -445,8 +486,7 @@ Item {
       return
     }
     if (!root.runDirPrivate) return
-    root.freshPath(lookFileView, root.lookPath)
-    lookFileView.setText(text)
+    root.putLookFile(text)
   }
 
   // The line itself, in looknfeel.lua (StartupLine.js): added or removed
@@ -486,6 +526,7 @@ Item {
     backupView.failed = ""
     root.freshPath(backupView, root.backupDir + "/" + name)
     backupView.setText(text)
+    if (backupView.failed === "") backupView.failed = root.readsBack(root.backupDir + "/" + name, text)
     if (backupView.failed !== "") console.warn("tracery: couldn't keep a backup in " + root.backupDir + " (" + backupView.failed + ")")
     return backupView.failed
   }
@@ -518,6 +559,7 @@ Item {
     root.writeLookFile(root.lastGoodLook)
     looknfeelFile.failed = ""
     looknfeelFile.setText(result.text)
+    if (looknfeelFile.failed === "") looknfeelFile.failed = root.readsBack(root.looknfeelPath, result.text)
     if (looknfeelFile.failed !== "") return "not changed: " + root.looknfeelPath + " couldn't be saved (" + looknfeelFile.failed + ")"
     console.log("tracery: " + (on ? "added" : "removed") + " the startup line in " + root.looknfeelPath)
     // Added: checked at Hyprland's next reload; if Hyprland then lists an
@@ -626,6 +668,7 @@ Item {
       applyFile.failed = ""
       root.freshPath(applyFile, root.applyPath)
       applyFile.setText(request.code)
+      if (applyFile.failed === "") applyFile.failed = root.readsBack(root.applyPath, request.code)
       if (applyFile.failed !== "") {
         root.running = null
         root.applyState = "error"
@@ -1197,10 +1240,7 @@ Item {
     }
     var text = root.lookPending
     root.lookPending = ""
-    if (text !== "") {
-      root.freshPath(lookFileView, root.lookPath)
-      lookFileView.setText(text)
-    }
+    if (text !== "") root.putLookFile(text)
     var reason = root.applyAfterRunDir
     root.applyAfterRunDir = ""
     if (reason !== "") root.applyLook(reason)
@@ -1266,6 +1306,7 @@ Item {
     }
     menuFile.failed = ""
     menuFile.setText(result.text)
+    if (menuFile.failed === "") menuFile.failed = root.readsBack(root.menuPath, result.text)
     if (menuFile.failed !== "") {
       console.warn("tracery: Omarchy menu: couldn't save " + root.menuPath + " (" + menuFile.failed + ")")
       return "not changed: " + root.menuPath + " couldn't be saved (" + menuFile.failed + ")"
