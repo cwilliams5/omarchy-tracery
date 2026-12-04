@@ -689,6 +689,27 @@ rm -rf "$home/xdg-state/tracery"
 check "...and a look worn over one's own settings: refused the same way, the settings untouched" \
   "$(ipc look lively | grep -c 'try again'),$(cmp -s "$dir/cfg-own" "$cfg" && echo same)" "1,same"
 checked; cp "$dir/cfg-aside" "$cfg"; settle 0.9
+# The state folder's parent: a setgid one (new folders in it inherit the
+# bit) doesn't make the folder fail its check for good; one others can
+# write to is refused (they could swap the folder); a linked one (a dotfile
+# setup) is followed (round 3).
+tt service false >/dev/null; settle 1.2
+rm -rf "$home/xdg-state/tracery"; chmod 2700 "$home/xdg-state"
+tt service true >/dev/null; checked; settle 0.3
+check "a setgid state parent: the folder made private all the same (the bit cleared), and a backup goes (round 3)" \
+  "$(stat -c %a "$home/xdg-state/tracery" "$home/xdg-state/tracery/backups" | tr '\n' ' '),$(ipc line add)" "700 700 ,added"
+ipc line remove >/dev/null
+tt service false >/dev/null; settle 1.2; chmod 777 "$home/xdg-state"
+tt service true >/dev/null; settle 1.2
+check "...a state parent others can write to: refused, so no backup and no change" \
+  "$(ipc line add | grep -c "couldn't be made private"),$(cmp -s "$dir/lnf-before" "$lnf" && echo same)" "1,same"
+tt service false >/dev/null; settle 1.2; chmod 700 "$home/xdg-state"
+mv "$home/xdg-state" "$home/xdg-state-real"; ln -s "$home/xdg-state-real" "$home/xdg-state"
+tt service true >/dev/null; settle 1.2
+check "...a linked state parent (a dotfile setup) is followed" "$(ipc line add)" "added"
+ipc line remove >/dev/null; tt service false >/dev/null; settle 1.2
+rm "$home/xdg-state"; mv "$home/xdg-state-real" "$home/xdg-state"
+tt service true >/dev/null; settle 1.2
 chmod 500 "$home/xdg-state/tracery/backups"
 check "a backup that can't be made: line add refused, looknfeel.lua untouched" "$(ipc line add | cut -c1-11),$(cmp -s "$dir/lnf-before" "$lnf" && echo same)" "not changed,same"
 cp "$menufile" "$dir/menu-now"
@@ -807,6 +828,11 @@ printf '{"motion": {"moves": "spring", "workspaces": "fade"}}\n' > "$cfg"; settl
 check "the runtime folder deleted mid-session: checked again (private, the marker back), then the look applied (round 3)" \
   "$(stat -c %a "$dir/run/tracery"),$([ -s "$dir/run/tracery/running" ] && echo marker),$([ $(( $(evals) - n )) -ge 1 ] && echo sent)" "700,marker,sent"
 printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 0.9; tt reloaded >/dev/null; settle 0.6
+# A setgid XDG_RUNTIME_DIR (2700): still owner-only (round 3).
+tt service false >/dev/null; settle 1.2; chmod 2700 "$dir/run"; n=$(evals)
+tt service true >/dev/null; settle 1.5
+check "a setgid XDG_RUNTIME_DIR (2700): still private, the look applied (round 3)" "$(st .state),$([ $(( $(evals) - n )) -ge 1 ] && echo sent)" "applied,sent"
+tt service false >/dev/null; settle 1.2; chmod 700 "$dir/run"; tt service true >/dev/null; settle 1.5; tt reloaded >/dev/null; settle 0.6
 # No XDG_RUNTIME_DIR at all: no other folder stands in (R11 review). A
 # second shell on the same files, briefly, without it.
 n=$(evals)

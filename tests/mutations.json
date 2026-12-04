@@ -1232,8 +1232,8 @@
   {
     "name": "r11-state-folder-open",
     "file": "src/Service.qml",
-    "find": "[ ! -L \\\"$1\\\" ] && chmod 700 -- \\\"$1\\\" && [ ! -L \\\"$1\\\" ]",
-    "replace": "[ ! -L \\\"$1\\\" ] && [ ! -L \\\"$1\\\" ]",
+    "find": "{ chmod -h 00700 -- \\\"$1\\\" 2>/dev/null || { [ ! -L \\\"$1\\\" ] && chmod 00700 -- \\\"$1\\\"; }; } && own \\\"$1\\\"",
+    "replace": "own \\\"$1\\\"",
     "why": "Tracery's folders are left open (an earlier version's 0755 state folder stays so)"
   },
   {
@@ -1578,5 +1578,33 @@
     "find": "      if (!root.runDirIntact(\"the runtime folder checked again\")) {",
     "replace": "      if (false) {",
     "why": "a runtime folder deleted mid-session is made again open (0755, no marker) by apply.lua's write, and Hyprland runs the file from it"
+  },
+  {
+    "name": "r15-priv-keeps-setgid",
+    "file": "src/Service.qml",
+    "find": "{ chmod -h 00700 -- \\\"$1\\\" 2>/dev/null || { [ ! -L \\\"$1\\\" ] && chmod 00700 -- \\\"$1\\\"; }; } && own \\\"$1\\\"",
+    "replace": "{ chmod -h 700 -- \\\"$1\\\" 2>/dev/null || { [ ! -L \\\"$1\\\" ] && chmod 700 -- \\\"$1\\\"; }; } && own \\\"$1\\\"",
+    "why": "a folder made under a setgid parent keeps the bit (GNU chmod 700 keeps it)"
+  },
+  {
+    "name": "r15-own-unmasked",
+    "file": "src/Service.qml",
+    "find": "m=$(stat -c %a -- \\\"$1\\\") && [ $((0$m & 0777)) -eq 448 ]",
+    "replace": "[ \\\"$(stat -c %a -- \\\"$1\\\")\\\" = 700 ]",
+    "why": "a setgid XDG_RUNTIME_DIR (2700, still owner-only) fails the check, and Tracery applies nothing for good"
+  },
+  {
+    "name": "r15-state-parent-unchecked",
+    "file": "src/Service.qml",
+    "find": "      + \"[ -O \\\"$p\\\" ] && m=$(stat -L -c %a -- \\\"$p\\\") && [ $((0$m & 022)) -eq 0 ] || exit 4; \"\n",
+    "replace": "",
+    "why": "a state folder whose parent others can write to is trusted with backups (they could swap the folder)"
+  },
+  {
+    "name": "r15-state-parent-not-followed",
+    "file": "src/Service.qml",
+    "find": "m=$(stat -L -c %a -- \\\"$p\\\")",
+    "replace": "m=$(stat -c %a -- \\\"$p\\\")",
+    "why": "a linked state parent (a dotfile setup) reads as a link's 777 and every backup is refused"
   }
 ]

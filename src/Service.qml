@@ -427,20 +427,30 @@ Item {
   // and its backups, the runtime folders): see the stateFolder step.
   // The test a folder of Tracery's passes before anything in it is read or
   // written (the runtime folders at start and at the teardown): a real
-  // folder (not a link), the user's own, 0700.
-  readonly property string ownFunction: "own() { [ -d \"$1\" ] && [ ! -L \"$1\" ] && [ -O \"$1\" ] && [ \"$(stat -c %a -- \"$1\")\" = 700 ]; }; "
-  readonly property string privFunction: "priv() { if [ -L \"$1\" ]; then return 1; fi; if [ -e \"$1\" ]; then [ -d \"$1\" ] && [ -O \"$1\" ] || return 1; else mkdir -- \"$1\" || return 1; fi; [ ! -L \"$1\" ] && chmod 700 -- \"$1\" && [ ! -L \"$1\" ] && [ -O \"$1\" ] && [ \"$(stat -c %a -- \"$1\")\" = 700 ]; }; "
+  // folder (not a link), the user's own, 0700. Only the permission bits
+  // count (a setgid bit, from a setgid parent, doesn't open it), as in the
+  // startup line's check.
+  readonly property string ownFunction: "own() { [ -d \"$1\" ] && [ ! -L \"$1\" ] && [ -O \"$1\" ] && m=$(stat -c %a -- \"$1\") && [ $((0$m & 0777)) -eq 448 ]; }; "
+  // priv DIR: a link, or anything not a folder owned by the user, is
+  // refused before anything is created or chmodded; a missing one is made
+  // (under umask 077); then 0700 and checked (own). The chmod never follows
+  // a link (-h; plain chmod on a coreutils without it, after one more
+  // check), and 00700 clears a setgid bit GNU chmod would otherwise keep.
+  readonly property string privFunction: root.ownFunction + "priv() { if [ -L \"$1\" ]; then return 1; fi; if [ -e \"$1\" ]; then [ -d \"$1\" ] && [ -O \"$1\" ] || return 1; else mkdir -- \"$1\" || return 1; fi; "
+    + "{ chmod -h 00700 -- \"$1\" 2>/dev/null || { [ ! -L \"$1\" ] && chmod 00700 -- \"$1\"; }; } && own \"$1\"; }; "
   property bool stateFolderDone: false
   property bool statePrivate: false
   Process {
     id: stateFolder
-    // priv DIR: a link, or anything not a folder owned by the user, is
-    // refused before anything is created or chmodded (a chmod through a
-    // link would change a folder outside Tracery's); a missing one is made
-    // under umask 077; then 0700, checked. Its parent (XDG_STATE_HOME) is
-    // the user's own and only made if missing.
+    // priv (above) for the folder and its backups (a chmod through a link
+    // would change a folder outside Tracery's). Its parent (XDG_STATE_HOME,
+    // or ~/.local/state) is made if missing, and must be the user's own and
+    // writable by no one else, links followed (a dotfile setup may link
+    // it): otherwise another account could swap the folder.
     command: ["timeout", "5", "sh", "-c", "umask 077; " + root.privFunction
-      + "p=$(dirname -- \"$1\"); [ -d \"$p\" ] || mkdir -p -- \"$p\" || exit 3; priv \"$1\" && priv \"$1/backups\" || exit 4; "
+      + "p=$(dirname -- \"$1\"); [ -d \"$p\" ] || mkdir -p -- \"$p\" || exit 3; "
+      + "[ -O \"$p\" ] && m=$(stat -L -c %a -- \"$p\") && [ $((0$m & 022)) -eq 0 ] || exit 4; "
+      + "priv \"$1\" && priv \"$1/backups\" || exit 4; "
       // The token of this check (this copy's), read back before each write
       // there (stateFolderIntact).
       + "rm -f -- \"$1/.checked\" && printf '%s\\n' \"$2\" > \"$1/.checked\" || exit 4",
@@ -1279,7 +1289,7 @@ Item {
   Process {
     id: markProc
     command: ["sh", "-c", "umask 077; [ -n \"$1\" ] && [ -n \"$3\" ] || exit 3; "
-      + root.ownFunction + root.privFunction
+      + root.privFunction
       + "own \"$3\" || exit 4; priv \"$3/tracery\" || exit 4; [ \"$1\" = \"$3/tracery\" ] || priv \"$1\" || exit 4; "
       // A linked lock or marker would take the writes below elsewhere.
       + "{ [ -L \"$1/lock\" ] || [ -L \"$1/running\" ]; } && exit 4; "
