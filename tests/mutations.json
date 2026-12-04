@@ -1358,7 +1358,7 @@
   {
     "name": "r11b-line-reads-state",
     "file": "src/StartupLine.js",
-    "find": "local f = d .. \\\"/look.lua\\\";",
+    "find": "local f = r .. \\\"/tracery\\\" .. (g and (\\\"/\\\" .. g) or \\\"\\\") .. \\\"/look.lua\\\";",
     "replace": "local f = (os.getenv(\\\"XDG_STATE_HOME\\\") or \\\"\\\") .. \\\"/tracery/look.lua\\\";",
     "why": "the startup line runs a look file from the state folder, not the private runtime folder"
   },
@@ -1393,22 +1393,22 @@
   {
     "name": "r14-line-dirs-any-mode",
     "file": "src/StartupLine.js",
-    "find": "if (n < 4 and m ~= \\\"700\\\") or ",
-    "replace": "if false or ",
+    "find": "if kind ~= 0x4000 or perm ~= 0x1C0 then",
+    "replace": "if kind ~= 0x4000 then",
     "why": "the startup line runs look.lua from folders others can read or write"
   },
   {
     "name": "r14-line-file-any-mode",
     "file": "src/StartupLine.js",
-    "find": "(n == 4 and (tonumber(m, 8) & 18) ~= 0)",
-    "replace": "false",
+    "find": "elseif kind ~= 0x8000 or (perm & 0x12) ~= 0 then",
+    "replace": "elseif kind ~= 0x8000 then",
     "why": "the startup line runs a look.lua others can write"
   },
   {
     "name": "r14-line-follows-links",
     "file": "src/StartupLine.js",
-    "find": "io.popen(\\\"stat -c ",
-    "replace": "io.popen(\\\"stat -L -c ",
+    "find": "or \\\"timeout 2 stat -c ",
+    "replace": "or \\\"timeout 2 stat -L -c ",
     "why": "the startup line follows a link to a look.lua or folder elsewhere"
   },
   {
@@ -1416,7 +1416,7 @@
     "file": "src/StartupLine.js",
     "find": "if r == nil or not r:match(\\\"^/[%w/_.-]+$\\\") then return end",
     "replace": "if r == nil then return end",
-    "why": "an XDG_RUNTIME_DIR with a quote reaches stat's shell command"
+    "why": "an XDG_RUNTIME_DIR with a quote is accepted (the paths reach stat as data now; refusing odd values is the second guard)"
   },
   {
     "name": "r14-priv-follows-links",
@@ -1438,5 +1438,40 @@
     "find": "root.settingsPath + \" has a problem (Tracery's panel, or omarchy-shell tracery status, says which). \" + effect",
     "replace": "root.settingsPath + \": \" + problem + \". \" + effect",
     "why": "a notification carries a value from tracery.json (an app class)"
+  },
+  {
+    "name": "r15-line-open-probe",
+    "file": "src/StartupLine.js",
+    "find": "if not os.rename(f, f) then return end;",
+    "replace": "local e = io.open(f, \\\"r\\\"); if not e then return end; e:close();",
+    "why": "the line opens look.lua before checking it: a FIFO there blocks Hyprland's config load for good"
+  },
+  {
+    "name": "r15-line-translated-type",
+    "file": "src/StartupLine.js",
+    "find": "local p = io.popen(g and \\\"timeout 2 stat -c '%f %u' -- \\\\\\\"$XDG_RUNTIME_DIR\\\\\\\" \\\\\\\"$XDG_RUNTIME_DIR/tracery\\\\\\\" \\\\\\\"$XDG_RUNTIME_DIR/tracery/$HYPRLAND_INSTANCE_SIGNATURE\\\\\\\" \\\\\\\"$XDG_RUNTIME_DIR/tracery/$HYPRLAND_INSTANCE_SIGNATURE/look.lua\\\\\\\" 2>/dev/null\\\" or \\\"timeout 2 stat -c '%f %u' -- \\\\\\\"$XDG_RUNTIME_DIR\\\\\\\" \\\\\\\"$XDG_RUNTIME_DIR/tracery\\\\\\\" \\\\\\\"$XDG_RUNTIME_DIR/tracery\\\\\\\" \\\\\\\"$XDG_RUNTIME_DIR/tracery/look.lua\\\\\\\" 2>/dev/null\\\"); if not p then return end; local out = p:read(\\\"a\\\"); p:close(); local n = 0; for line in out:gmatch(\\\"[^\\\\n]+\\\") do n = n + 1; local hex, u = line:match(\\\"^(%x+) (%d+)$\\\"); if not hex or u ~= uid then return end; local mode = tonumber(hex, 16); local kind, perm = mode & 0xF000, mode & 0x1FF; if n < 4 then if kind ~= 0x4000 or perm ~= 0x1C0 then return end elseif kind ~= 0x8000 or (perm & 0x12) ~= 0 then return end end;",
+    "replace": "local p = io.popen(g and \\\"timeout 2 stat -c '%F %u %a' -- \\\\\\\"$XDG_RUNTIME_DIR\\\\\\\" \\\\\\\"$XDG_RUNTIME_DIR/tracery\\\\\\\" \\\\\\\"$XDG_RUNTIME_DIR/tracery/$HYPRLAND_INSTANCE_SIGNATURE\\\\\\\" \\\\\\\"$XDG_RUNTIME_DIR/tracery/$HYPRLAND_INSTANCE_SIGNATURE/look.lua\\\\\\\" 2>/dev/null\\\" or \\\"timeout 2 stat -c '%F %u %a' -- \\\\\\\"$XDG_RUNTIME_DIR\\\\\\\" \\\\\\\"$XDG_RUNTIME_DIR/tracery\\\\\\\" \\\\\\\"$XDG_RUNTIME_DIR/tracery\\\\\\\" \\\\\\\"$XDG_RUNTIME_DIR/tracery/look.lua\\\\\\\" 2>/dev/null\\\"); if not p then return end; local out = p:read(\\\"a\\\"); p:close(); local want, n = { \\\"directory\\\", \\\"directory\\\", \\\"directory\\\", \\\"regular file\\\" }, 0; for line in out:gmatch(\\\"[^\\\\n]+\\\") do n = n + 1; local t, u, a = line:match(\\\"^(.-) (%d+) ([0-7]+)$\\\"); if t ~= want[n] or u ~= uid or not a then return end; local perm = tonumber(a, 8) & 0x1FF; if (n < 4 and perm ~= 0x1C0) or (n == 4 and (perm & 0x12) ~= 0) then return end end;",
+    "why": "types read from stat -c %F, which is translated: on a system in another language the line never loads"
+  },
+  {
+    "name": "r15-line-pasted-paths",
+    "file": "src/StartupLine.js",
+    "find": "or \\\"timeout 2 stat -c '%f %u' -- \\\\\\\"$XDG_RUNTIME_DIR\\\\\\\" ",
+    "replace": "or \\\"timeout 2 stat -c '%f %u' -- '\\\" .. r .. \\\"' ",
+    "why": "a path is pasted into stat's shell command again, instead of reaching it as a variable the shell expands"
+  },
+  {
+    "name": "r15-line-stat-no-deadline",
+    "file": "src/StartupLine.js",
+    "find": "or \\\"timeout 2 stat -c ",
+    "replace": "or \\\"stat -c ",
+    "why": "the line's stat has no deadline: a stat that hangs holds Hyprland's config load"
+  },
+  {
+    "name": "r15-line-special-bits-count",
+    "file": "src/StartupLine.js",
+    "find": "mode & 0x1FF;",
+    "replace": "mode & 0xFFF;",
+    "why": "a setgid folder in the chain (the service accepts it) makes the line load nothing"
   }
 ]

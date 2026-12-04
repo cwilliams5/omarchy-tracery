@@ -9,7 +9,7 @@ const fs = require("node:fs")
 const path = require("node:path")
 const G = require(path.join(__dirname, "..", "src", "Generator.js"))
 const S = require(path.join(__dirname, "..", "src", "Settings.js"))
-const { OMARCHY_LOOK, scratch, writeChunk, home, run, chunk } = require("./lib.js")
+const { LUA, OMARCHY_LOOK, scratch, writeChunk, home, run, chunk } = require("./lib.js")
 
 const LOOK = S.read('{"motion": {"moves": "spring", "workspaces": "slide"}, "tiled": {"glow": {"enabled": true}}}').settings
 const META = { version: "0.1.0" }
@@ -17,7 +17,7 @@ const META = { version: "0.1.0" }
 let n = 0
 // A stand-in for the shell that writes the marker: a process named "qs"
 // (sleep, by another name), as the line checks /proc/<pid>/comm.
-const { spawn, spawnSync } = require("node:child_process")
+const { spawn, spawnSync, execFileSync } = require("node:child_process")
 const qsLink = path.join(scratch, "qs")
 fs.symlinkSync("/usr/bin/sleep", qsLink)
 const shell = spawn(qsLink, ["600"], { stdio: "ignore" })
@@ -193,7 +193,7 @@ test("the line loads nothing unless the whole chain is private: folders 0700, a 
   assert.strictEqual(loads(rt), false, "a linked look.lua")
 })
 
-test("an XDG_RUNTIME_DIR with odd characters loads nothing and runs nothing (it would reach stat's command line)", () => {
+test("an XDG_RUNTIME_DIR with odd characters loads nothing and runs nothing", () => {
   const dir = fs.mkdtempSync(path.join(scratch, "odd-"))
   const odd = path.join(dir, "x'; touch " + path.join(dir, "pwned") + "; echo '")
   fs.mkdirSync(path.join(odd, "tracery"), { recursive: true, mode: 0o700 })
@@ -202,6 +202,80 @@ test("an XDG_RUNTIME_DIR with odd characters loads nothing and runs nothing (it 
   const r = run(["dofile:" + OMARCHY_LOOK, "dofile:" + writeChunk(L.BLOCK)], { HOME: home(), XDG_RUNTIME_DIR: odd })
   assert.strictEqual(r.tracery, undefined, "nothing loaded")
   assert.strictEqual(fs.existsSync(path.join(dir, "pwned")), false, "and no command ran")
+})
+
+// The runner with a deadline (lib.run has none, and a line that blocks
+// would hang the suite): { timedOut, status, result, stderr }.
+function runFor(args, env) {
+  const r = spawnSync(LUA, [path.join(__dirname, "lua/run.lua")].concat(args), {
+    encoding: "utf8",
+    timeout: 15000,
+    env: Object.fromEntries(Object.entries(Object.assign({}, process.env, { XDG_STATE_HOME: "", HYPRLAND_INSTANCE_SIGNATURE: null }, env)).filter((e) => e[1] !== null))
+  })
+  const timedOut = Boolean(r.error && r.error.code === "ETIMEDOUT")
+  return { timedOut, status: r.status, result: !timedOut && r.status === 0 ? JSON.parse(r.stdout) : null, stderr: r.stderr }
+}
+
+test("a FIFO at look.lua, or a link to one, loads nothing and never blocks the config load, in a private folder or an open one (round 3)", () => {
+  // Nothing is opened before the checks: an open of a FIFO with no writer
+  // waits forever, and Hyprland's config load with it.
+  const config = writeChunk(L.BLOCK + "\nafter_the_line = true\n")
+  const fifo = (file) => execFileSync("mkfifo", ["-m", "600", file])
+  const cases = []
+  let rt = runtime(true); fifo(path.join(rt, "tracery/look.lua")); cases.push(["a FIFO in the private folder", rt])
+  rt = runtime(true); fs.chmodSync(path.join(rt, "tracery"), 0o777); fifo(path.join(rt, "tracery/look.lua")); cases.push(["a FIFO in a folder anyone can write to", rt])
+  rt = runtime(true); fifo(path.join(rt, "pipe")); fs.symlinkSync(path.join(rt, "pipe"), path.join(rt, "tracery/look.lua")); cases.push(["a link to a FIFO", rt])
+  for (const [what, dir] of cases) {
+    const r = runFor(["dofile:" + OMARCHY_LOOK, "dofile:" + config], { HOME: home(), XDG_RUNTIME_DIR: dir })
+    assert.strictEqual(r.timedOut, false, what + ": the load blocked")
+    assert.strictEqual(r.status, 0, what + ": " + r.stderr)
+    assert.strictEqual(r.result.tracery, undefined, what + ": nothing loaded")
+    assert.ok(r.result.tree, what + ": the run went on")
+  }
+})
+
+test("a stat that hangs is stopped by its deadline, and the line then loads nothing (round 3)", () => {
+  // A stat that never answers (a hung mount, say): `timeout 2` ends it,
+  // the line sees no answer, loads nothing, and the config load goes on.
+  const bin = fs.mkdtempSync(path.join(scratch, "bin-"))
+  fs.writeFileSync(path.join(bin, "stat"), "#!/bin/sh\nexec sleep 30\n", { mode: 0o755 })
+  const rt = runtime(true)
+  fs.writeFileSync(path.join(rt, "tracery/look.lua"), G.lookFile(LOOK, META), { mode: 0o644 })
+  const started = Date.now()
+  const r = runFor(["dofile:" + OMARCHY_LOOK, "dofile:" + writeChunk(L.BLOCK + "\nafter_the_line = true\n")], { HOME: home(), XDG_RUNTIME_DIR: rt, PATH: bin + ":" + process.env.PATH })
+  assert.strictEqual(r.timedOut, false, "the load waited on stat")
+  assert.strictEqual(r.status, 0, r.stderr)
+  assert.strictEqual(r.result.tracery, undefined, "no answer from stat: nothing loaded")
+  assert.ok(Date.now() - started < 12000, "ended by the 2 s deadline")
+})
+
+// stat's file types are translated (`%F` prints "Verzeichnis" under
+// LANGUAGE=de); the line reads the raw mode instead. GNU gettext honours
+// LANGUAGE on top of any working locale, so en_US.UTF-8 with LANGUAGE=de
+// shows it on a machine that has coreutils' German messages.
+const GERMAN = { LANGUAGE: "de", LANG: "en_US.UTF-8", LC_ALL: null, LC_MESSAGES: null }
+const germanType = spawnSync("stat", ["-c", "%F", "/"], { encoding: "utf8", env: Object.fromEntries(Object.entries(Object.assign({}, process.env, GERMAN)).filter((e) => e[1] !== null)) }).stdout.trim()
+test("on a system in another language the line still loads (round 3: stat -c %F is translated)", { skip: germanType === "directory" ? "stat prints English here even with LANGUAGE=de (no coreutils translation)" : false }, () => {
+  const rt = runtime(true)
+  fs.writeFileSync(path.join(rt, "tracery/look.lua"), G.lookFile(LOOK, META), { mode: 0o644 })
+  const r = run(["dofile:" + OMARCHY_LOOK, "dofile:" + writeChunk(L.BLOCK)], Object.assign({ HOME: home(), XDG_RUNTIME_DIR: rt }, GERMAN))
+  assert.strictEqual(r.tracery && r.tracery.loaded_by, "line")
+})
+
+test("a setgid folder in the chain still loads: only the permission bits count, as in the service's check (round 3)", () => {
+  const rt = runtime(true)
+  fs.writeFileSync(path.join(rt, "tracery/look.lua"), G.lookFile(LOOK, META), { mode: 0o644 })
+  fs.chmodSync(path.join(rt, "tracery"), 0o2700)
+  const r = run(["dofile:" + OMARCHY_LOOK, "dofile:" + writeChunk(L.BLOCK)], { HOME: home(), XDG_RUNTIME_DIR: rt })
+  assert.strictEqual(r.tracery && r.tracery.loaded_by, "line")
+})
+
+test("the stat command is fixed text, under a deadline: the paths reach it only as variables the shell expands (round 3)", () => {
+  const call = L.BLOCK.match(/io\.popen\((.*?)\); if not p then/)[1]
+  // Take out the two string literals: what's left must be the choice
+  // between them, with no text joined in.
+  assert.strictEqual(call.replace(/"(?:[^"\\]|\\.)*"/g, "S"), "g and S or S")
+  assert.strictEqual(call.split("timeout 2 stat -c '%f %u' -- ").length - 1, 2, "both under timeout, raw mode")
 })
 
 test("the line never stops hyprland.lua, even if look.lua doesn't compile (R2-F4)", () => {

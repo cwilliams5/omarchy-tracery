@@ -16,12 +16,17 @@
 
 var BLOCK = "\n-- >>> tracery: load Tracery's look with Hyprland itself (Tracery's panel takes it out; without Tracery it does nothing and can be deleted) >>>\n"
   // Before loading anything: $XDG_RUNTIME_DIR, its tracery folder, this
-  // Hyprland's folder and look.lua must each be what they should (folders,
-  // a regular file; never a link: stat without -L), owned by this user
-  // (Hyprland's own uid, from /proc/self/status), the folders 0700 and the
-  // file writable by no one else. One stat, only when look.lua exists, and
-  // XDG_RUNTIME_DIR must be plain path characters (it's in that command).
-  + "do local ok, err = pcall(function() local r = os.getenv(\"XDG_RUNTIME_DIR\"); if r == nil or not r:match(\"^/[%w/_.-]+$\") then return end; local g = (os.getenv(\"HYPRLAND_INSTANCE_SIGNATURE\") or \"\"):match(\"^[%w_]+$\"); local d = r .. \"/tracery\" .. (g and (\"/\" .. g) or \"\"); local f = d .. \"/look.lua\"; local e = io.open(f, \"r\"); if not e then return end; e:close(); local h = io.open(\"/proc/self/status\", \"r\"); if not h then return end; local uid = h:read(\"a\"):match(\"\\nUid:%s+(%d+)\"); h:close(); local p = io.popen(\"stat -c '%F %u %a' -- '\" .. r .. \"' '\" .. r .. \"/tracery' '\" .. d .. \"' '\" .. f .. \"' 2>/dev/null\"); if not p then return end; local out = p:read(\"a\"); p:close(); local want, n = { \"directory\", \"directory\", \"directory\", \"regular file\" }, 0; for line in out:gmatch(\"[^\\n]+\") do n = n + 1; local t, u, m = line:match(\"^(.-) (%d+) ([0-7]+)$\"); if t ~= want[n] or u ~= uid or not m then return end; if (n < 4 and m ~= \"700\") or (n == 4 and (tonumber(m, 8) & 18) ~= 0) then return end end; if n == 4 and uid then dofile(f) end end); if not ok then print(\"tracery: \" .. tostring(err)) end end"
+  // Hyprland's folder and look.lua must each be what they should (three
+  // folders, then a regular file: never a link, a FIFO or anything else;
+  // stat without -L), owned by this user (Hyprland's own uid, from
+  // /proc/self/status), the folders 0700 and the file writable by no one
+  // else. Nothing is opened first: os.rename(f, f) (a file renamed to its own
+  // name is left as it is) only answers whether look.lua is there, so a FIFO
+  // or a link can't block or redirect it, and the stat runs only then. The
+  // stat command is fixed text: the paths reach it as the variables the shell
+  // expands (data, never pasted in), under timeout 2; types and permissions
+  // come from the raw mode (%f, hex), which no locale translates (%F does).
+  + "do local ok, err = pcall(function() local r = os.getenv(\"XDG_RUNTIME_DIR\"); if r == nil or not r:match(\"^/[%w/_.-]+$\") then return end; local g = (os.getenv(\"HYPRLAND_INSTANCE_SIGNATURE\") or \"\"):match(\"^[%w_]+$\"); local f = r .. \"/tracery\" .. (g and (\"/\" .. g) or \"\") .. \"/look.lua\"; if not os.rename(f, f) then return end; local h = io.open(\"/proc/self/status\", \"r\"); if not h then return end; local uid = h:read(\"a\"):match(\"\\nUid:%s+(%d+)\"); h:close(); local p = io.popen(g and \"timeout 2 stat -c '%f %u' -- \\\"$XDG_RUNTIME_DIR\\\" \\\"$XDG_RUNTIME_DIR/tracery\\\" \\\"$XDG_RUNTIME_DIR/tracery/$HYPRLAND_INSTANCE_SIGNATURE\\\" \\\"$XDG_RUNTIME_DIR/tracery/$HYPRLAND_INSTANCE_SIGNATURE/look.lua\\\" 2>/dev/null\" or \"timeout 2 stat -c '%f %u' -- \\\"$XDG_RUNTIME_DIR\\\" \\\"$XDG_RUNTIME_DIR/tracery\\\" \\\"$XDG_RUNTIME_DIR/tracery\\\" \\\"$XDG_RUNTIME_DIR/tracery/look.lua\\\" 2>/dev/null\"); if not p then return end; local out = p:read(\"a\"); p:close(); local n = 0; for line in out:gmatch(\"[^\\n]+\") do n = n + 1; local hex, u = line:match(\"^(%x+) (%d+)$\"); if not hex or u ~= uid then return end; local mode = tonumber(hex, 16); local kind, perm = mode & 0xF000, mode & 0x1FF; if n < 4 then if kind ~= 0x4000 or perm ~= 0x1C0 then return end elseif kind ~= 0x8000 or (perm & 0x12) ~= 0 then return end end; if n == 4 and uid then dofile(f) end end); if not ok then print(\"tracery: \" .. tostring(err)) end end"
   + "\n-- <<< tracery <<<\n"
 
 var START = "-- >>> tracery:"
