@@ -76,10 +76,14 @@ Panel {
 
   // A look refused (the settings file broken, or the copy of one's own
   // settings couldn't be made) is said: the dropdown has no message line.
+  // In Tracery's own words only: the reason can quote tracery.json (a bad
+  // value, an app class), and a notification is notify-send's argument,
+  // which every account can read. The panel's message line and the
+  // command's answer give the reason.
   function wear(id) {
     if (!root.serviceReady) return
     var r = root.service.wearLook(id)
-    if (r.indexOf("not saved") === 0) root.service.notify("Tracery couldn't wear that look", r.replace(/^not saved: /, ""))
+    if (r.indexOf("not saved") === 0) root.service.notify("Tracery couldn't wear that look", "Wear it from Tracery's panel, or with omarchy-shell tracery look, to see why.")
   }
 
   // The switch hangs off the icon: close the dropdown first, then hide.

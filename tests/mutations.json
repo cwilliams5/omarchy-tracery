@@ -1473,5 +1473,12 @@
     "find": "mode & 0x1FF;",
     "replace": "mode & 0xFFF;",
     "why": "a setgid folder in the chain (the service accepts it) makes the line load nothing"
+  },
+  {
+    "name": "r15-widget-notify-reason",
+    "file": "src/BarWidget.qml",
+    "find": "root.service.notify(\"Tracery couldn't wear that look\", \"Wear it from Tracery's panel, or with omarchy-shell tracery look, to see why.\")",
+    "replace": "root.service.notify(\"Tracery couldn't wear that look\", r.replace(/^not saved: /, \"\"))",
+    "why": "the widget's notification (notify-send's argument, readable by every account) quotes tracery.json again"
   }
 ]

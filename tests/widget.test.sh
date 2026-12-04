@@ -252,6 +252,13 @@ wt openDropdown >/dev/null; wt pick looks lively >/dev/null; sleep 0.4
 check "a look refused from the dropdown is said (the dropdown has no message line)" "$(( $(grep -c "couldn't wear that look" "$dir/calls.txt") - n0 ))" "1"
 wt openDropdown >/dev/null; wt keyMove 0 1 >/dev/null; wt keyEnter >/dev/null; sleep 0.4
 check "...and once for one Enter, not twice (R10-F2)" "$(( $(grep -c "couldn't wear that look" "$dir/calls.txt") - n0 ))" "2"
+# The refusal's reason quotes the bad value; the notification (notify-send's
+# argument, readable by every account) carries Tracery's own words only.
+printf '{"motion": {"moves": "tq-secret-7731"}}\n' > "$cfg"; sleep 0.8
+wt openDropdown >/dev/null; wt pick looks lively >/dev/null; sleep 0.4
+check "...in Tracery's own words: no value from the settings file reaches the notification (round 3)" \
+  "$(( $(grep -c "couldn't wear that look" "$dir/calls.txt") - n0 )),$(grep -c 'tq-secret-7731' "$dir/calls.txt")" "3,0"
+check "...while the command's answer gives the reason" "$(ipc look lively | grep -c 'tq-secret-7731')" "1"
 cat "$dir/cfg-before" > "$cfg"; sleep 0.8
 printf '{nope' > "$home/.config/omarchy/shell.json"; sleep 0.6
 check "shell.json unreadable: no warning (assume listed)" "$(st .warn)" "false"
