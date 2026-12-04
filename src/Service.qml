@@ -38,7 +38,20 @@ Item {
   readonly property string version: "1.0.1"
   // Outside the plugin folder on purpose: Omarchy reloads a plugin whenever
   // anything in its folder changes, and an update replaces the folder.
-  readonly property string settingsPath: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/omarchy/tracery.json"
+  // An environment folder only when it's an absolute path, as the XDG spec
+  // has it (a relative one is ignored); else "". Without an absolute HOME,
+  // nothing under it is read or written: no settings file, no state folder,
+  // no startup line, no menu row.
+  function absEnv(name) {
+    var v = Quickshell.env(name) || ""
+    return v.charAt(0) === "/" ? v : ""
+  }
+  readonly property string home: root.absEnv("HOME")
+  function underHome(xdg, fallback, rest) {
+    var base = root.absEnv(xdg) || (root.home !== "" ? root.home + fallback : "")
+    return base === "" ? "" : base + rest
+  }
+  readonly property string settingsPath: root.underHome("XDG_CONFIG_HOME", "/.config", "/omarchy/tracery.json")
 
   // --- settings ---------------------------------------------------------
 
@@ -347,6 +360,7 @@ Item {
   // applied to what's on disk, written atomically. Returns "saved", "saved
   // (unchanged)" or "not saved: <why>".
   function change(edit, what) {
+    if (root.settingsPath === "") return "not saved: neither XDG_CONFIG_HOME nor HOME is an absolute path, so Tracery has no settings file"
     root.refreshFromDisk()
     if (root.settingsError !== "") return "not saved: " + root.settingsPath + ": " + root.settingsError
     var result = edit(root.settingsData || {})
@@ -422,7 +436,7 @@ Item {
   // written there until that check passes, and never when it fails (no
   // backup, so no change that needs one). One step under a deadline (a
   // process that can't start sends no "exited").
-  readonly property string stateDir: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/tracery"
+  readonly property string stateDir: root.underHome("XDG_STATE_HOME", "/.local/state", "/tracery")
   // The one way Tracery makes a folder of its own private (the state folder
   // and its backups, the runtime folders): see the stateFolder step.
   // The test a folder of Tracery's passes before anything in it is read or
@@ -462,6 +476,16 @@ Item {
     interval: 7000
     onTriggered: root.stateFolderSettled(false)
   }
+  // The state folder's step, under its deadline; none without a path for
+  // it (no absolute HOME or XDG_STATE_HOME): no backups then.
+  function checkStateFolder() {
+    if (root.stateDir === "") {
+      root.stateFolderSettled(false)
+      return
+    }
+    stateFolder.running = true
+    stateFolderWatchdog.restart()
+  }
   function stateFolderSettled(ok) {
     if (root.stateFolderDone) return
     root.stateFolderDone = true
@@ -496,8 +520,7 @@ Item {
     console.warn("tracery: " + root.stateDir + " changed since it was checked; checking it again")
     root.stateFolderDone = false
     root.statePrivate = false
-    stateFolder.running = true
-    stateFolderWatchdog.restart()
+    root.checkStateFolder()
     return false
   }
   // The runtime folder still the one checked (its marker there): true; else
@@ -558,7 +581,7 @@ Item {
   // only on the user's request, as one marked block, byte for byte.
   // Where Omarchy loads it from (default/hypr/bootstrap.lua: ~/.config,
   // whatever XDG_CONFIG_HOME says).
-  readonly property string looknfeelPath: Quickshell.env("HOME") + "/.config/hypr/looknfeel.lua"
+  readonly property string looknfeelPath: root.home === "" ? "" : root.home + "/.config/hypr/looknfeel.lua"
   FileView {
     id: looknfeelFile
     blockAllReads: true
@@ -591,6 +614,11 @@ Item {
     if (!root.stateFolderIntact()) return "Tracery's backup folder is being checked again; try again in a moment"
     backupView.failed = ""
     root.freshPath(backupView, root.backupDir + "/" + name)
+    // A view pointed afresh holds "", and FileView skips a write of the text
+    // it holds: a backup of an empty file (an empty looknfeel.lua) would
+    // never be written, and an older backup would stay in its place. So an
+    // empty text goes in as one character first, then "".
+    if (text === "") backupView.setText("\n")
     backupView.setText(text)
     if (backupView.failed === "") backupView.failed = root.readsBack(root.backupDir + "/" + name, text)
     if (backupView.failed !== "") console.warn("tracery: couldn't keep a backup in " + root.backupDir + " (" + backupView.failed + ")")
@@ -599,6 +627,7 @@ Item {
   // looknfeel.lua's text; null when there's none; undefined when it can't
   // be read (then nothing is written to it).
   function readLooknfeel() {
+    if (root.looknfeelPath === "") return undefined
     looknfeelFile.readError = -1
     looknfeelFile.path = ""
     looknfeelFile.path = root.looknfeelPath
@@ -1208,7 +1237,7 @@ Item {
     // put back a widget that stays hidden).
     if (on && root.widgetCopies === 0 && result.indexOf("not saved") !== 0) {
       console.log("tracery: putting the widget back on the top bar")
-      Quickshell.execDetached(["omarchy-shell", "shell", "putBarWidget", root.pluginId, "{}"])
+      Quickshell.execDetached(["timeout", "10", "omarchy-shell", "shell", "putBarWidget", root.pluginId, "{}"])
     }
     return result
   }
@@ -1232,7 +1261,7 @@ Item {
   }
   FileView {
     // Where Omarchy reads it (shell.qml userConfigPath), XDG_CONFIG_HOME or not.
-    path: Quickshell.env("HOME") + "/.config/omarchy/shell.json"
+    path: root.home === "" ? "" : root.home + "/.config/omarchy/shell.json"
     watchChanges: true
     printErrors: false
     onFileChanged: reload()
@@ -1269,7 +1298,7 @@ Item {
   }
   // $XDG_RUNTIME_DIR/tracery/<instance>: no other place. Hyprland won't
   // start without XDG_RUNTIME_DIR; without it, Tracery applies nothing.
-  readonly property string runtimeBase: Quickshell.env("XDG_RUNTIME_DIR") || ""
+  readonly property string runtimeBase: root.absEnv("XDG_RUNTIME_DIR")
   readonly property string runDir: root.runtimeBase === "" ? "" : root.runtimeBase + "/tracery" + (root.instance !== "" ? "/" + root.instance : "")
   readonly property string runToken: String(Date.now()) + "-" + Math.floor(Math.random() * 1e9)
   // The marker holds the token and the shell's own pid ($PPID of this
@@ -1334,7 +1363,7 @@ Item {
 
   // --- the opt-in Omarchy menu row (MenuRow.js) ------------------------------
 
-  readonly property string menuPath: Quickshell.env("HOME") + "/.config/omarchy/extensions/omarchy-menu.jsonc"
+  readonly property string menuPath: root.home === "" ? "" : root.home + "/.config/omarchy/extensions/omarchy-menu.jsonc"
   FileView {
     id: menuFile
     blockAllReads: true
@@ -1352,6 +1381,7 @@ Item {
   // The menu file's text; null when there's none; undefined when it can't
   // be read (then nothing is written to it).
   function readMenu() {
+    if (root.menuPath === "") return undefined
     menuFile.readError = -1
     menuFile.path = ""
     menuFile.path = root.menuPath
@@ -1435,6 +1465,11 @@ Item {
     // only as a regular file in a folder that isn't a link.)
     + "taken() { t=; [ ! -L \"$1\" ] && [ -f \"$1/running\" ] && [ ! -L \"$1/running\" ] && read -r t p < \"$1/running\" 2>/dev/null; [ -n \"$t\" ] && [ \"$t\" != \"$2\" ]; }; "
     + "if [ -n \"$ok$gone\" ]; then n=0; while [ \"$n\" -lt \"$4\" ]; do taken \"$1\" \"$2\" && exit 0; sleep 0.25; n=$((n + 1)); done; fi; "
+    // No new copy: Tracery is off, and the files Hyprland would run go
+    // (the startup line then has nothing to load). Under the lock, checked
+    // once more, so a new copy's marker can't come between the check and
+    // the removal: it writes its marker under that lock, then its files.
+    + "if [ -n \"$ok\" ] && own \"$1\" && [ ! -L \"$1/lock\" ]; then { command exec 9>\"$1/lock\"; } 2>/dev/null && flock -w 2 9 2>/dev/null && { taken \"$1\" \"$2\" && exit 0; rm -f -- \"$1/look.lua\" \"$1/apply.lua\"; }; exec 9>&-; fi; "
     // The shell itself has exited (a restart, a logout): no reload. The
     // next copy, if any, applies its own look; with none, the look goes at
     // Hyprland's next reload, as after a crash. Only a plugin turned off or
@@ -1479,8 +1514,7 @@ Item {
     root.markRunning()
     // The state folder now, private, so a backup or a look's copy of one's
     // own settings never waits on it.
-    stateFolder.running = true
-    stateFolderWatchdog.start()
+    root.checkStateFolder()
     root.send({ kind: "leaves" })
   }
 

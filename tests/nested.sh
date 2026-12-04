@@ -54,6 +54,11 @@ state=$host_rt/$name
 # signature.
 rt=$host_rt/tq-$(printf '%s' "$name" | md5sum | cut -c1-6)
 here=$(cd "$(dirname "$0")" && pwd)
+# These paths go into a command line the desktop's own Hyprland runs
+# (start's hl.dsp.exec_cmd), so only plain path characters: a checkout
+# path with a quote would run on the real desktop.
+plain='^/[A-Za-z0-9/._-]+$'
+[[ $here =~ $plain && $host_rt =~ $plain && ${WAYLAND_DISPLAY:-wayland-0} =~ ^[A-Za-z0-9._-]+$ ]] || { echo "nested.sh: the repo path, XDG_RUNTIME_DIR or WAYLAND_DISPLAY has characters it won't put in a command line" >&2; exit 2; }
 
 run() { (source "$state/env" && "$@"); }
 
@@ -117,7 +122,9 @@ EOF
   # when the folder is cleared: end it first.
   pkill -f "Hyprland --config $state/hyprland.lua" 2>/dev/null || true
   clear_rt
-  mkdir -p "$rt" && chmod 700 "$rt"
+  # Made owner-only in one step (never open for a moment), and never one
+  # left over that couldn't be cleared.
+  mkdir -m 700 -- "$rt"
   # Started by the desktop's Hyprland, in its own runtime folder, reaching
   # the desktop's Wayland socket by its full path.
   # Starting it is a dispatch on the desktop's Hyprland, and any dispatch
@@ -173,6 +180,7 @@ EOF
 
 window() { # window TITLE [WORKSPACE] [floating]
   local title=$1 ws=${2:-1} float=${3:-}
+  [[ $title =~ ^[A-Za-z0-9._-]+$ && $ws =~ ^[A-Za-z0-9:_-]+$ ]] || { echo "window: a title or workspace with characters it won't put in a command line" >&2; return 2; }
   local rules="workspace = \"$ws\""
   [[ $float == floating ]] && rules="$rules, float = true"
   run hyprctl dispatch "hl.dsp.exec_cmd(\"foot --app-id test-$title --title $title -e sh -c 'sleep 36000'\", { $rules })" >/dev/null

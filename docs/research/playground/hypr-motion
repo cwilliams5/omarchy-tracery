@@ -1,5 +1,14 @@
 #!/bin/bash
-# hypr-motion: the Omarchy menu's Appearance > Motion rows run this.
+# hypr-motion: the Omarchy menu's Appearance > Motion rows ran this, in the
+# no-plugin prototype (the "Motion playground", 2026-11-24) that Tracery
+# replaced.
+#
+# KEPT AS A RECORD: DON'T RUN. It rewrites ~/.config/hypr/motion_state.lua,
+# reloads Hyprland past Omarchy's update guard and puts Hyprland's error
+# text in a notification's arguments. Tracery's tests read motion.lua and
+# the menu rows beside it, never this script.
+echo "hypr-motion is the prototype's, kept only as a record: Tracery replaces it" >&2
+exit 1
 #
 #   hypr-motion set <key> <value>   change one choice and reload Hyprland
 #   hypr-motion reset               everything back to Omarchy's own motion

@@ -1606,5 +1606,26 @@
     "find": "m=$(stat -L -c %a -- \\\"$p\\\")",
     "replace": "m=$(stat -c %a -- \\\"$p\\\")",
     "why": "a linked state parent (a dotfile setup) reads as a link's 777 and every backup is refused"
+  },
+  {
+    "name": "r15-teardown-keeps-look-files",
+    "file": "src/Service.qml",
+    "find": " rm -f -- \\\"$1/look.lua\\\" \\\"$1/apply.lua\\\";",
+    "replace": "",
+    "why": "turned off, Tracery leaves look.lua and apply.lua behind, and the startup line keeps running look.lua's checks on every reload"
+  },
+  {
+    "name": "r15-relative-xdg-used",
+    "file": "src/Service.qml",
+    "find": "    return v.charAt(0) === \"/\" ? v : \"\"\n",
+    "replace": "    return v\n",
+    "why": "a relative XDG_STATE_HOME or XDG_CONFIG_HOME is used, so Tracery's folders land wherever the shell runs"
+  },
+  {
+    "name": "r15-empty-backup-skipped",
+    "file": "src/Service.qml",
+    "find": "    if (text === \"\") backupView.setText(\"\\n\")\n",
+    "replace": "",
+    "why": "the backup of an empty looknfeel.lua is never written (FileView skips it), and an older backup stays in its place"
   }
 ]

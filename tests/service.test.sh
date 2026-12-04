@@ -622,6 +622,15 @@ line_load "$sig"; n=$(evals); tt reloaded >/dev/null; settle 0.4
 check "...the record started again (its folder emptied): its count is taken from there, so the line's load stands" "$(( $(evals) - n ))" "0"
 mkdir -p "$home/.config/hypr"; cp /usr/share/omarchy/config/hypr/looknfeel.lua "$home/.config/hypr/looknfeel.lua"; cp "$home/.config/hypr/looknfeel.lua" "$dir/lnf-before"
 check "line add: the block goes at the end of looknfeel.lua, with a backup" "$(ipc line add),$(sleep 0.4; tail -1 "$home/.config/hypr/looknfeel.lua"),$(cmp -s "$dir/lnf-before" "$home/xdg-state/tracery/backups/looknfeel.lua" && echo backup),$(ls "$home/.config/hypr" | grep -c backup)" "added,-- <<< tracery <<<,backup,0"
+# An empty looknfeel.lua (as Omarchy's first install leaves it): its backup is
+# an empty file, really written, never skipped (FileView skips a write of the
+# text a fresh view holds, ""), and never an older backup left in its place.
+ipc line remove >/dev/null; cp "$home/.config/hypr/looknfeel.lua" "$dir/lnf-keep"
+: > "$home/.config/hypr/looknfeel.lua"
+check "an empty looknfeel.lua: line add goes, its backup an empty file (round 3)" \
+  "$(ipc line add),$([ -f "$home/xdg-state/tracery/backups/looknfeel.lua" ] && stat -c %s "$home/xdg-state/tracery/backups/looknfeel.lua")" "added,0"
+check "...and line remove leaves it empty again" "$(ipc line remove),$(stat -c %s "$home/.config/hypr/looknfeel.lua")" "removed,0"
+cp "$dir/lnf-keep" "$home/.config/hypr/looknfeel.lua"; ipc line add >/dev/null
 check "...line state says ours; adding again changes nothing" "$(ipc line state),$(ipc line add)" "ours,already there"
 # With the line in place, a reload it didn't load (Hyprland refused the
 # config, or it failed before the line): with config errors listed, nothing
@@ -776,14 +785,14 @@ w=$(( $(evals) - n )); settle 3.5
 check "an apply waits for the runtime folder's check, then goes" "$w,$([ $(( $(evals) - n )) -ge 1 ] && echo sent)" "0,sent"
 rm -f "$dir/bin/flock"
 tt service false >/dev/null; settle 1.2
-chmod 755 "$dir/run"; n=$(evals); r0=$(grep -c "isn't private to you" "$dir/calls.txt"); cp "$lookfile" "$dir/look-before"
+chmod 755 "$dir/run"; n=$(evals); r0=$(grep -c "isn't private to you" "$dir/calls.txt"); { cat "$lookfile" 2>/dev/null || echo absent; } > "$dir/look-before"
 # (Started with nothing set and no record: the path that writes the line's
 # file without an eval, "nothing to apply", must not write it either.)
 printf '{}\n' > "$cfg"; mv "$dir/run/tracery/state" "$dir/state-aside"
 tt service true >/dev/null; settle 1.5
 printf '{"motion": {"moves": "spring", "workspaces": "fade"}}\n' > "$cfg"; settle 0.9
 check "a runtime folder that isn't private: nothing applied, no look file written, said once" \
-  "$(( $(evals) - n )),$(st .state),$(cmp -s "$dir/look-before" "$lookfile" && echo untouched),$(( $(grep -c "isn't private to you" "$dir/calls.txt") - r0 ))" "0,error,untouched,1"
+  "$(( $(evals) - n )),$(st .state),$({ cat "$lookfile" 2>/dev/null || echo absent; } | cmp -s "$dir/look-before" - && echo untouched),$(( $(grep -c "isn't private to you" "$dir/calls.txt") - r0 ))" "0,error,untouched,1"
 tt service false >/dev/null; settle 1.2; chmod 700 "$dir/run"; mv "$dir/state-aside" "$dir/run/tracery/state"
 mv "$dir/run/tracery" "$dir/tracery-real"; chmod 755 "$dir/tracery-real"; ln -s "$dir/tracery-real" "$dir/run/tracery"; n=$(evals)
 tt service true >/dev/null; settle 1.5
@@ -835,16 +844,25 @@ check "a setgid XDG_RUNTIME_DIR (2700): still private, the look applied (round 3
 tt service false >/dev/null; settle 1.2; chmod 700 "$dir/run"; tt service true >/dev/null; settle 1.5; tt reloaded >/dev/null; settle 0.6
 # No XDG_RUNTIME_DIR at all: no other folder stands in (R11 review). A
 # second shell on the same files, briefly, without it.
-n=$(evals)
-env -u XDG_RUNTIME_DIR -u WAYLAND_DISPLAY -u DISPLAY -u QT_QPA_PLATFORMTHEME DBUS_SESSION_BUS_ADDRESS="$SEALED_BUS" HOME="$home" XDG_CONFIG_HOME="$home/xdg-config" XDG_STATE_HOME="$home/xdg-state" \
+# (The same shell has relative XDG_CONFIG_HOME and XDG_STATE_HOME, run from
+# a folder of its own: the XDG spec says to ignore relative values, so
+# Tracery's folders fall back to HOME's, and nothing is made where it runs.
+# Round 3.)
+n=$(evals); mkdir -p "$dir/cwd"; rm -rf "$home/.local/state/tracery"
+(cd "$dir/cwd" && exec env -u XDG_RUNTIME_DIR -u WAYLAND_DISPLAY -u DISPLAY -u QT_QPA_PLATFORMTHEME DBUS_SESSION_BUS_ADDRESS="$SEALED_BUS" HOME="$home" XDG_CONFIG_HOME="rel-config" XDG_STATE_HOME="rel-state" \
   XDG_CACHE_HOME="$home/.cache" XDG_DATA_HOME="$home/.local/share" TRACERY_TAKEOVER_CHECKS=1 \
-  QT_QPA_PLATFORM=offscreen timeout 15 qs -p "$dir/cfg" > "$dir/log-nort.txt" 2>&1 &
+  QT_QPA_PLATFORM=offscreen timeout 15 qs -p "$dir/cfg") > "$dir/log-nort.txt" 2>&1 &
 nort=$!
 for _ in $(seq 1 60); do grep -q "XDG_RUNTIME_DIR isn't set" "$dir/log-nort.txt" 2>/dev/null && break; sleep 0.25; done
-check "...that shell is sealed too (the private bus: with no runtime folder, no other bus to fall back on)" "$(sealed_problems "$nort" "$home" "$SEALED_BUS")" ""
+for _ in $(seq 1 30); do [ -e "$home/.local/state/tracery/.checked" ] && break; sleep 0.1; done
+# (Its relative XDG values are on purpose: the seal check reads them as
+# outside HOME; the check after this one shows nothing landed outside it.)
+check "...that shell is sealed too (the private bus: with no runtime folder, no other bus to fall back on)" "$(sealed_problems "$nort" "$home" "$SEALED_BUS" | grep -v '^XDG_\(CONFIG\|STATE\)_HOME is \[rel-\(config\|state\)\], outside ')" ""
 kill "$nort" 2>/dev/null; wait "$nort" 2>/dev/null
 check "no XDG_RUNTIME_DIR: nothing applied, said, and nothing written in ~/.cache" \
   "$(( $(evals) - n )),$(grep -c "XDG_RUNTIME_DIR isn't set" "$dir/log-nort.txt"),$(ls "$home/.cache" | grep -c tracery)" "0,1,0"
+check "relative XDG_CONFIG_HOME and XDG_STATE_HOME are ignored: HOME's folders used, nothing made where the shell runs (round 3)" \
+  "$(ls -A "$dir/cwd" | wc -l),$(stat -c %a "$home/.local/state/tracery" 2>/dev/null)" "0,700"
 # A smaller look refused right after the reload that took the bigger one
 # off: the bigger one (just reduced) doesn't stand in for it; Omarchy's does.
 printf '{"motion": {"moves": "spring", "workspaces": "slide"}}\n' > "$cfg"; settle 0.9
@@ -939,9 +957,10 @@ check "turned off while Hyprland doesn't answer: no reload, and said (R3-L4)" "$
 rm -f "$dir/repl-silent"; tt service true >/dev/null; settle 1
 r=$(calls 'hyprctl reload')
 read -r t p < "$marker"; cat "/proc/$p/comm" > "$dir/marker-seen" 2>/dev/null
-echo 4 > "$dir/hypr-keys"
+echo 4 > "$dir/hypr-keys"; had=$([ -e "$lookfile" ] && [ -e "$dir/run/tracery/apply.lua" ] && echo both)
 tt service false >/dev/null; settle 0.8
 check "turned off with Tracery's look in Hyprland: a reload gives Omarchy's back" "$(( $(calls 'hyprctl reload') - r ))" "1"
+check "...and the files Hyprland would run are gone, look.lua and apply.lua (round 3)" "$had,$([ -e "$lookfile" ] || [ -e "$dir/run/tracery/apply.lua" ] && echo left || echo gone)" "both,gone"
 check "...the marker held the token and the shell's own pid, and it's gone" "$(cat "$dir/marker-seen" 2>/dev/null),$([ -e "$marker" ] && echo there || echo gone)" "qs,gone"
 check "...and the running marker is gone" "$([ -e "$marker" ] && echo there || echo gone)" "gone"
 echo "someone-else" > "$marker"
@@ -952,6 +971,7 @@ echo 4 > "$dir/hypr-keys"; r=$(calls 'hyprctl reload')
 tt service false >/dev/null; settle 0.6
 check "an instance never removes a marker that isn't its own (a shell restart's race)" "$(cat "$marker")" "a-newer-instance 1"
 check "...and a new Tracery taking over keeps the look: no reload, no flash (R2-G2)" "$(( $(calls 'hyprctl reload') - r ))" "0"
+check "...and keeps the look files for it (round 3)" "$([ -e "$lookfile" ] && [ -e "$dir/run/tracery/apply.lua" ] && echo kept)" "kept"
 rm -f "$dir/hypr-keys"
 rm -f "$dir/reply-repl"
 
@@ -991,6 +1011,10 @@ printf '{nope\n' > "$dir/broken.json"; mv -f "$dir/broken.json" "$cfg"; settle 0
 settle 0.6; p0=$(grep -c "settings file has a problem" "$dir/calls.txt")
 printf 'plugin - 1 0 %s ok\napplied 1\n' "$(date +%s)" > "$dir/run/tracery/state"
 printf 'local steps = {\n  { key = "anim:windowsMove" },\n}\n' > "$dir/run/tracery/look.lua"
+# (A plugin reload: the new copy's marker is there before the old copy's
+# teardown stops waiting for one, so the old copy leaves the look and its
+# files to it. Written first here, where the new copy starts later.)
+echo "a-newer-copy 1" > "$marker"
 tt service false >/dev/null; settle 1.2; tt service true >/dev/null; settle 1.2
 check "a broken file at a plugin reload: not notified again by the new copy" "$(( $(grep -c "settings file has a problem" "$dir/calls.txt") - p0 ))" "0"
 check "...and while Hyprland has the look, the line's file keeps it (R8-L2)" "$(grep -c '{ key = "' "$dir/run/tracery/look.lua")" "1"

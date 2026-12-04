@@ -16,6 +16,10 @@ export TRACERY_NESTED=tracery-nested-media
 NESTED=$REPO/tests/nested.sh
 state=${RIG_STATE:-$XDG_RUNTIME_DIR/$TRACERY_NESTED}
 nrun() { (source "$state/env" && timeout 20 "$@"); }
+# Paths and names go into command lines the nested Hyprland runs
+# (hl.dsp.exec_cmd): only plain characters.
+plain='^/[A-Za-z0-9/._-]+$'
+[[ $REPO =~ $plain && $M =~ $plain && $state =~ $plain ]] || { echo "rig.sh: the repo path or XDG_RUNTIME_DIR has characters it won't put in a command line" >&2; exit 2; }
 # The rig's processes, found by their scratch HOME: never by command line
 # (the real desktop's shell runs the same command) and never by Wayland
 # display (a nested Hyprland takes the first free name in its own runtime
@@ -128,6 +132,7 @@ EOF
 }
 
 open() { # open DESKTOP-ID WORKSPACE: shown first (a window on a workspace nobody sees never draws)
+  [[ $1 =~ ^[A-Za-z0-9._-]+$ && $2 =~ ^[A-Za-z0-9:_-]+$ ]] || { echo "open: a desktop id or workspace with characters it won't put in a command line" >&2; return 2; }
   source "$state/env"
   nrun hyprctl dispatch "hl.dsp.focus({ workspace = \"$2\" })" >/dev/null
   local n; n=$(nrun hyprctl clients -j | jq length)
