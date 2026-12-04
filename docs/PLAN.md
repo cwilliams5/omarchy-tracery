@@ -47,11 +47,39 @@ A), and to look for the next findings before resubmitting.
   under one overall deadline (`timeout 60`), its takeover wait capped at
   30 s; the maps keyed by text (`failedCodes`, the notices) without a
   prototype.
-- [ ] The suites on the finished code (offscreen and nested), the new
-  mutants with `--confirm`.
-- [ ] A fresh pre-review as the marketplace reviewer would (the whole
-  repo, every file written or run, against HANCORE-linux's history); fix
-  what it finds.
+- [x] The suites on acdfccf (offscreen all pass, nested 83/83). The new
+  mutants with `--confirm`: [ ] not yet judged (the run was stopped; redo
+  with round 3's).
+- [x] A fresh pre-review as the marketplace reviewer would (acdfccf):
+  `~/Work/tracery-review/tracery-marketplace-prediction-r3.md`. Its findings
+  are round 3 below.
+
+### Round 3 (from the pre-review; all agreed with Cody, 2026-12-03)
+
+- [ ] The startup line: no open before the checks (`os.rename(f, f)` as the
+  probe), the stat command fixed text with the paths as shell-expanded
+  variables, under `timeout 2`, types and permissions from the raw mode (`%f`):
+  `stat -c %F` is translated, so on a non-English locale the line never loaded.
+- [ ] The widget's refusal notification: Tracery's own words only.
+- [ ] No automatic take-back of the startup line (Cody: "notify instead"):
+  an error in looknfeel.lua after the line went in is said, and the user
+  presses Remove (a compare-then-replace could overwrite a concurrent save).
+- [ ] Verified writes: Quickshell's FileView reports `saved` after a failed
+  atomic commit; read every write back (backups, the line and menu edits,
+  the look's copy, apply.lua before the eval, look.lua, tracery.json).
+- [ ] The teardown: nothing when the runtime folder never passed its check;
+  the folder validated at its start; a linked `lock` or `running` refused
+  (in markProc too).
+- [ ] Checked once: a token written at the check and read back before each
+  backup or apply, so a folder deleted mid-session (FileView re-creates it
+  0755) is checked again.
+- [ ] `priv`: permissions checked masked (a setgid parent), the state
+  folder's parent owned and not writable by others.
+- [ ] The teardown removes look.lua and apply.lua when no new copy takes
+  over; absolute XDG_*/HOME values only; `putBarWidget` under a deadline;
+  `docs/research/playground/hypr-motion` refuses to run; dev tooling
+  (`nested.sh` `mkdir -m 700`, odd repo paths refused).
+- [ ] The rig test's flake under load (tests/rig.test.js, first test).
 - [ ] 1.0.2: privacy scan, push, release (Cody approves the notes), update
   the issue's maintainer notes (re-runs the bot; it didn't re-run after
   the round-1 edit), the reply drafted for Cody, Cody's machine (update,
@@ -158,8 +186,9 @@ marketplace prediction; the round in brackets.
   per-instance runtime folders accumulate on tmpfs until logout; with the
   runtime folder deleted by hand, the shell-exited check is skipped
   (R11-N, R7-L3).
-- Reads of the user's own `looknfeel.lua` and menu file don't check for a
-  FIFO (only a process of the same user could plant one); temporary names
+- Reads of the user's own `looknfeel.lua` and menu file have no size limit
+  (Quickshell already refuses a non-regular file, so a FIFO can't block
+  them; only the user's own process could make them huge); temporary names
   in the private runtime folder are predictable (the reviewer accepted
   the same in Kumiko, #16118) (R11 prediction).
 - Not covered by a mutant: the teardown's overall deadline, and the
