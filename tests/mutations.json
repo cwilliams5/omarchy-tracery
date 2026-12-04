@@ -1536,5 +1536,26 @@
     "find": "      var back = root.readsBack(root.settingsPath, text)\n",
     "replace": "      var back = \"\"\n",
     "why": "a tracery.json save that failed at its commit answers 'saved'"
+  },
+  {
+    "name": "r15-teardown-not-skipped",
+    "file": "src/Service.qml",
+    "find": "    if (root.runDir === \"\" || !root.runDirPrivate) return\n",
+    "replace": "    if (root.runDir === \"\") return\n",
+    "why": "a runtime folder that never passed its check still gets the teardown, which asks Hyprland and may reload"
+  },
+  {
+    "name": "r15-teardown-folder-unchecked",
+    "file": "src/Service.qml",
+    "find": "+ \"ok=; gone=; if own \\\"$1\\\" && [ ! -L \\\"$1/lock\\\" ] && [ ! -L \\\"$1/running\\\" ]; then ok=1;",
+    "replace": "+ \"ok=1; gone=; if false; then ok=1;",
+    "why": "the teardown opens lock, marker and record without checking the folder again: a folder swapped for a link takes its writes elsewhere"
+  },
+  {
+    "name": "r15-markproc-linked-entries",
+    "file": "src/Service.qml",
+    "find": "      + \"{ [ -L \\\"$1/lock\\\" ] || [ -L \\\"$1/running\\\" ]; } && exit 4; \"\n",
+    "replace": "",
+    "why": "a linked lock or marker in the runtime folder is written through at start"
   }
 ]

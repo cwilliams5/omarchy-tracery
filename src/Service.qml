@@ -424,6 +424,10 @@ Item {
   readonly property string stateDir: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/tracery"
   // The one way Tracery makes a folder of its own private (the state folder
   // and its backups, the runtime folders): see the stateFolder step.
+  // The test a folder of Tracery's passes before anything in it is read or
+  // written (the runtime folders at start and at the teardown): a real
+  // folder (not a link), the user's own, 0700.
+  readonly property string ownFunction: "own() { [ -d \"$1\" ] && [ ! -L \"$1\" ] && [ -O \"$1\" ] && [ \"$(stat -c %a -- \"$1\")\" = 700 ]; }; "
   readonly property string privFunction: "priv() { if [ -L \"$1\" ]; then return 1; fi; if [ -e \"$1\" ]; then [ -d \"$1\" ] && [ -O \"$1\" ] || return 1; else mkdir -- \"$1\" || return 1; fi; [ ! -L \"$1\" ] && chmod 700 -- \"$1\" && [ ! -L \"$1\" ] && [ -O \"$1\" ] && [ \"$(stat -c %a -- \"$1\")\" = 700 ]; }; "
   property bool stateFolderDone: false
   property bool statePrivate: false
@@ -1214,8 +1218,10 @@ Item {
   Process {
     id: markProc
     command: ["sh", "-c", "umask 077; [ -n \"$1\" ] && [ -n \"$3\" ] || exit 3; "
-      + "own() { [ -d \"$1\" ] && [ ! -L \"$1\" ] && [ -O \"$1\" ] && [ \"$(stat -c %a -- \"$1\")\" = 700 ]; }; " + root.privFunction
+      + root.ownFunction + root.privFunction
       + "own \"$3\" || exit 4; priv \"$3/tracery\" || exit 4; [ \"$1\" = \"$3/tracery\" ] || priv \"$1\" || exit 4; "
+      // A linked lock or marker would take the writes below elsewhere.
+      + "{ [ -L \"$1/lock\" ] || [ -L \"$1/running\" ]; } && exit 4; "
       + "{ command exec 9>\"$1/lock\"; } 2>/dev/null && flock -w 2 9; printf '%s %s\\n' \"$2\" \"$PPID\" > \"$1/running\"",
       "sh", root.runDir, root.runToken, root.runtimeBase]
     onExited: function(exitCode) { root.runDirSettled(exitCode === 0) }
@@ -1340,14 +1346,24 @@ Item {
     root.undoOnTeardown()
   }
   function undoOnTeardown() {
-    if (root.runDir === "") return
+    // A runtime folder that never passed its check: nothing was applied
+    // from it, so there's nothing to undo, and nothing in it is touched.
+    if (root.runDir === "" || !root.runDirPrivate) return
     Quickshell.execDetached(["timeout", "60", "sh", "-c",
-    "{ command exec 9>\"$1/lock\"; } 2>/dev/null; flock -w 2 9 2>/dev/null; t=; sp=; read -r t p < \"$1/running\" 2>/dev/null; [ \"$t\" = \"$2\" ] && { rm -f \"$1/running\"; sp=$p; }; exec 9>&-; sleep 0.2; "
+    // The folder checked again first, as at start (own), with no linked
+    // lock or marker: only then is anything in it opened (ok). One that's
+    // there but fails is touched no further, read or written (its files
+    // may lead elsewhere), and Hyprland itself is asked below, as when
+    // the folder is gone (gone: a new copy may make it again).
+    root.ownFunction
+    + "ok=; gone=; if own \"$1\" && [ ! -L \"$1/lock\" ] && [ ! -L \"$1/running\" ]; then ok=1; elif [ ! -e \"$1\" ] && [ ! -L \"$1\" ]; then gone=1; fi; "
+    + "t=; sp=; if [ -n \"$ok\" ]; then { command exec 9>\"$1/lock\"; } 2>/dev/null; flock -w 2 9 2>/dev/null; read -r t p < \"$1/running\" 2>/dev/null; [ \"$t\" = \"$2\" ] && { rm -f \"$1/running\"; sp=$p; }; exec 9>&-; fi; sleep 0.2; "
     // A new Tracery taking over (a shell restart, a plugin update: its own
     // marker, a new token) keeps the look: no reload, no flash of Omarchy's
-    // look. Only when none comes is Tracery really off.
-    + "n=0; while [ \"$n\" -lt \"$4\" ]; do t=; read -r t p < \"$1/running\" 2>/dev/null; "
-    + "[ -n \"$t\" ] && [ \"$t\" != \"$2\" ] && exit 0; sleep 0.25; n=$((n + 1)); done; "
+    // look. Only when none comes is Tracery really off. (The marker read
+    // only as a regular file in a folder that isn't a link.)
+    + "taken() { t=; [ ! -L \"$1\" ] && [ -f \"$1/running\" ] && [ ! -L \"$1/running\" ] && read -r t p < \"$1/running\" 2>/dev/null; [ -n \"$t\" ] && [ \"$t\" != \"$2\" ]; }; "
+    + "if [ -n \"$ok$gone\" ]; then n=0; while [ \"$n\" -lt \"$4\" ]; do taken \"$1\" \"$2\" && exit 0; sleep 0.25; n=$((n + 1)); done; fi; "
     // The shell itself has exited (a restart, a logout): no reload. The
     // next copy, if any, applies its own look; with none, the look goes at
     // Hyprland's next reload, as after a crash. Only a plugin turned off or
@@ -1356,9 +1372,9 @@ Item {
     // Nothing of Tracery's in Hyprland by the record (its keys field): no
     // repl at all, which would empty Hyprland's config errors. (No record
     // in the folder: nothing was applied this session. No folder at all,
-    // removed under a running Tracery: unknown, so Hyprland is asked; the
-    // lock above then isn't to be had either, and isn't fatal.)
-    + "s=; read -r by sig s rest < \"$1/state\" 2>/dev/null; [ -d \"$1\" ] || s=unknown; case \"$s\" in \"\"|0) exit 0 ;; esac; "
+    // removed under a running Tracery, or one that failed the check above:
+    // unknown, so Hyprland is asked.)
+    + "s=unknown; [ -n \"$ok\" ] && { s=; [ -f \"$1/state\" ] && [ ! -L \"$1/state\" ] && read -r by sig s rest < \"$1/state\" 2>/dev/null; }; case \"$s\" in \"\"|0) exit 0 ;; esac; "
     + "q='type(rawget(_G, \"tracery\")) == \"table\" and (tracery.loaded_by == \"plugin\" or tracery.loaded_by == \"line\") and #tracery.keys > 0'; "
     + "r=$(timeout 3 hyprctl repl \"$q\" 2>/dev/null); "
     // No answer, or reloads held by Omarchy's guard: the look stays until
@@ -1368,8 +1384,7 @@ Item {
     // Reloads held: no reload could happen anyway, so a new copy (a shell
     // restarted by an update) gets longer to take over before anything is
     // said.
-    + "sh -c \"$3\" && { n=0; while [ \"$n\" -lt $(($4 * 5)) ]; do t=; read -r t p < \"$1/running\" 2>/dev/null; "
-    + "[ -n \"$t\" ] && [ \"$t\" != \"$2\" ] && exit 0; sleep 0.25; n=$((n + 1)); done; "
+    + "sh -c \"$3\" && { n=0; while [ \"$n\" -lt $(($4 * 5)) ]; do taken \"$1\" \"$2\" && exit 0; sleep 0.25; n=$((n + 1)); done; "
     + "[ -n \"$sp\" ] && [ ! -d \"/proc/$sp\" ] && exit 0; "
     + "notify-send -a Tracery \"Tracery is off; its look stays for now\" "
     + "\"Hyprland's reloads are held (an Omarchy update, or auto-reload switched off), so the look goes at Hyprland's next reload.\"; exit 0; }; "

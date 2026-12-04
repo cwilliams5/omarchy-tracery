@@ -752,10 +752,30 @@ tt service false >/dev/null; settle 1.2; chmod 700 "$dir/run"; mv "$dir/state-as
 mv "$dir/run/tracery" "$dir/tracery-real"; chmod 755 "$dir/tracery-real"; ln -s "$dir/tracery-real" "$dir/run/tracery"; n=$(evals)
 tt service true >/dev/null; settle 1.5
 check "...nor when Tracery's folder in it is a link, and the folder it points to isn't chmodded" "$(( $(evals) - n )),$(st .state),$(stat -c %a "$dir/tracery-real")" "0,error,755"
-chmod 700 "$dir/tracery-real"
+chmod 700 "$dir/tracery-real"; rm -f "$dir/tracery-real/lock"; q=$(( $(calls 'hyprctl repl') + $(calls 'hyprctl reload') ))
 tt service false >/dev/null; settle 1.2
+check "...and turned off, the teardown does nothing: no lock made through the link, Hyprland not asked (round 3)" \
+  "$([ -e "$dir/tracery-real/lock" ] && echo lock-made || echo untouched),$(( $(calls 'hyprctl repl') + $(calls 'hyprctl reload') - q ))" "untouched,0"
 rm "$dir/run/tracery"; mv "$dir/tracery-real" "$dir/run/tracery"
 printf '{"motion": {"moves": "spring"}}\n' > "$cfg"
+tt service true >/dev/null; settle 1.5; tt reloaded >/dev/null; settle 0.6
+# The folder swapped for a link while Tracery runs: the teardown checks it
+# again and opens nothing through it (round 3).
+mv "$dir/run/tracery" "$dir/tracery-real"; ln -s "$dir/tracery-real" "$dir/run/tracery"
+rm -f "$dir/tracery-real/lock"; cp "$dir/tracery-real/running" "$dir/running-before"
+tt service false >/dev/null; settle 1.2
+check "the runtime folder swapped for a link mid-session: the teardown opens nothing through it (round 3)" \
+  "$([ -e "$dir/tracery-real/lock" ] && echo lock-made || echo no-lock),$(cmp -s "$dir/running-before" "$dir/tracery-real/running" && echo marker-kept)" "no-lock,marker-kept"
+rm "$dir/run/tracery"; mv "$dir/tracery-real" "$dir/run/tracery"
+# A linked lock or marker in the folder: refused at start, as a folder
+# that isn't private (round 3).
+for f in lock running; do
+  rm -f "$dir/run/tracery/$f"; echo keep > "$dir/elsewhere"; ln -s "$dir/elsewhere" "$dir/run/tracery/$f"; n=$(evals)
+  tt service true >/dev/null; settle 1.5
+  check "a linked $f in the runtime folder: refused at start, nothing applied, the file it leads to untouched (round 3)" \
+    "$(( $(evals) - n )),$(st .state),$(cat "$dir/elsewhere")" "0,error,keep"
+  tt service false >/dev/null; settle 1.2; rm -f "$dir/run/tracery/$f"
+done
 tt service true >/dev/null; settle 1.5; tt reloaded >/dev/null; settle 0.6
 # A check that can't start (sh itself, here): settled by its deadline, as
 # not private.
