@@ -74,7 +74,7 @@ Item {
   // never sent again on its own (a reload would bring it straight back and
   // fail again); the last good one stands in for it.
   property string lastGoodCode: ""
-  property var failedCodes: ({})
+  property var failedCodes: Object.create(null)
   property int failedCount: 0
   // Set when this reloaded Hyprland for a "reload needed": a second "reload
   // needed" straight after is a loop, not a reload. Cleared by a look
@@ -225,7 +225,7 @@ Item {
         ? (root.settings === null ? "Tracery applies nothing new until it's fixed."
           : "Those settings keep their last good values (Omarchy's, if there were none), and Tracery won't save changes over the file until it's fixed.")
         : "Changes can't be saved."
-      root.notify("Tracery's settings file has a problem", root.settingsPath + ": " + problem + ". " + effect)
+      root.notify("Tracery's settings file has a problem", root.settingsPath + " has a problem (Tracery's panel, or omarchy-shell tracery status, says which). " + effect)
     }
   }
 
@@ -381,12 +381,20 @@ Item {
   // backup, so no change that needs one). One step under a deadline (a
   // process that can't start sends no "exited").
   readonly property string stateDir: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/tracery"
+  // The one way Tracery makes a folder of its own private (the state folder
+  // and its backups, the runtime folders): see the stateFolder step.
+  readonly property string privFunction: "priv() { if [ -L \"$1\" ]; then return 1; fi; if [ -e \"$1\" ]; then [ -d \"$1\" ] && [ -O \"$1\" ] || return 1; else mkdir -- \"$1\" || return 1; fi; [ ! -L \"$1\" ] && chmod 700 -- \"$1\" && [ ! -L \"$1\" ] && [ -O \"$1\" ] && [ \"$(stat -c %a -- \"$1\")\" = 700 ]; }; "
   property bool stateFolderDone: false
   property bool statePrivate: false
   Process {
     id: stateFolder
-    command: ["timeout", "5", "sh", "-c", "umask 077 && mkdir -p -- \"$1/backups\" && chmod 700 -- \"$1\" \"$1/backups\" || exit 3; "
-      + "for d in \"$1\" \"$1/backups\"; do [ -d \"$d\" ] && [ ! -L \"$d\" ] && [ -O \"$d\" ] && [ \"$(stat -c %a -- \"$d\")\" = 700 ] || exit 4; done",
+    // priv DIR: a link, or anything not a folder owned by the user, is
+    // refused before anything is created or chmodded (a chmod through a
+    // link would change a folder outside Tracery's); a missing one is made
+    // under umask 077; then 0700, checked. Its parent (XDG_STATE_HOME) is
+    // the user's own and only made if missing.
+    command: ["timeout", "5", "sh", "-c", "umask 077; " + root.privFunction
+      + "p=$(dirname -- \"$1\"); [ -d \"$p\" ] || mkdir -p -- \"$p\" || exit 3; priv \"$1\" && priv \"$1/backups\" || exit 4",
       "sh", root.stateDir]
     onExited: function(exitCode) { root.stateFolderSettled(exitCode === 0) }
   }
@@ -538,7 +546,7 @@ Item {
       return false
     }
     console.warn("tracery: took the startup line out of " + root.looknfeelPath + " again: " + named[0])
-    root.notify("Tracery took its lines out of looknfeel.lua", "Hyprland listed an error in " + root.looknfeelPath + " once they went in (" + named[0] + "), so the file is back as it was. Tracery still applies your look without them.")
+    root.notify("Tracery took its lines out of looknfeel.lua", "Hyprland listed an error in " + root.looknfeelPath + " once they went in (hyprctl configerrors shows it), so the file is back as it was. Tracery still applies your look without them.")
     return true
   }
 
@@ -547,7 +555,7 @@ Item {
       // The user changed something: a fresh start for the loop guard, and
       // a look Hyprland refused earlier gets one more try.
       root.reloadedForApply = false
-      root.failedCodes = ({})
+      root.failedCodes = Object.create(null)
       root.failedCount = 0
     }
     if (root.settings === null) {
@@ -761,7 +769,7 @@ Item {
       root.statusText = "Hyprland didn't reload (" + (exitCode === 124 ? "no answer" : "exit " + exitCode + (reply ? ": " + reply : "")) + ")"
       console.warn("tracery: " + root.statusText)
       root.notifyOnce("reload " + root.statusText, "Tracery couldn't take part of your look off",
-        root.statusText + ". It stays until Hyprland reloads (save any file in ~/.config/hypr, or log out and in).")
+        "Hyprland didn't reload (" + (exitCode === 124 ? "no answer" : "exit " + exitCode) + "). It stays until Hyprland reloads (save any file in ~/.config/hypr, or log out and in).")
       return
     }
     // apply
@@ -801,7 +809,7 @@ Item {
       root.statusText = exitCode === 124 ? "Hyprland didn't answer" : "hyprctl failed (exit " + exitCode + ")" + (reply ? ": " + reply : "")
       console.warn("tracery: " + root.statusText)
       root.unreachable++
-      if (root.unreachable >= 3) root.notifyOnce("apply unreachable", "Tracery can't reach Hyprland", root.statusText + ". Your look isn't applied.")
+      if (root.unreachable >= 3) root.notifyOnce("apply unreachable", "Tracery can't reach Hyprland", (exitCode === 124 ? "Hyprland didn't answer" : "hyprctl failed (exit " + exitCode + ")") + ". Your look isn't applied.")
       return
     }
     root.fail(request, reply)
@@ -828,7 +836,7 @@ Item {
   // The configreloaded that follows applies the last good look, if any.
   function fail(request, why) {
     if (root.failedCount > 50) {
-      root.failedCodes = ({})
+      root.failedCodes = Object.create(null)
       root.failedCount = 0
     }
     root.failedCodes[request.code] = true
@@ -838,7 +846,7 @@ Item {
     root.statusText = why
     console.warn("tracery: Hyprland refused the look: " + why)
     var meanwhile = root.lastGoodCode !== "" ? "The last look that worked is shown meanwhile." : "Omarchy's look is shown meanwhile."
-    root.notifyOnce("apply " + why, "Tracery couldn't apply your look", why + "\n" + meanwhile)
+    root.notifyOnce("apply " + why, "Tracery couldn't apply your look", "Hyprland refused part of it (Tracery's panel, or omarchy-shell tracery status, has Hyprland's message).\n" + meanwhile)
     root.send({ kind: "reload", label: "reloading Hyprland to undo the part that applied" })
   }
 
@@ -862,7 +870,7 @@ Item {
     root.notify(title, body)
   }
   function forgetNotices(prefix) {
-    var kept = {}
+    var kept = Object.create(null)
     for (var key in Registry.notified) if (key.indexOf(prefix) !== 0) kept[key] = Registry.notified[key]
     Registry.notified = kept
   }
@@ -884,6 +892,10 @@ Item {
     }
   }
 
+  // Notifications carry Tracery's own words only, never text from outside
+  // (Hyprland's or hyprctl's messages, settings values, app classes): a
+  // notification is a process argument, which every account can read in
+  // /proc. The details are in the status (the panel, `status`).
   function notify(title, body) {
     Quickshell.execDetached(["notify-send", "-a", "Tracery", title, body])
   }
@@ -1163,9 +1175,8 @@ Item {
   Process {
     id: markProc
     command: ["sh", "-c", "umask 077; [ -n \"$1\" ] && [ -n \"$3\" ] || exit 3; "
-      + "own() { [ -d \"$1\" ] && [ ! -L \"$1\" ] && [ -O \"$1\" ] && [ \"$(stat -c %a -- \"$1\")\" = 700 ]; }; "
-      + "own \"$3\" || exit 4; mkdir -p -- \"$1\" || exit 5; chmod 700 -- \"$3/tracery\" \"$1\" 2>/dev/null; "
-      + "own \"$3/tracery\" && own \"$1\" || exit 4; "
+      + "own() { [ -d \"$1\" ] && [ ! -L \"$1\" ] && [ -O \"$1\" ] && [ \"$(stat -c %a -- \"$1\")\" = 700 ]; }; " + root.privFunction
+      + "own \"$3\" || exit 4; priv \"$3/tracery\" || exit 4; [ \"$1\" = \"$3/tracery\" ] || priv \"$1\" || exit 4; "
       + "{ command exec 9>\"$1/lock\"; } 2>/dev/null && flock -w 2 9; printf '%s %s\\n' \"$2\" \"$PPID\" > \"$1/running\"",
       "sh", root.runDir, root.runToken, root.runtimeBase]
     onExited: function(exitCode) { root.runDirSettled(exitCode === 0) }
@@ -1284,7 +1295,7 @@ Item {
   // reload at all. Tests shorten it.
   readonly property int takeoverChecks: {
     var n = parseInt(Quickshell.env("TRACERY_TAKEOVER_CHECKS") || "", 10)
-    return isFinite(n) && n >= 0 && n <= 400 ? n : 12
+    return isFinite(n) && n >= 0 && n <= 120 ? n : 12
   }
 
   Component.onDestruction: {
@@ -1293,7 +1304,7 @@ Item {
   }
   function undoOnTeardown() {
     if (root.runDir === "") return
-    Quickshell.execDetached(["sh", "-c",
+    Quickshell.execDetached(["timeout", "60", "sh", "-c",
     "{ command exec 9>\"$1/lock\"; } 2>/dev/null; flock -w 2 9 2>/dev/null; t=; sp=; read -r t p < \"$1/running\" 2>/dev/null; [ \"$t\" = \"$2\" ] && { rm -f \"$1/running\"; sp=$p; }; exec 9>&-; sleep 0.2; "
     // A new Tracery taking over (a shell restart, a plugin update: its own
     // marker, a new token) keeps the look: no reload, no flash of Omarchy's

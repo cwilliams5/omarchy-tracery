@@ -15,10 +15,14 @@
 // win.
 
 var BLOCK = "\n-- >>> tracery: load Tracery's look with Hyprland itself (Tracery's panel takes it out; without Tracery it does nothing and can be deleted) >>>\n"
-  + "do local ok, err = pcall(function() local r = os.getenv(\"XDG_RUNTIME_DIR\"); if r == nil or r == \"\" then return end; local g = (os.getenv(\"HYPRLAND_INSTANCE_SIGNATURE\") or \"\"):match(\"^[%w_]+$\");"
-  + " local f = r .. \"/tracery\" .. (g and (\"/\" .. g) or \"\") .. \"/look.lua\"; local h = io.open(f, \"r\"); if h then h:close(); dofile(f) end end);"
-  + " if not ok then print(\"tracery: \" .. tostring(err)) end end\n"
-  + "-- <<< tracery <<<\n"
+  // Before loading anything: $XDG_RUNTIME_DIR, its tracery folder, this
+  // Hyprland's folder and look.lua must each be what they should (folders,
+  // a regular file; never a link: stat without -L), owned by this user
+  // (Hyprland's own uid, from /proc/self/status), the folders 0700 and the
+  // file writable by no one else. One stat, only when look.lua exists, and
+  // XDG_RUNTIME_DIR must be plain path characters (it's in that command).
+  + "do local ok, err = pcall(function() local r = os.getenv(\"XDG_RUNTIME_DIR\"); if r == nil or not r:match(\"^/[%w/_.-]+$\") then return end; local g = (os.getenv(\"HYPRLAND_INSTANCE_SIGNATURE\") or \"\"):match(\"^[%w_]+$\"); local d = r .. \"/tracery\" .. (g and (\"/\" .. g) or \"\"); local f = d .. \"/look.lua\"; local e = io.open(f, \"r\"); if not e then return end; e:close(); local h = io.open(\"/proc/self/status\", \"r\"); if not h then return end; local uid = h:read(\"a\"):match(\"\\nUid:%s+(%d+)\"); h:close(); local p = io.popen(\"stat -c '%F %u %a' -- '\" .. r .. \"' '\" .. r .. \"/tracery' '\" .. d .. \"' '\" .. f .. \"' 2>/dev/null\"); if not p then return end; local out = p:read(\"a\"); p:close(); local want, n = { \"directory\", \"directory\", \"directory\", \"regular file\" }, 0; for line in out:gmatch(\"[^\\n]+\") do n = n + 1; local t, u, m = line:match(\"^(.-) (%d+) ([0-7]+)$\"); if t ~= want[n] or u ~= uid or not m then return end; if (n < 4 and m ~= \"700\") or (n == 4 and (tonumber(m, 8) & 18) ~= 0) then return end end; if n == 4 and uid then dofile(f) end end); if not ok then print(\"tracery: \" .. tostring(err)) end end"
+  + "\n-- <<< tracery <<<\n"
 
 var START = "-- >>> tracery:"
 var END = "-- <<< tracery <<<"

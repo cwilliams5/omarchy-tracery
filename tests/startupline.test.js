@@ -27,8 +27,11 @@ process.on("exit", () => { try { shell.kill() } catch (e) {} })
 // A runtime folder: Tracery's marker naming that live shell, a marker
 // naming some other pid, or none.
 function runtime(running, pid) {
+  // Private, as a real one is (the line checks: folders 0700).
   const dir = path.join(scratch, "run" + (n++))
-  fs.mkdirSync(path.join(dir, "tracery"), { recursive: true })
+  fs.mkdirSync(path.join(dir, "tracery"), { recursive: true, mode: 0o700 })
+  fs.chmodSync(dir, 0o700)
+  fs.chmodSync(path.join(dir, "tracery"), 0o700)
   // The token as the service writes it (milliseconds, a dash, a random
   // number): its digits must never be taken for the pid.
   if (running) fs.writeFileSync(path.join(dir, "tracery/running"), "1795762669320-715677086 " + (pid === undefined ? shell.pid : pid) + "\n")
@@ -142,7 +145,7 @@ test("the line loads the look file from this Hyprland's runtime folder, and only
   // (private, checked); never ~/.local/state, which the line no longer reads.
   const SIG = "b2a6a1d4c9e3f0e1a2b3c4d5e6f7a8b9c0d1e2f3_1796266003_123456789"
   const rt = runtime(false)
-  fs.mkdirSync(path.join(rt, "tracery", SIG), { recursive: true })
+  fs.mkdirSync(path.join(rt, "tracery", SIG), { recursive: true, mode: 0o700 })
   fs.writeFileSync(path.join(rt, "tracery", SIG, "running"), "1795762669320-715677086 " + shell.pid + "\n")
   fs.writeFileSync(path.join(rt, "tracery", SIG, "look.lua"), G.lookFile(LOOK, META))
   const config = writeChunk(L.BLOCK)
@@ -160,6 +163,45 @@ test("the line loads the look file from this Hyprland's runtime folder, and only
   // No runtime folder at all: nothing, and no error.
   const none = run(["dofile:" + OMARCHY_LOOK, "dofile:" + config], { HOME: home(), XDG_RUNTIME_DIR: null, HYPRLAND_INSTANCE_SIGNATURE: SIG })
   assert.strictEqual(none.tracery, undefined, "no XDG_RUNTIME_DIR: nothing")
+})
+
+test("the line loads nothing unless the whole chain is private: folders 0700, a regular file only the user can write, no links (marketplace review)", () => {
+  const config = writeChunk(L.BLOCK)
+  const loads = (rt) => run(["dofile:" + OMARCHY_LOOK, "dofile:" + config], { HOME: home(), XDG_RUNTIME_DIR: rt }).tracery !== undefined
+  const ready = () => {
+    const rt = runtime(true)
+    fs.writeFileSync(path.join(rt, "tracery/look.lua"), G.lookFile(LOOK, META), { mode: 0o644 })
+    return rt
+  }
+  assert.strictEqual(loads(ready()), true, "the private chain loads")
+  let rt = ready(); fs.chmodSync(rt, 0o755)
+  assert.strictEqual(loads(rt), false, "XDG_RUNTIME_DIR not 0700")
+  rt = ready(); fs.chmodSync(path.join(rt, "tracery"), 0o750)
+  assert.strictEqual(loads(rt), false, "the tracery folder not 0700")
+  rt = ready(); fs.chmodSync(path.join(rt, "tracery/look.lua"), 0o664)
+  assert.strictEqual(loads(rt), false, "look.lua writable by the group")
+  rt = ready(); fs.chmodSync(path.join(rt, "tracery/look.lua"), 0o646)
+  assert.strictEqual(loads(rt), false, "look.lua writable by others")
+  // A link anywhere: the tracery folder, or look.lua itself.
+  rt = ready()
+  fs.renameSync(path.join(rt, "tracery"), path.join(rt, "real"))
+  fs.symlinkSync(path.join(rt, "real"), path.join(rt, "tracery"))
+  assert.strictEqual(loads(rt), false, "a linked tracery folder")
+  rt = ready()
+  fs.renameSync(path.join(rt, "tracery/look.lua"), path.join(rt, "other.lua"))
+  fs.symlinkSync(path.join(rt, "other.lua"), path.join(rt, "tracery/look.lua"))
+  assert.strictEqual(loads(rt), false, "a linked look.lua")
+})
+
+test("an XDG_RUNTIME_DIR with odd characters loads nothing and runs nothing (it would reach stat's command line)", () => {
+  const dir = fs.mkdtempSync(path.join(scratch, "odd-"))
+  const odd = path.join(dir, "x'; touch " + path.join(dir, "pwned") + "; echo '")
+  fs.mkdirSync(path.join(odd, "tracery"), { recursive: true, mode: 0o700 })
+  fs.writeFileSync(path.join(odd, "tracery/running"), "1795762669320-715677086 " + shell.pid + "\n")
+  fs.writeFileSync(path.join(odd, "tracery/look.lua"), G.lookFile(LOOK, META))
+  const r = run(["dofile:" + OMARCHY_LOOK, "dofile:" + writeChunk(L.BLOCK)], { HOME: home(), XDG_RUNTIME_DIR: odd })
+  assert.strictEqual(r.tracery, undefined, "nothing loaded")
+  assert.strictEqual(fs.existsSync(path.join(dir, "pwned")), false, "and no command ran")
 })
 
 test("the line never stops hyprland.lua, even if look.lua doesn't compile (R2-F4)", () => {

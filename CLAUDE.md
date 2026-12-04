@@ -1,8 +1,9 @@
 # CLAUDE.md: Tracery
 
 For an agent (or the maintainer, months later) picking this up with no memory
-of how it was built. Read this first. Then read `docs/PLAN.md` (what's left
-to build), `README.md` (what users see), `branding/BRANDING.md` (the name,
+of how it was built. Read this first. Then read `docs/PLAN.md` (what's still
+open, decisions not to reopen, findings accepted on purpose; the full
+development record is that file at v1.0.1, `git show v1.0.1:docs/PLAN.md`), `README.md` (what users see), `branding/BRANDING.md` (the name,
 logo and palette) and `docs/research/` (the prototype and the glow findings).
 The reasons below matter as much as the rules.
 
@@ -20,13 +21,13 @@ options), C1 (the panel), C2 (shipped looks; their values still to tune
 with Cody), C3 (the spring editor), C5 (the commands), C6 (the optional top-bar
 widget), C7 (the opt-in menu row and its marker), D (the optional startup
 line). Strict review rounds 1 to 9 ran and their findings are fixed or
-recorded as accepted (PLAN, "Strict review, round N"); rounds 4 to 6
+recorded as accepted (PLAN at v1.0.1, "Strict review, round N"; the accepted ones also in today's PLAN); rounds 4 to 6
 found no critical or high issue, and so did rounds 7, 8 and 9. After
 round 6, saved profiles (C4), "Try it" (C3) and Undo were taken out with
 Cody (2026-11-26); a look worn over settings of one's own copies them to
 the backups first. After round 9, the after-reload decision was
 redesigned with Cody (2026-11-27): one record of each load, read in one
-place, no clocks (PLAN, "Redesign"; its premise of one reload event per
+place, no clocks (PLAN at v1.0.1, "Redesign"; its premise of one reload event per
 reload was wrong, fixed by counting Hyprland's own reload events, D-R6).
 Round 10 reviewed it: no critical or high, its findings fixed (a folder
 per Hyprland instance among them). Since then: floating windows can dim
@@ -36,7 +37,7 @@ go-public skill): LICENSE (MIT), the README and its media (`media/`, shot
 in `media/make/`'s hidden Omarchy desktop) done; the release review (round
 11: a correctness review and a prediction of the marketplace's review)
 found the media rig ending the desktop's shell and a handful of
-marketplace-style issues, all fixed (PLAN, "Release review"): the look now
+marketplace-style issues, all fixed (PLAN at v1.0.1, "Release review"): the look now
 reaches Hyprland as a file, never as an argument; then the privacy scan
 and the marketplace.
 On the maintainer's machine Tracery replaced its prototype, the no-plugin
@@ -129,7 +130,7 @@ more" is built from it.
     reference for an optional widget and a settings file; Kumiko's rule 6
     and Latch's rules 2 and 3 for Lua that reaches Hyprland.
 - **On Cody's laptop:** working copy `~/Work/omarchy-tracery`; installed
-  since 2026-12-02 (PLAN A8) from the repo by `omarchy plugin add`,
+  since 2026-12-02 (phase A8) from the repo by `omarchy plugin add`,
   enabled through its top-bar icon (right), with the startup line in
   `looknfeel.lua`, the Appearance > Tracery menu row, and Super+Alt+T
   for the panel (`o.bind` with `{ panel = ... }` in his bindings.lua). His `tracery.json`, `looknfeel.lua`, the menu file and
@@ -158,7 +159,7 @@ more" is built from it.
   - IPC target `tracery` (`omarchy-shell tracery <fn>`)
   - log prefix `tracery:`
   - Hyprland side: Lua global `tracery`; the optional startup line loads a
-    generated file (path decided in PLAN D)
+    generated file, `look.lua` in the runtime folder
 - Version: 1.0.1 (1.0.0, 2026-12-02, the first public release; 0.1.0 during
   development).
 - Branding: `branding/` (`python3 branding/build.py` regenerates it). See
@@ -212,7 +213,7 @@ media/               the README's images; media/make/ the hidden Omarchy
                      real desktop's shell on every stop); pkill.sh is the
                      rig shell's pkill and killall (scratch HOME only)
 branding/            logo kit: picked mark in framed/, alternatives/
-docs/PLAN.md         the development plan
+docs/PLAN.md         what's open, decisions not to reopen, accepted findings
 docs/research/       the prototype (playground/), the glow
                      and titlebar findings, the nested screenshot script
 ```
@@ -310,7 +311,7 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
    only sweep once on focus). Offer it labelled as a battery cost, off by
    default; the default sweep is `once`. (Measured 2026-12-02 in a nested
    Hyprland: every shipped look costs Hyprland nothing while idle; the
-   loop costs about 4% of a core nonstop, PLAN E3.)
+   loop costs about 4% of a core nonstop: the E3 cost check.)
 7. **Check an option exists before using it,** and skip a missing one with
    one notification (Sash rule 2). Hyprland 0.57 is already out and renames
    things; Omarchy will move to it.
@@ -445,7 +446,7 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   an app's own style) reloads once it stops, since a re-made rule adds to
   the old one. (Tracery's three curves stay defined after an undo: Lua config
   reloads never remove curves. Inert.)
-- **The startup line** (optional, PLAN D): three lines at the end of
+- **The startup line** (optional): three lines at the end of
   `looknfeel.lua` load look.lua from this Hyprland's runtime folder,
   `$XDG_RUNTIME_DIR/tracery/<HYPRLAND_INSTANCE_SIGNATURE>/look.lua` (all
   of it in `pcall`; the line runs whatever is there, so the file is only
@@ -546,7 +547,7 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   open style without the spring, it uses Omarchy 4.5's speeds and curve
   (`Generator.js`: 3.79/4.1/1.49, easeOutQuint), since Lua can't read an
   animation leaf back. Omarchy's `main` retunes every duration: re-check at
-  each Omarchy update (PLAN E2).
+  each Omarchy update (PLAN, E2a).
 - **Every file Tracery writes goes through a FileView pointed at it
   afresh** (`freshPath`; the settings file re-attached after a failed
   save): a FileView keeps the text of a write that failed and skips the
@@ -696,7 +697,7 @@ Qt 6.12, 2026-11-24.
   script or agent that runs `hyprctl reload` then `hyprctl configerrors`
   (Omarchy's own agent skill says to) can read a clean list while Tracery,
   Sash's loader or anything else evals after reloads. The startup line
-  (PLAN D) avoids it for Tracery.
+  avoids it for Tracery.
 - **Hyprland starts `borderangle`, `shadowangle` and `glowangle` switched
   off** (`AnimationTree.cpp:64-66`), so a glow or border gradient sits
   still unless something enables its angle leaf.
@@ -848,7 +849,6 @@ Qt 6.12, 2026-11-24.
 - **Old visual checks:** `docs/research/glowshot.sh` (a nested Hyprland
   with its own window, on the desktop) made the titlebar screenshots. It's
   unsealed and now refuses to run; use `tests/nested.sh`.
-- (Deploy steps come with PLAN A8.)
 
 ## Credits
 
@@ -890,7 +890,7 @@ Rejected: a clone-and-`install.sh` project (no marketplace, as Sash), and a
 required config line (as Latch and Kumiko): the effects should work from a
 plain install. The marketplace's security baseline has no capability for
 runtime `hyprctl` use (`security-baseline-policy.mjs`, checked by review
-round 1), so expect "passed"; an `install.sh` (PLAN D3) would add
+round 1), so expect "passed"; an `install.sh` would add
 "installer", which a maintainer accepts.
 
 ## Releasing

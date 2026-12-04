@@ -269,7 +269,7 @@ tt reloaded >/dev/null; settle 0.4
 good=$(last_eval)
 echo 'error: hl.animation: no such animation leaf "windowsMove"' > "$dir/reply-eval"
 printf '{"motion": {"moves": "spring", "open": "fade"}}\n' > "$cfg"; settle 0.9
-check "a refused look is said once" "$(grep -c "couldn't apply your look.*no such animation leaf" "$dir/calls.txt")" "1"
+check "a refused look is said once (Hyprland's message in the status, not the notification)" "$(grep -c "couldn't apply your look Hyprland refused part of it" "$dir/calls.txt"),$(grep -c "couldn't apply your look.*no such animation leaf" "$dir/calls.txt")" "1,0"
 check "...the state says what Hyprland said" "$(st .state),$(st '.status | test("no such animation leaf")')" "error,true"
 rm "$dir/reply-eval"
 n=$(evals); tt reloaded >/dev/null; settle 0.4
@@ -281,7 +281,7 @@ check "the last good look refused too (after a reload): nothing stands in" "$(st
 rm "$dir/reply-eval"
 n=$(evals); tt reloaded >/dev/null; settle 0.4
 check "...and nothing is sent on the next reload (no loop)" "$(( $(evals) - n ))" "0"
-check "...said again only because a look worked in between (R1-L5)" "$(grep -c "couldn't apply your look.*no such animation leaf" "$dir/calls.txt")" "2"
+check "...said again only because a look worked in between (R1-L5)" "$(grep -c "couldn't apply your look Hyprland refused part of it" "$dir/calls.txt")" "2"
 printf '{"motion": {"moves": "spring", "open": "grow"}}\n' > "$cfg"; settle 0.9
 check "a new look is tried again" "$(st .state),$(last_eval | grep -c gnomed)" "applied,2"
 
@@ -714,9 +714,10 @@ tt service false >/dev/null; settle 1.2; tt service true >/dev/null; settle 1.2;
 # A state folder that isn't private (a link to another folder): no backup,
 # so no change that needs one, said in the answer (R11 review).
 tt service false >/dev/null; settle 1.2
-mv "$home/xdg-state/tracery" "$dir/state-real"; ln -s "$dir/state-real" "$home/xdg-state/tracery"
+mv "$home/xdg-state/tracery" "$dir/state-real"; chmod 755 "$dir/state-real"; ln -s "$dir/state-real" "$home/xdg-state/tracery"
 tt service true >/dev/null; settle 1.2
-check "a state folder that's a link: line add refused, the answer says why" "$(ipc line add | grep -c "couldn't be made private"),$(ipc line state)" "1,none"
+check "a state folder that's a link: line add refused, the answer says why, and the folder it points to isn't chmodded" "$(ipc line add | grep -c "couldn't be made private"),$(ipc line state),$(stat -c %a "$dir/state-real")" "1,none,755"
+chmod 700 "$dir/state-real"
 tt service false >/dev/null; settle 1.2
 rm "$home/xdg-state/tracery"; mv "$dir/state-real" "$home/xdg-state/tracery"
 tt service true >/dev/null; settle 1.2; tt reloaded >/dev/null; settle 0.6
@@ -740,9 +741,10 @@ printf '{"motion": {"moves": "spring", "workspaces": "fade"}}\n' > "$cfg"; settl
 check "a runtime folder that isn't private: nothing applied, no look file written, said once" \
   "$(( $(evals) - n )),$(st .state),$(cmp -s "$dir/look-before" "$lookfile" && echo untouched),$(( $(grep -c "isn't private to you" "$dir/calls.txt") - r0 ))" "0,error,untouched,1"
 tt service false >/dev/null; settle 1.2; chmod 700 "$dir/run"; mv "$dir/state-aside" "$dir/run/tracery/state"
-mv "$dir/run/tracery" "$dir/tracery-real"; ln -s "$dir/tracery-real" "$dir/run/tracery"; n=$(evals)
+mv "$dir/run/tracery" "$dir/tracery-real"; chmod 755 "$dir/tracery-real"; ln -s "$dir/tracery-real" "$dir/run/tracery"; n=$(evals)
 tt service true >/dev/null; settle 1.5
-check "...nor when Tracery's folder in it is a link" "$(( $(evals) - n )),$(st .state)" "0,error"
+check "...nor when Tracery's folder in it is a link, and the folder it points to isn't chmodded" "$(( $(evals) - n )),$(st .state),$(stat -c %a "$dir/tracery-real")" "0,error,755"
+chmod 700 "$dir/tracery-real"
 tt service false >/dev/null; settle 1.2
 rm "$dir/run/tracery"; mv "$dir/tracery-real" "$dir/run/tracery"
 printf '{"motion": {"moves": "spring"}}\n' > "$cfg"
@@ -776,6 +778,19 @@ echo 'error: hl.animation: a style refused for this test' > "$dir/reply-eval"; t
 check "a smaller look refused after the reload that took the bigger one off: Omarchy's look stands in, not the bigger one" \
   "$(( $(grep -c "Omarchy's look is shown meanwhile" "$dir/calls.txt") - o0 )),$(( $(grep -c "The last look that worked is shown meanwhile" "$dir/calls.txt") - l0 ))" "1,0"
 rm -f "$dir/reply-eval"; tt reloaded >/dev/null; settle 0.6
+
+# Notifications carry Tracery's own words only: a notification is a process
+# argument (notify-send's), which every account can read; Hyprland's message
+# and settings values stay in the status (marketplace review).
+printf '{"motion": {"moves": "spring", "workspaces": "slide"}}\n' > "$cfg"; settle 0.9
+echo 'error: hl.window_rule: chrome-SECRETHOST.example.com rejected' > "$dir/reply-eval"
+printf '{"motion": {"moves": "spring", "workspaces": "fade"}}\n' > "$cfg"; settle 0.9
+check "a refused look: the status has Hyprland's message, the notification doesn't" "$(st .status | grep -c SECRETHOST),$(grep -c SECRETHOST "$dir/calls.txt")" "1,0"
+rm -f "$dir/reply-eval"; tt reloaded >/dev/null; settle 0.6
+p0=$(grep -c "settings file has a problem" "$dir/calls.txt")
+printf '{"apps": [{"class": "SECRETAPP\\u0001x"}]}\n' > "$cfg"; settle 0.9
+check "a settings problem: said, but the notification doesn't quote the value" "$(( $(grep -c "settings file has a problem" "$dir/calls.txt") - p0 )),$(grep -c SECRETAPP "$dir/calls.txt")" "1,0"
+printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 0.9; tt reloaded >/dev/null; settle 0.6
 
 # Round 2 regressions (docs/PLAN.md, R2).
 # A refused look never reaches the startup line's file (R2-F1).

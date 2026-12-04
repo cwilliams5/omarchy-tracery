@@ -8,5 +8,5 @@ var service = null
 // problem): here, not in the service, so a plugin reload (Omarchy remakes
 // every plugin's service when any plugin folder changes) doesn't say it
 // again. Once per shell.
-var notified = {}
+var notified = Object.create(null)
 var notifiedProblem = ""

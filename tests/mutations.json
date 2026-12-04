@@ -242,7 +242,7 @@
   {
     "name": "r1-refused-never-retried",
     "file": "src/Service.qml",
-    "find": "      root.failedCodes = ({})\n      root.failedCount = 0\n    }\n    if (root.settings === null) {",
+    "find": "      root.failedCodes = Object.create(null)\n      root.failedCount = 0\n    }\n    if (root.settings === null) {",
     "replace": "    }\n    if (root.settings === null) {",
     "why": "a look Hyprland refused once is never tried again, even when chosen again"
   },
@@ -1232,9 +1232,9 @@
   {
     "name": "r11-state-folder-open",
     "file": "src/Service.qml",
-    "find": "\"umask 077 && mkdir -p -- \\\"$1/backups\\\" && chmod 700 -- \\\"$1\\\" \\\"$1/backups\\\" || exit 3; \"",
-    "replace": "\"mkdir -p -- \\\"$1/backups\\\" || exit 3; \"",
-    "why": "the state folder and the backups of the user's files are readable by other accounts"
+    "find": "[ ! -L \\\"$1\\\" ] && chmod 700 -- \\\"$1\\\" && [ ! -L \\\"$1\\\" ]",
+    "replace": "[ ! -L \\\"$1\\\" ] && [ ! -L \\\"$1\\\" ]",
+    "why": "Tracery's folders are left open (an earlier version's 0755 state folder stays so)"
   },
   {
     "name": "r11-line-backup-failure-ignored",
@@ -1300,13 +1300,6 @@
     "why": "Space in the dropdown does nothing (Omarchy's catcher sends activateRequested alone for Space)"
   },
   {
-    "name": "r11b-state-not-verified",
-    "file": "src/Service.qml",
-    "find": "+ \"for d in \\\"$1\\\" \\\"$1/backups\\\"; do [ -d \\\"$d\\\" ] && [ ! -L \\\"$d\\\" ] && [ -O \\\"$d\\\" ] && [ \\\"$(stat -c %a -- \\\"$d\\\")\\\" = 700 ] || exit 4; done\",",
-    "replace": "+ \"true\",",
-    "why": "a state folder that's a link (or not owner-only) is trusted with backups of the user's files"
-  },
-  {
     "name": "r11b-backup-not-private-allowed",
     "file": "src/Service.qml",
     "find": "    if (!root.statePrivate) return root.backupDir + \" couldn't be made private to you (owner-only, 0700)\"\n",
@@ -1328,17 +1321,10 @@
     "why": "without XDG_RUNTIME_DIR another folder stands in for the files Hyprland runs"
   },
   {
-    "name": "r11b-rundir-not-verified",
-    "file": "src/Service.qml",
-    "find": "+ \"own \\\"$3/tracery\\\" && own \\\"$1\\\" || exit 4; \"",
-    "replace": "+ \"\"",
-    "why": "Tracery's runtime folder (a link, or not owner-only) is trusted with the files Hyprland runs"
-  },
-  {
     "name": "r11b-rundir-base-not-verified",
     "file": "src/Service.qml",
-    "find": "+ \"own \\\"$3\\\" || exit 4; mkdir -p",
-    "replace": "+ \"mkdir -p",
+    "find": "+ \"own \\\"$3\\\" || exit 4; priv",
+    "replace": "+ \"priv",
     "why": "an XDG_RUNTIME_DIR that isn't owner-only is trusted with the files Hyprland runs"
   },
   {
@@ -1372,8 +1358,8 @@
   {
     "name": "r11b-line-reads-state",
     "file": "src/StartupLine.js",
-    "find": "\" local f = r .. \\\"/tracery\\\" .. (g and (\\\"/\\\" .. g) or \\\"\\\") .. \\\"/look.lua\\\";",
-    "replace": "\" local f = (os.getenv(\\\"XDG_STATE_HOME\\\") or \\\"\\\") .. \\\"/tracery/look.lua\\\";",
+    "find": "local f = d .. \\\"/look.lua\\\";",
+    "replace": "local f = (os.getenv(\\\"XDG_STATE_HOME\\\") or \\\"\\\") .. \\\"/tracery/look.lua\\\";",
     "why": "the startup line runs a look file from the state folder, not the private runtime folder"
   },
   {
@@ -1396,5 +1382,61 @@
     "find": "env -u WAYLAND_DISPLAY -u DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE -u QT_QPA_PLATFORMTHEME DBUS_SESSION_BUS_ADDRESS=\"$SEALED_BUS\" HOME=\"$home\" XDG_CONFIG_HOME=\"$home/xdg-config\" XDG_STATE_HOME=\"$home/xdg-state\" \\\n  XDG_CACHE_HOME=\"$home/.cache\" XDG_DATA_HOME=\"$home/.local/share\" XDG_RUNTIME_DIR=\"$dir/run\" \\",
     "replace": "env -u WAYLAND_DISPLAY -u DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE -u QT_QPA_PLATFORMTHEME HOME=\"$home\" XDG_CONFIG_HOME=\"$home/xdg-config\" XDG_STATE_HOME=\"$home/xdg-state\" \\\n  XDG_CACHE_HOME=\"$home/.cache\" XDG_DATA_HOME=\"$home/.local/share\" XDG_RUNTIME_DIR=\"$dir/run\" \\",
     "why": "the offscreen test Quickshell is back on the real session bus"
+  },
+  {
+    "name": "r14-line-no-chain-check",
+    "file": "src/StartupLine.js",
+    "find": "if n == 4 and uid then dofile(f) end",
+    "replace": "dofile(f)",
+    "why": "the startup line runs look.lua without checking the folders or the file"
+  },
+  {
+    "name": "r14-line-dirs-any-mode",
+    "file": "src/StartupLine.js",
+    "find": "if (n < 4 and m ~= \\\"700\\\") or ",
+    "replace": "if false or ",
+    "why": "the startup line runs look.lua from folders others can read or write"
+  },
+  {
+    "name": "r14-line-file-any-mode",
+    "file": "src/StartupLine.js",
+    "find": "(n == 4 and (tonumber(m, 8) & 18) ~= 0)",
+    "replace": "false",
+    "why": "the startup line runs a look.lua others can write"
+  },
+  {
+    "name": "r14-line-follows-links",
+    "file": "src/StartupLine.js",
+    "find": "io.popen(\\\"stat -c ",
+    "replace": "io.popen(\\\"stat -L -c ",
+    "why": "the startup line follows a link to a look.lua or folder elsewhere"
+  },
+  {
+    "name": "r14-line-env-unchecked",
+    "file": "src/StartupLine.js",
+    "find": "if r == nil or not r:match(\\\"^/[%w/_.-]+$\\\") then return end",
+    "replace": "if r == nil then return end",
+    "why": "an XDG_RUNTIME_DIR with a quote reaches stat's shell command"
+  },
+  {
+    "name": "r14-priv-follows-links",
+    "file": "src/Service.qml",
+    "find": "priv() { if [ -L \\\"$1\\\" ]; then return 1; fi; ",
+    "replace": "priv() { ",
+    "why": "the folder setup chmods through a link, changing a folder outside Tracery's"
+  },
+  {
+    "name": "r14-notify-hyprland-message",
+    "file": "src/Service.qml",
+    "find": "\"Hyprland refused part of it (Tracery's panel, or omarchy-shell tracery status, has Hyprland's message).\\n\" + meanwhile",
+    "replace": "why + \"\\n\" + meanwhile",
+    "why": "a notification (notify-send's argument, readable by every account) carries Hyprland's message"
+  },
+  {
+    "name": "r14-notify-settings-value",
+    "file": "src/Service.qml",
+    "find": "root.settingsPath + \" has a problem (Tracery's panel, or omarchy-shell tracery status, says which). \" + effect",
+    "replace": "root.settingsPath + \": \" + problem + \". \" + effect",
+    "why": "a notification carries a value from tracery.json (an app class)"
   }
 ]
