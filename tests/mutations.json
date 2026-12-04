@@ -114,8 +114,8 @@
   {
     "name": "no-reread-before-save",
     "file": "src/Service.qml",
-    "find": "  function change(edit, what) {\n    root.refreshFromDisk()\n",
-    "replace": "  function change(edit, what) {\n",
+    "find": "    if (root.settingsPath === \"\") return \"not saved: neither XDG_CONFIG_HOME nor HOME is an absolute path, so Tracery has no settings file\"\n    root.refreshFromDisk()\n",
+    "replace": "    if (root.settingsPath === \"\") return \"not saved: neither XDG_CONFIG_HOME nor HOME is an absolute path, so Tracery has no settings file\"\n",
     "why": "a change the watcher missed is saved over"
   },
   {
@@ -397,8 +397,8 @@
   {
     "name": "r2-no-takeover-wait",
     "file": "src/Service.qml",
-    "find": "    + \"n=0; while [ \\\"$n\\\" -lt \\\"$4\\\" ]; do t=; read -r t p < \\\"$1/running\\\" 2>/dev/null; \"\n    + \"[ -n \\\"$t\\\" ] && [ \\\"$t\\\" != \\\"$2\\\" ] && exit 0; sleep 0.25; n=$((n + 1)); done; \"",
-    "replace": "    + \"n=0; while [ \\\"$n\\\" -lt \\\"$4\\\" ]; do t=; read -r t p < \\\"$1/running\\\" 2>/dev/null; \"\n    + \"sleep 0.25; n=$((n + 1)); done; \"",
+    "find": "+ \"taken() { t=; [ ! -L \\\"$1\\\" ] && [ -f \\\"$1/running\\\" ] && [ ! -L \\\"$1/running\\\" ] && read -r t p < \\\"$1/running\\\" 2>/dev/null; [ -n \\\"$t\\\" ] && [ \\\"$t\\\" != \\\"$2\\\" ]; }; \"",
+    "replace": "+ \"taken() { false; }; \"",
     "why": "a shell restart reloads Hyprland and flashes Omarchy's look (R2-G2)"
   },
   {
@@ -699,8 +699,8 @@
   {
     "name": "r5-held-no-longer-wait",
     "file": "src/Service.qml",
-    "find": "    + \"[ -n \\\"$t\\\" ] && [ \\\"$t\\\" != \\\"$2\\\" ] && exit 0; sleep 0.25; n=$((n + 1)); done; \"\n    + \"[ -n \\\"$sp\\\" ] && [ ! -d \\\"/proc/$sp\\\" ] && exit 0; \"\n    + \"notify-send",
-    "replace": "    + \"sleep 0.25; n=$((n + 1)); done; \"\n    + \"[ -n \\\"$sp\\\" ] && [ ! -d \\\"/proc/$sp\\\" ] && exit 0; \"\n    + \"notify-send",
+    "find": "while [ \\\"$n\\\" -lt $(($4 * 5)) ]; do taken \\\"$1\\\" \\\"$2\\\" && exit 0; sleep",
+    "replace": "while [ \\\"$n\\\" -lt $(($4 * 5)) ]; do sleep",
     "why": "a shell restarted slowly while reloads are held is told Tracery is off (R5-L5)"
   },
   {
@@ -720,8 +720,8 @@
   {
     "name": "r5f-looknfeel-xdg",
     "file": "src/Service.qml",
-    "find": "  readonly property string looknfeelPath: Quickshell.env(\"HOME\") + \"/.config/hypr/looknfeel.lua\"",
-    "replace": "  readonly property string looknfeelPath: (Quickshell.env(\"XDG_CONFIG_HOME\") || (Quickshell.env(\"HOME\") + \"/.config\")) + \"/hypr/looknfeel.lua\"",
+    "find": "  readonly property string looknfeelPath: root.home === \"\" ? \"\" : root.home + \"/.config/hypr/looknfeel.lua\"",
+    "replace": "  readonly property string looknfeelPath: root.underHome(\"XDG_CONFIG_HOME\", \"/.config\", \"/hypr/looknfeel.lua\")",
     "why": "the line goes into a looknfeel.lua Omarchy doesn't load (R5 fit F5)"
   },
   {
@@ -790,8 +790,8 @@
   {
     "name": "fit6-shelljson-xdg",
     "file": "src/Service.qml",
-    "find": "    path: Quickshell.env(\"HOME\") + \"/.config/omarchy/shell.json\"",
-    "replace": "    path: (Quickshell.env(\"XDG_CONFIG_HOME\") || (Quickshell.env(\"HOME\") + \"/.config\")) + \"/omarchy/shell.json\"",
+    "find": "    path: root.home === \"\" ? \"\" : root.home + \"/.config/omarchy/shell.json\"",
+    "replace": "    path: root.underHome(\"XDG_CONFIG_HOME\", \"/.config\", \"/omarchy/shell.json\")",
     "why": "R2-G5: shell.json read from XDG_CONFIG_HOME, where Omarchy doesn't keep it"
   },
   {
@@ -986,8 +986,8 @@
   {
     "name": "r8-state-home-ignored",
     "file": "src/Service.qml",
-    "find": "(Quickshell.env(\"XDG_STATE_HOME\") || (Quickshell.env(\"HOME\") + \"/.local/state\")) + \"/tracery\"",
-    "replace": "(Quickshell.env(\"HOME\") + \"/.local/state\") + \"/tracery\"",
+    "find": "root.underHome(\"XDG_STATE_HOME\", \"/.local/state\", \"/tracery\")",
+    "replace": "(root.home + \"/.local/state/tracery\")",
     "why": "the backups ignore XDG_STATE_HOME"
   },
   {
@@ -1104,17 +1104,10 @@
     "why": "R10-F4: the record rewritten in place: a read mid-write finds it empty and the count stays one ahead"
   },
   {
-    "name": "r10-teardown-lock-fatal",
-    "file": "src/Service.qml",
-    "find": "\"{ command exec 9>\\\"$1/lock\\\"; } 2>/dev/null; flock -w 2 9 2>/dev/null; t=; sp=;",
-    "replace": "\"exec 9>\\\"$1/lock\\\"; flock -w 2 9; t=; sp=;",
-    "why": "R10-S-L1: with the runtime folder gone the teardown dies on its first line: no undo"
-  },
-  {
     "name": "r10-teardown-folder-gone-trusted",
     "file": "src/Service.qml",
-    "find": " [ -d \\\"$1\\\" ] || s=unknown;",
-    "replace": "",
+    "find": "+ \"s=unknown; [ -n \\\"$ok\\\" ] &&",
+    "replace": "+ \"s=; [ -n \\\"$ok\\\" ] &&",
     "why": "R10-S-L1: a runtime folder removed under Tracery reads as nothing applied: no undo"
   },
   {
@@ -1274,8 +1267,8 @@
   {
     "name": "r11-state-folder-watchdog-missing",
     "file": "src/Service.qml",
-    "find": "    stateFolderWatchdog.start()\n",
-    "replace": "",
+    "find": "    stateFolder.running = true\n    stateFolderWatchdog.restart()\n",
+    "replace": "    stateFolder.running = true\n",
     "why": "a state folder step that can't start blocks every backup, so line and menu changes are refused for good"
   },
   {
@@ -1302,8 +1295,8 @@
   {
     "name": "r11b-rundir-fallback",
     "file": "src/Service.qml",
-    "find": "readonly property string runtimeBase: Quickshell.env(\"XDG_RUNTIME_DIR\") || \"\"",
-    "replace": "readonly property string runtimeBase: Quickshell.env(\"XDG_RUNTIME_DIR\") || (Quickshell.env(\"HOME\") + \"/.cache\")",
+    "find": "  readonly property string runtimeBase: root.absEnv(\"XDG_RUNTIME_DIR\")",
+    "replace": "  readonly property string runtimeBase: root.absEnv(\"XDG_RUNTIME_DIR\") || (root.home + \"/.cache\")",
     "why": "without XDG_RUNTIME_DIR another folder stands in for the files Hyprland runs"
   },
   {
@@ -1330,8 +1323,8 @@
   {
     "name": "r11b-look-not-private",
     "file": "src/Service.qml",
-    "find": "    if (!root.runDirPrivate) return\n    root.freshPath(lookFileView, root.lookPath)",
-    "replace": "    root.freshPath(lookFileView, root.lookPath)",
+    "find": "    if (!root.runDirPrivate) return\n    if (!root.runDirIntact(\"\")) {",
+    "replace": "    if (!root.runDirIntact(\"\")) {",
     "why": "the startup line's look file is written into a runtime folder that isn't private"
   },
   {
@@ -1351,7 +1344,7 @@
   {
     "name": "r12-rig-pkill-any-home",
     "file": "media/make/pkill.sh",
-    "find": "  if { tr '\\0' '\\n' < \"/proc/$p/environ\"; } 2>/dev/null | grep -qxF \"HOME=$home\"; then",
+    "find": "  if grep -qxF \"HOME=$home\" <<< \"$e\"; then",
     "replace": "  if true; then",
     "why": "the media rig's pkill ends processes outside the rig (Omarchy's clipboard plugin would end the real desktop's watchers)"
   },
