@@ -145,6 +145,18 @@ more beside them. Fixed (mutants `r16-*`):
   Now removed only when Tracery is turned off in a shell that lives on;
   tests: a real restart in the service suite (the next copy with a broken
   file keeps the look) and the nested suite's clean quit.
+- [x] Found by a side review after round 4 (Cody: "poorly designed"):
+  the state parent's check went up to `/` and refused any group write, so
+  with a umask of 002 (or a 775 synced folder) every backup, and the line,
+  the menu row and a look worn over one's own settings with it, was
+  refused for good, while the answer said "try again in a moment" and
+  named no folder. Now: up to the home folder only, group write fine in
+  the user's own private group, the folder and the reason named, "try
+  again in a moment" only where retrying helps, and the panel opening
+  checks a refused folder again. Tests: a 775 parent in the user's
+  private group (fine), in a shared group (refused, named), a
+  group-writable folder above home (not counted), put right then the
+  panel opened (the first press goes). Mutants `r17-*`.
 - Cody to decide (not changed):
   - The root `CLAUDE.md` ships with the plugin and speaks to coding agents;
     the reviewer gave that a Medium on two other plugins since 2026-12-03

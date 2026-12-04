@@ -334,8 +334,9 @@ Item {
     if (own && root.settingsError === "" && Looks.byId(id)) {
       if (!root.stateFolderDone) return "not saved: Tracery's folder for the copy of your own settings isn't made yet; try again in a moment"
       if (!root.statePrivate) {
+        var why = root.stateFolderWhy
         root.recheckStateFolder()
-        return "not saved: your own settings would be copied first, and " + root.stateDir + " couldn't be made private to you (owner-only, 0700); it's checked again: try again in a moment"
+        return "not saved: your own settings would be copied first, and Tracery keeps no backups in " + root.stateDir + ": " + why + ". Fix that, then try again"
       }
       if (!root.stateFolderIntact()) return "not saved: Tracery's folder for the copy of your own settings is being checked again; try again in a moment"
       ownCopy.failed = ""
@@ -462,47 +463,67 @@ Item {
     // priv (above) for the folder and its backups (a chmod through a link
     // would change a folder outside Tracery's). Its parent (XDG_STATE_HOME,
     // or ~/.local/state) is checked before anything is made in it: resolved
-    // (links followed: a dotfile setup may link it), then every folder from
-    // it up to / owned by root or the user and writable by no one else (a
-    // sticky one, /tmp's kind, excepted: others can't rename in it), so no
-    // other account can swap the folder or a folder above it. A missing
-    // parent is made only when its own parent passes, one level, 0700.
+    // (links followed: a dotfile setup may link it), then each folder from
+    // it up to the home folder (or /, for one outside it) the user's own or
+    // root's, and never writable by every account (sticky ones, /tmp's kind,
+    // excepted: others can't rename in them). Group-writable only when the
+    // group is the user's own private group (named after the user, no other
+    // members: Arch's default, so a umask of 002 is fine); a shared one could
+    // let another account swap the folder. A missing parent is made only
+    // when its own parent passes, one level, 0700. A refusal prints the
+    // folder and the reason, which the answers give (stateFolderWhy).
     command: ["timeout", "5", "sh", "-c", "umask 077; " + root.privFunction
-      + "safe() { r=$(realpath -e -- \"$1\" 2>/dev/null) || return 1; while :; do [ -d \"$r\" ] || return 1; "
-      + "s=$(stat -c '%u %a' -- \"$r\") || return 1; o=${s% *}; m=${s#* }; "
-      + "{ [ \"$o\" = 0 ] || [ -O \"$r\" ]; } && { [ $((0$m & 022)) -eq 0 ] || [ $((0$m & 01000)) -ne 0 ]; } || return 1; "
-      + "[ \"$r\" = / ] && return 0; r=$(dirname -- \"$r\"); done; }; "
-      + "p=$(dirname -- \"$1\"); if [ ! -e \"$p\" ] && [ ! -L \"$p\" ]; then safe \"$(dirname -- \"$p\")\" && mkdir -m 700 -- \"$p\" || exit 3; fi; "
-      + "safe \"$p\" || exit 4; "
-      + "priv \"$1\" && priv \"$1/backups\" || exit 4; "
+      + "uid=$(id -u); ug=$(id -g); pg=; [ \"$(id -gn)\" = \"$(id -un)\" ] && [ -z \"$(getent group \"$ug\" | cut -d: -f4)\" ] && pg=1; h=$(realpath -e -- \"$3\" 2>/dev/null); "
+      + "safe() { r=$(realpath -e -- \"$1\" 2>/dev/null) || { why=\"$1 isn't there\"; return 1; }; while :; do "
+      + "s=$(stat -c '%u %g %a %G' -- \"$r\") || { why=\"$r can't be read\"; return 1; }; o=${s%% *}; s=${s#* }; g=${s%% *}; s=${s#* }; m=${s%% *}; gn=${s#* }; "
+      + "[ -d \"$r\" ] || { why=\"$r isn't a folder\"; return 1; }; "
+      + "[ \"$o\" = 0 ] || [ \"$o\" = \"$uid\" ] || { why=\"$r belongs to another account\"; return 1; }; "
+      + "[ $((0$m & 02)) -eq 0 ] || [ $((0$m & 01000)) -ne 0 ] || { why=\"$r is writable by every account\"; return 1; }; "
+      + "[ $((0$m & 020)) -eq 0 ] || { [ -n \"$pg\" ] && [ \"$g\" = \"$ug\" ]; } || { why=\"$r is writable by its group ($gn)\"; return 1; }; "
+      + "[ \"$r\" = / ] || [ \"$r\" = \"$h\" ] && return 0; r=$(dirname -- \"$r\"); done; }; "
+      + "fail() { printf '%s\\n' \"$1\"; exit 4; }; "
+      + "p=$(dirname -- \"$1\"); if [ ! -e \"$p\" ] && [ ! -L \"$p\" ]; then safe \"$(dirname -- \"$p\")\" || fail \"$why\"; mkdir -m 700 -- \"$p\" || fail \"$p couldn't be made\"; fi; "
+      + "safe \"$p\" || fail \"$why\"; "
+      + "priv \"$1\" || fail \"$1 is a link, isn't a folder of yours, or couldn't be made owner-only\"; "
+      + "priv \"$1/backups\" || fail \"$1/backups is a link, isn't a folder of yours, or couldn't be made owner-only\"; "
       // The token of this check (this copy's), in backups/ (where the
       // writes go: deleting either folder takes it), read back before each
       // write there (stateFolderIntact).
-      + "rm -f -- \"$1/backups/.checked\" && printf '%s\\n' \"$2\" > \"$1/backups/.checked\" || exit 4",
-      "sh", root.stateDir, root.runToken]
-    onExited: function(exitCode) { root.stateFolderSettled(exitCode === 0) }
+      + "rm -f -- \"$1/backups/.checked\" && printf '%s\\n' \"$2\" > \"$1/backups/.checked\" || fail \"$1/backups couldn't be written\"",
+      "sh", root.stateDir, root.runToken, root.home]
+    stdout: StdioCollector { id: stateFolderOut }
+    onExited: function(exitCode) { root.stateFolderSettled(exitCode === 0, String(stateFolderOut.text || "")) }
   }
   Timer {
     id: stateFolderWatchdog
     interval: 7000
-    onTriggered: root.stateFolderSettled(false)
+    onTriggered: root.stateFolderSettled(false, "its check didn't finish in time")
   }
   // The state folder's step, under its deadline; none without a path for
   // it (no absolute HOME or XDG_STATE_HOME): no backups then.
   function checkStateFolder() {
     if (root.stateDir === "") {
-      root.stateFolderSettled(false)
+      root.stateFolderSettled(false, "neither XDG_STATE_HOME nor HOME is an absolute path")
       return
     }
     stateFolder.running = true
     stateFolderWatchdog.restart()
   }
-  function stateFolderSettled(ok) {
+  // Why the last check refused the folder (its first line, the folder and
+  // the reason), for the answers; "" when it passed.
+  property string stateFolderWhy: ""
+  function stateFolderSettled(ok, why) {
     if (root.stateFolderDone) return
     root.stateFolderDone = true
     root.statePrivate = ok
     stateFolderWatchdog.stop()
-    if (!ok) console.warn("tracery: couldn't make " + root.stateDir + " private (owner-only, 0700): no backups, so no changes that need one")
+    root.stateFolderWhy = ok ? "" : (String(why || "").trim().split("\n")[0].slice(0, 300) || "its check didn't finish")
+    if (!ok) console.warn("tracery: no backups in " + root.stateDir + ": " + root.stateFolderWhy)
+  }
+  // The panel opening (where Add is pressed): a folder refused before is
+  // checked again, so one put right meanwhile is used at once.
+  function recheckStateFolderIfRefused() {
+    if (root.stateFolderDone && !root.statePrivate) root.recheckStateFolder()
   }
   // Each folder is checked once, at start, but one deleted since would be
   // made again by the next write, open (FileView makes missing folders,
@@ -627,9 +648,12 @@ Item {
   readonly property string backupDir: root.stateDir + "/backups"
   function backup(name, text) {
     if (!root.stateFolderDone) return "Tracery's backup folder isn't made yet; try again in a moment"
+    // Refused by the last check: said with its reason, and checked again
+    // (put right, the next try goes).
     if (!root.statePrivate) {
+      var why = root.stateFolderWhy
       root.recheckStateFolder()
-      return root.backupDir + " couldn't be made private to you (owner-only, 0700); it's checked again: try again in a moment"
+      return "Tracery keeps no backups in " + root.stateDir + ": " + why + ". Fix that, then try again"
     }
     if (!root.stateFolderIntact()) return "Tracery's backup folder is being checked again; try again in a moment"
     backupView.failed = ""

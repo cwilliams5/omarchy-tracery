@@ -63,6 +63,9 @@ Item {
     root.message = ""
     root.menuState = root.service ? root.service.menuRowState() : "none"
     root.lineState = root.service ? root.service.startupLineState() : "none"
+    // A state folder refused before is checked again, so one put right
+    // meanwhile takes a backup at the first press.
+    if (root.service && typeof root.service.recheckStateFolderIfRefused === "function") root.service.recheckStateFolderIfRefused()
     // The window list's classes come from Hyprland's IPC: fetched again, so
     // windows opened since show in "Add an open app".
     if (typeof Hyprland.refreshToplevels === "function") Hyprland.refreshToplevels()

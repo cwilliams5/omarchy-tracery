@@ -618,16 +618,26 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
 - **The state folder** (`~/.local/state/tracery/`: `backups/`, copies of
   the user's files) is made private (0700) at start and checked: a real
   folder (not a link), owned by the user, 0700, `backups/` too; its
-  parent resolved (links followed: a dotfile setup may link it) and every
-  folder from it up to `/` owned by root or the user and writable by no
-  one else (sticky ones excepted), checked before anything is made in it
-  (a missing parent is made, one level, only when its own parent passes)
-  (one `sh` under `timeout`, and a deadline). The check leaves a token
-  (this copy's) in `backups/.checked`, read back before each backup: a
-  folder deleted since (the state folder or `backups/`) is checked again
-  and that backup refused ("try again in a moment"). After a check that
-  failed, each refused write runs it again, so a folder put right is used
-  without restarting Tracery. The backups and a look's copy of one's
+  parent resolved (links followed: a dotfile setup may link it), then
+  each folder from it up to the home folder (or `/`, for one outside it)
+  the user's own or root's and never writable by every account (sticky
+  ones excepted), checked before anything is made in it (a missing parent
+  is made, one level, only when its own parent passes) (one `sh` under
+  `timeout`, and a deadline). Group-writable is fine when the group is
+  the user's own private group (named after the user, no other members:
+  Arch's default, so a umask of 002 works), refused when it's shared.
+  (A first version checked every folder up to `/` and refused any group
+  write, and its answer said "try again in a moment": on a umask-002
+  setup every backup was refused, for good, and the answer never named
+  the folder.) A refusal prints the folder and the reason, and the
+  answers give it ("Tracery keeps no backups in ...: ~/.local is
+  writable by its group (users). Fix that, then try again"). The check
+  leaves a token (this copy's) in `backups/.checked`, read back before
+  each backup: a folder deleted since (the state folder or `backups/`) is
+  checked again and that backup refused ("try again in a moment": there,
+  retrying does help). After a check that failed, each refused write, and
+  the panel opening, runs it again, so a folder put right is used without
+  restarting Tracery. The backups and a look's copy of one's
   own settings wait for that check, and are never written when it fails:
   no backup, so no change that needs one, and the answer says why
   (marketplace review, #16663: fail closed). (FileView makes missing

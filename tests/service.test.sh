@@ -151,13 +151,16 @@ ShellRoot {
       return JSON.stringify({ loaded: true, version: svc.version, state: svc.applyState, status: svc.statusText,
         problem: svc.settingsProblem, settingsError: svc.settingsError, saveError: svc.saveError,
         hasSettings: svc.settings !== null, moves: svc.settings ? svc.settings.motion.moves : "", open: svc.settings ? svc.settings.motion.open : "",
-        notes: svc.notes.length, lastGood: svc.lastGoodCode.length, iconShown: svc.topBarIconShown })
+        notes: svc.notes.length, lastGood: svc.lastGoodCode.length, iconShown: svc.topBarIconShown,
+        stateChecked: svc.stateFolderDone, statePrivate: svc.statePrivate })
     }
     function service(on: bool): string { svcLoader.active = on; return String(!!svc) }
     function reloaded(): string { svc.configReloaded(); return "ok" }
     function event(name: string): string { svc.hyprEvent(name); return "ok" }
     // (qs ipc reads "show" as its own word: the icon command by its function.)
     function iconShow(): string { return svc.setIcon(true) }
+    // What the panel does when it opens: a refused state folder checked again.
+    function panelOpens(): string { svc.recheckStateFolderIfRefused(); return "ok" }
     // Saves in one tick, as the panel makes them (R5-M1): eight keys, each
     // set once, so a save built on a stale read loses one for good. (Two
     // saves alone lost the race only under load.)
@@ -741,9 +744,48 @@ check "a setgid state parent: the folder made private all the same (the bit clea
 ipc line remove >/dev/null
 tt service false >/dev/null; settle 1.2; chmod 777 "$home/xdg-state"
 tt service true >/dev/null; settle 1.2
-check "...a state parent others can write to: refused, so no backup and no change" \
-  "$(ipc line add | grep -c "couldn't be made private"),$(cmp -s "$dir/lnf-before" "$lnf" && echo same)" "1,same"
+r=$(ipc line add)
+check "...a state parent others can write to: refused, the answer naming the folder and why (no 'in a moment': retrying alone won't help)" \
+  "$(grep -c "Tracery keeps no backups in $home/xdg-state/tracery: $home/xdg-state is writable by every account. Fix that, then try again" <<< "$r"),$(grep -c 'in a moment' <<< "$r"),$(cmp -s "$dir/lnf-before" "$lnf" && echo same)" "1,0,same"
+check "...and asked again, the same answer (the folder checked again, refused again)" "$(sleep 0.6; ipc line add | grep -c "writable by every account")" "1"
+# Put right while Tracery runs: the panel opening checks it again, so the
+# first press after goes (round 3). (The check the last press started is
+# over first, so only the panel's can find the folder put right.)
+for _ in $(seq 50); do [ "$(st .stateChecked)" = true ] && break; sleep 0.1; done
+chmod 700 "$home/xdg-state"; tt panelOpens >/dev/null
+for _ in $(seq 50); do [ "$(st .stateChecked),$(st .statePrivate)" = "true,true" ] && break; sleep 0.1; done
+check "...put right: the panel opening checks it again, and the next press goes" "$(ipc line add)" "added"
+ipc line remove >/dev/null
+# Group-writable: fine when the group is the user's own private group
+# (Arch's default, so a umask of 002 works); refused, and named, when it's
+# shared (round 3).
+if [ "$(id -gn)" = "$(id -un)" ] && [ -z "$(getent group "$(id -g)" | cut -d: -f4)" ]; then
+  tt service false >/dev/null; settle 1.2; chmod 775 "$home/xdg-state"
+  tt service true >/dev/null; checked; settle 0.3
+  check "...a group-writable state parent in the user's own private group: fine" "$(ipc line add)" "added"
+  ipc line remove >/dev/null
+else
+  echo "ok - ...a group-writable state parent in the user's own private group (skipped: $(id -un)'s group isn't private here)"
+fi
+shared=$(for g in $(id -Gn); do [ "$g" != "$(id -gn)" ] && echo "$g" && break; done)
+if [ -n "$shared" ]; then
+  tt service false >/dev/null; settle 1.2; chgrp "$shared" "$home/xdg-state"; chmod 775 "$home/xdg-state"
+  tt service true >/dev/null; settle 1.2
+  check "...a group-writable state parent in a shared group: refused, the group named" "$(ipc line add | grep -c "$home/xdg-state is writable by its group ($shared)")" "1"
+  chgrp "$(id -gn)" "$home/xdg-state"
+else
+  echo "ok - ...a group-writable state parent in a shared group (skipped: $(id -un) is in no other group)"
+fi
 tt service false >/dev/null; settle 1.2; chmod 700 "$home/xdg-state"
+# The walk stops at the home folder: what's above it is the system's (a
+# folder there writable by a group isn't Tracery's to judge).
+if [ -n "$shared" ]; then
+  chgrp "$shared" "$dir"; chmod 770 "$dir"; rm -rf "$home/xdg-state/tracery"
+  tt service true >/dev/null; checked; settle 0.3
+  check "...a group-writable folder above the home folder: not counted, backups go" "$(ipc line add)" "added"
+  ipc line remove >/dev/null; tt service false >/dev/null; settle 1.2
+  chgrp "$(id -gn)" "$dir"; chmod 700 "$dir"
+fi
 mv "$home/xdg-state" "$home/xdg-state-real"; ln -s "$home/xdg-state-real" "$home/xdg-state"
 tt service true >/dev/null; settle 1.2
 check "...a linked state parent (a dotfile setup) is followed" "$(ipc line add)" "added"
@@ -753,8 +795,8 @@ rm "$home/xdg-state"; mv "$home/xdg-state-real" "$home/xdg-state"
 # resolved path counts, not only the last (round 3).
 mkdir -m 777 "$dir/shared"; chmod 777 "$dir/shared"; mv "$home/xdg-state" "$dir/shared/state"; ln -s "$dir/shared/state" "$home/xdg-state"
 tt service true >/dev/null; settle 1.2
-check "...a state parent linked into a folder others can write to: refused, no backup, no change" \
-  "$(ipc line add | grep -c "couldn't be made private"),$(cmp -s "$dir/lnf-before" "$lnf" && echo same)" "1,same"
+check "...a state parent linked into a folder others can write to: refused, that folder named, no change" \
+  "$(ipc line add | grep -c "$dir/shared is writable by every account"),$(cmp -s "$dir/lnf-before" "$lnf" && echo same)" "1,same"
 tt service false >/dev/null; settle 1.2
 rm "$home/xdg-state"; mv "$dir/shared/state" "$home/xdg-state"
 # ...and a missing parent is made only when the folder above it passes,
@@ -762,7 +804,7 @@ rm "$home/xdg-state"; mv "$dir/shared/state" "$home/xdg-state"
 mv "$home/xdg-state" "$dir/xdg-state-aside"; chmod 777 "$home"
 tt service true >/dev/null; settle 1.2
 check "...a missing state parent under a folder others can write to: not made, no backup" \
-  "$([ -e "$home/xdg-state" ] && echo made || echo not-made),$(ipc line add | grep -c "couldn't be made private")" "not-made,1"
+  "$([ -e "$home/xdg-state" ] && echo made || echo not-made),$(ipc line add | grep -c "$home is writable by every account")" "not-made,1"
 tt service false >/dev/null; settle 1.2; chmod 755 "$home"
 tt service true >/dev/null; checked; settle 0.3
 check "...under a private one: made, 0700, and backups go" "$(stat -c %a "$home/xdg-state" "$home/xdg-state/tracery" | tr '\n' ' '),$(ipc line add)" "700 700 ,added"
@@ -833,10 +875,10 @@ tt service false >/dev/null; settle 1.2; tt service true >/dev/null; settle 1.2;
 tt service false >/dev/null; settle 1.2
 mv "$home/xdg-state/tracery" "$dir/state-real"; chmod 755 "$dir/state-real"; ln -s "$dir/state-real" "$home/xdg-state/tracery"
 tt service true >/dev/null; settle 1.2
-check "a state folder that's a link: line add refused, the answer says why, and the folder it points to isn't chmodded" "$(ipc line add | grep -c "couldn't be made private"),$(ipc line state),$(stat -c %a "$dir/state-real")" "1,none,755"
+check "a state folder that's a link: line add refused, the answer says why, and the folder it points to isn't chmodded" "$(ipc line add | grep -c "$home/xdg-state/tracery is a link"),$(ipc line state),$(stat -c %a "$dir/state-real")" "1,none,755"
 printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 0.9; cp "$cfg" "$dir/cfg-own"
 check "...and a look over one's own settings: refused for that reason, the settings untouched" \
-  "$(ipc look calm | grep -c "^not saved: your own settings would be copied first, and .* couldn't be made private"),$(cmp -s "$dir/cfg-own" "$cfg" && echo same)" "1,same"
+  "$(ipc look calm | grep -c "^not saved: your own settings would be copied first, and Tracery keeps no backups in .*: .* is a link"),$(cmp -s "$dir/cfg-own" "$cfg" && echo same)" "1,same"
 chmod 700 "$dir/state-real"
 tt service false >/dev/null; settle 1.2
 rm "$home/xdg-state/tracery"; mv "$dir/state-real" "$home/xdg-state/tracery"
@@ -981,8 +1023,10 @@ tt reloaded >/dev/null; settle 0.4
 printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 0.9
 check "no answer about Hyprland's auto-reload: the reload is held, not sent" "$(( $(calls 'hyprctl reload') - r )),$(st .state)" "0,waiting"
 rm -f "$dir/getoption-fails" "$dir/reply-eval"; tt reloaded >/dev/null; settle 0.4
-# An unreadable looknfeel.lua is never written (R2 reviewer's survivor).
-cp "$home/.config/hypr/looknfeel.lua" "$dir/lnf-before"; chmod 000 "$home/.config/hypr/looknfeel.lua"
+# An unreadable looknfeel.lua is never written (R2 reviewer's survivor):
+# write-only (0200), so a read failure taken for an empty file would put
+# the block in place of the user's lines.
+cp "$home/.config/hypr/looknfeel.lua" "$dir/lnf-before"; chmod 200 "$home/.config/hypr/looknfeel.lua"
 chmod 000 "$menufile" 2>/dev/null
 check "an unreadable menu file: menu add refused" "$(ipc menu add | cut -c1-11),$(ipc menu state)" "not changed,unreadable"
 chmod 644 "$menufile"

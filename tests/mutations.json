@@ -1281,14 +1281,14 @@
   {
     "name": "r11b-backup-not-private-allowed",
     "file": "src/Service.qml",
-    "find": "    if (!root.statePrivate) {\n      root.recheckStateFolder()\n      return root.backupDir + \" couldn't be made private to you (owner-only, 0700); it's checked again: try again in a moment\"\n    }\n",
+    "find": "    if (!root.statePrivate) {\n      var why = root.stateFolderWhy\n      root.recheckStateFolder()\n      return \"Tracery keeps no backups in \" + root.stateDir + \": \" + why + \". Fix that, then try again\"\n    }\n",
     "replace": "",
     "why": "backups are written into a state folder that couldn't be made private"
   },
   {
     "name": "r11b-owncopy-not-private-allowed",
     "file": "src/Service.qml",
-    "find": "      if (!root.statePrivate) {\n        root.recheckStateFolder()\n        return \"not saved: your own settings would be copied first, and \" + root.stateDir + \" couldn't be made private to you (owner-only, 0700); it's checked again: try again in a moment\"\n      }\n",
+    "find": "      if (!root.statePrivate) {\n        var why = root.stateFolderWhy\n        root.recheckStateFolder()\n        return \"not saved: your own settings would be copied first, and Tracery keeps no backups in \" + root.stateDir + \": \" + why + \". Fix that, then try again\"\n      }\n",
     "replace": "",
     "why": "a look copies one's own settings into a state folder that couldn't be made private"
   },
@@ -1589,15 +1589,15 @@
   {
     "name": "r15-state-parent-unchecked",
     "file": "src/Service.qml",
-    "find": "      + \"safe \\\"$p\\\" || exit 4; \"\n",
+    "find": "      + \"safe \\\"$p\\\" || fail \\\"$why\\\"; \"\n",
     "replace": "",
     "why": "a state folder whose parent others can write to is trusted with backups (they could swap the folder)"
   },
   {
     "name": "r15-state-parent-not-followed",
     "file": "src/Service.qml",
-    "find": "safe() { r=$(realpath -e -- \\\"$1\\\" 2>/dev/null) || return 1;",
-    "replace": "safe() { [ -L \\\"$1\\\" ] && return 1; r=$(realpath -e -- \\\"$1\\\" 2>/dev/null) || return 1;",
+    "find": "\"safe() { r=$(realpath -e -- \\\"$1\\\" 2>/dev/null) ||",
+    "replace": "\"safe() { [ -L \\\"$1\\\" ] && { why=link; return 1; }; r=$(realpath -e -- \\\"$1\\\" 2>/dev/null) ||",
     "why": "a linked state parent (a dotfile setup) reads as a link's 777 and every backup is refused"
   },
   {
@@ -1631,15 +1631,15 @@
   {
     "name": "r16-state-parent-mkdir-p",
     "file": "src/Service.qml",
-    "find": "\"p=$(dirname -- \\\"$1\\\"); if [ ! -e \\\"$p\\\" ] && [ ! -L \\\"$p\\\" ]; then safe \\\"$(dirname -- \\\"$p\\\")\\\" && mkdir -m 700 -- \\\"$p\\\" || exit 3; fi; \"",
+    "find": "\"p=$(dirname -- \\\"$1\\\"); if [ ! -e \\\"$p\\\" ] && [ ! -L \\\"$p\\\" ]; then safe \\\"$(dirname -- \\\"$p\\\")\\\" || fail \\\"$why\\\"; mkdir -m 700 -- \\\"$p\\\" || fail \\\"$p couldn't be made\\\"; fi; \"",
     "replace": "\"p=$(dirname -- \\\"$1\\\"); [ -d \\\"$p\\\" ] || mkdir -p -- \\\"$p\\\" || exit 3; \"",
     "why": "a missing state parent is made (mkdir -p) before anything above it is checked"
   },
   {
     "name": "r16-state-parent-last-only",
     "file": "src/Service.qml",
-    "find": "      + \"safe \\\"$p\\\" || exit 4; \"\n",
-    "replace": "      + \"[ -O \\\"$p\\\" ] && m=$(stat -L -c %a -- \\\"$p\\\") && [ $((0$m & 022)) -eq 0 ] || exit 4; \"\n",
+    "find": "      + \"safe \\\"$p\\\" || fail \\\"$why\\\"; \"\n",
+    "replace": "      + \"[ -O \\\"$p\\\" ] && m=$(stat -L -c %a -- \\\"$p\\\") && [ $((0$m & 022)) -eq 0 ] || fail \\\"refused\\\"; \"\n",
     "why": "only the state parent itself is checked: one linked into a folder others can write to passes"
   },
   {
@@ -1683,5 +1683,40 @@
     "find": "    + \"[ -n \\\"$sp\\\" ] && [ ! -d \\\"/proc/$sp\\\" ] && exit 0; \"\n    // Tracery is off in a shell that lives on",
     "replace": "    + \"[ -n \\\"$sp\\\" ] && [ ! -d \\\"/proc/$sp\\\" ] && { rm -f -- \\\"$1/look.lua\\\" \\\"$1/apply.lua\\\"; exit 0; }; \"\n    // Tracery is off in a shell that lives on",
     "why": "a shell restart removes look.lua: a next copy that can't read tracery.json leaves the startup line nothing, and Omarchy's look shows"
+  },
+  {
+    "name": "r17-group-shared-allowed",
+    "file": "src/Service.qml",
+    "find": "[ $((0$m & 020)) -eq 0 ] || { [ -n \\\"$pg\\\" ] && [ \\\"$g\\\" = \\\"$ug\\\" ]; } ||",
+    "replace": "[ $((0$m & 020)) -eq 0 ] || true ||",
+    "why": "a state parent writable by a shared group passes: another account in it could swap the folder"
+  },
+  {
+    "name": "r17-group-private-refused",
+    "file": "src/Service.qml",
+    "find": "{ [ -n \\\"$pg\\\" ] && [ \\\"$g\\\" = \\\"$ug\\\" ]; }",
+    "replace": "false",
+    "why": "a state parent writable only by the user's own private group (umask 002) is refused, and backups with it"
+  },
+  {
+    "name": "r17-walk-past-home",
+    "file": "src/Service.qml",
+    "find": "[ \\\"$r\\\" = / ] || [ \\\"$r\\\" = \\\"$h\\\" ] && return 0;",
+    "replace": "[ \\\"$r\\\" = / ] && return 0;",
+    "why": "the walk judges folders above the home folder too: a group-writable one there refuses backups for good"
+  },
+  {
+    "name": "r17-refusal-without-why",
+    "file": "src/Service.qml",
+    "find": "return \"Tracery keeps no backups in \" + root.stateDir + \": \" + why + \". Fix that, then try again\"",
+    "replace": "return \"Tracery keeps no backups in \" + root.stateDir + \". Fix that, then try again\"",
+    "why": "a refused backup doesn't say which folder is at fault, or why"
+  },
+  {
+    "name": "r17-panel-recheck-noop",
+    "file": "src/Service.qml",
+    "find": "    if (root.stateFolderDone && !root.statePrivate) root.recheckStateFolder()\n",
+    "replace": "",
+    "why": "a state folder put right is still refused at the first press after the panel opens"
   }
 ]
