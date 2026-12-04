@@ -762,8 +762,8 @@
   {
     "name": "r6-shell-gone-reloads",
     "file": "src/Service.qml",
-    "find": "    + \"[ -n \\\"$sp\\\" ] && [ ! -d \\\"/proc/$sp\\\" ] && exit 0; \"\n    // Nothing of Tracery's in Hyprland",
-    "replace": "    // Nothing of Tracery's in Hyprland",
+    "find": "    + \"[ -n \\\"$sp\\\" ] && [ ! -d \\\"/proc/$sp\\\" ] && exit 0; \"\n    // Tracery is off in a shell that lives on",
+    "replace": "    // Tracery is off in a shell that lives on",
     "why": "R6-F2: a clean shell quit reloads Hyprland (a flash at every shell restart)"
   },
   {
@@ -1281,14 +1281,14 @@
   {
     "name": "r11b-backup-not-private-allowed",
     "file": "src/Service.qml",
-    "find": "    if (!root.statePrivate) return root.backupDir + \" couldn't be made private to you (owner-only, 0700)\"\n",
+    "find": "    if (!root.statePrivate) {\n      root.recheckStateFolder()\n      return root.backupDir + \" couldn't be made private to you (owner-only, 0700); it's checked again: try again in a moment\"\n    }\n",
     "replace": "",
     "why": "backups are written into a state folder that couldn't be made private"
   },
   {
     "name": "r11b-owncopy-not-private-allowed",
     "file": "src/Service.qml",
-    "find": "      if (!root.statePrivate) return \"not saved: your own settings would be copied first, and \" + root.stateDir + \" couldn't be made private to you (owner-only, 0700)\"\n",
+    "find": "      if (!root.statePrivate) {\n        root.recheckStateFolder()\n        return \"not saved: your own settings would be copied first, and \" + root.stateDir + \" couldn't be made private to you (owner-only, 0700); it's checked again: try again in a moment\"\n      }\n",
     "replace": "",
     "why": "a look copies one's own settings into a state folder that couldn't be made private"
   },
@@ -1358,8 +1358,8 @@
   {
     "name": "r12-offscreen-real-bus",
     "file": "tests/service.test.sh",
-    "find": "env -u WAYLAND_DISPLAY -u DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE -u QT_QPA_PLATFORMTHEME DBUS_SESSION_BUS_ADDRESS=\"$SEALED_BUS\" HOME=\"$home\" XDG_CONFIG_HOME=\"$home/xdg-config\" XDG_STATE_HOME=\"$home/xdg-state\" \\\n  XDG_CACHE_HOME=\"$home/.cache\" XDG_DATA_HOME=\"$home/.local/share\" XDG_RUNTIME_DIR=\"$dir/run\" \\",
-    "replace": "env -u WAYLAND_DISPLAY -u DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE -u QT_QPA_PLATFORMTHEME HOME=\"$home\" XDG_CONFIG_HOME=\"$home/xdg-config\" XDG_STATE_HOME=\"$home/xdg-state\" \\\n  XDG_CACHE_HOME=\"$home/.cache\" XDG_DATA_HOME=\"$home/.local/share\" XDG_RUNTIME_DIR=\"$dir/run\" \\",
+    "find": "(umask 002; exec env -u WAYLAND_DISPLAY -u DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE -u QT_QPA_PLATFORMTHEME DBUS_SESSION_BUS_ADDRESS=\"$SEALED_BUS\" HOME=\"$home\"",
+    "replace": "(umask 002; exec env -u WAYLAND_DISPLAY -u DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE -u QT_QPA_PLATFORMTHEME HOME=\"$home\"",
     "why": "the offscreen test Quickshell is back on the real session bus"
   },
   {
@@ -1533,7 +1533,7 @@
   {
     "name": "r15-teardown-not-skipped",
     "file": "src/Service.qml",
-    "find": "    if (root.runDir === \"\" || !root.runDirPrivate) return\n",
+    "find": "    if (root.runDir === \"\" || !root.runDirEverPrivate) return\n",
     "replace": "    if (root.runDir === \"\") return\n",
     "why": "a runtime folder that never passed its check still gets the teardown, which asks Hyprland and may reload"
   },
@@ -1589,15 +1589,15 @@
   {
     "name": "r15-state-parent-unchecked",
     "file": "src/Service.qml",
-    "find": "      + \"[ -O \\\"$p\\\" ] && m=$(stat -L -c %a -- \\\"$p\\\") && [ $((0$m & 022)) -eq 0 ] || exit 4; \"\n",
+    "find": "      + \"safe \\\"$p\\\" || exit 4; \"\n",
     "replace": "",
     "why": "a state folder whose parent others can write to is trusted with backups (they could swap the folder)"
   },
   {
     "name": "r15-state-parent-not-followed",
     "file": "src/Service.qml",
-    "find": "m=$(stat -L -c %a -- \\\"$p\\\")",
-    "replace": "m=$(stat -c %a -- \\\"$p\\\")",
+    "find": "safe() { r=$(realpath -e -- \\\"$1\\\" 2>/dev/null) || return 1;",
+    "replace": "safe() { [ -L \\\"$1\\\" ] && return 1; r=$(realpath -e -- \\\"$1\\\" 2>/dev/null) || return 1;",
     "why": "a linked state parent (a dotfile setup) reads as a link's 777 and every backup is refused"
   },
   {
@@ -1627,5 +1627,61 @@
     "find": "    e=$( { tr '\\0' '\\n' < \"/proc/$p/environ\"; } 2>/dev/null ) || continue\n    grep -qxF \"HOME=$home\" <<< \"$e\" && echo \"$p\"\n",
     "replace": "    { tr '\\0' '\\n' < \"/proc/$p/environ\"; } 2>/dev/null | grep -qxF \"HOME=$home\" && echo \"$p\"\n",
     "why": "under pipefail, a rig process whose environment takes more than one write is skipped (grep -q quits, tr gets SIGPIPE): rig.sh stop leaves it running"
+  },
+  {
+    "name": "r16-state-parent-mkdir-p",
+    "file": "src/Service.qml",
+    "find": "\"p=$(dirname -- \\\"$1\\\"); if [ ! -e \\\"$p\\\" ] && [ ! -L \\\"$p\\\" ]; then safe \\\"$(dirname -- \\\"$p\\\")\\\" && mkdir -m 700 -- \\\"$p\\\" || exit 3; fi; \"",
+    "replace": "\"p=$(dirname -- \\\"$1\\\"); [ -d \\\"$p\\\" ] || mkdir -p -- \\\"$p\\\" || exit 3; \"",
+    "why": "a missing state parent is made (mkdir -p) before anything above it is checked"
+  },
+  {
+    "name": "r16-state-parent-last-only",
+    "file": "src/Service.qml",
+    "find": "      + \"safe \\\"$p\\\" || exit 4; \"\n",
+    "replace": "      + \"[ -O \\\"$p\\\" ] && m=$(stat -L -c %a -- \\\"$p\\\") && [ $((0$m & 022)) -eq 0 ] || exit 4; \"\n",
+    "why": "only the state parent itself is checked: one linked into a folder others can write to passes"
+  },
+  {
+    "name": "r16-markproc-no-lock",
+    "file": "src/Service.qml",
+    "find": "flock -w 2 9 || exit 6; printf",
+    "replace": "flock -w 2 9; printf",
+    "why": "the marker is written when the lock can't be had"
+  },
+  {
+    "name": "r16-teardown-no-lock",
+    "file": "src/Service.qml",
+    "find": "\"t=; sp=; if [ -n \\\"$ok\\\" ] && { command exec 9>\\\"$1/lock\\\"; } 2>/dev/null && flock -w 2 9 2>/dev/null; then",
+    "replace": "\"t=; sp=; if [ -n \\\"$ok\\\" ]; then { command exec 9>\\\"$1/lock\\\"; } 2>/dev/null; flock -w 2 9 2>/dev/null;",
+    "why": "the teardown reads and removes the marker without the lock"
+  },
+  {
+    "name": "r16-look-files-umask",
+    "file": "src/Service.qml",
+    "find": "      + \"for f in look.lua apply.lua; do if [ -L \\\"$1/$f\\\" ]; then rm -f -- \\\"$1/$f\\\"; fi; if [ -f \\\"$1/$f\\\" ]; then chmod 600 -- \\\"$1/$f\\\"; else : > \\\"$1/$f\\\"; fi || exit 4; done\",",
+    "replace": "      + \"true\",",
+    "why": "under umask 002 look.lua is made group-writable, and the startup line refuses it for good"
+  },
+  {
+    "name": "r16-errors-read-failure-ignored",
+    "file": "src/Service.qml",
+    "find": "root.configErrorsRead(String(configErrorsOut.text || \"\"), exitCode !== 0)",
+    "replace": "root.configErrorsRead(String(configErrorsOut.text || \"\"), false)",
+    "why": "a config-errors read that fails is taken for an empty list, and a just-added line is no longer checked"
+  },
+  {
+    "name": "r16-missing-notice-hypr-text",
+    "file": "src/Service.qml",
+    "find": "root.statusText.slice(at + 22).split(\", failed: \")[0]",
+    "replace": "root.statusText.slice(at + 22)",
+    "why": "the missing-option notification (notify-send's argument) carries Hyprland's message for a failed step"
+  },
+  {
+    "name": "r16-restart-removes-look",
+    "file": "src/Service.qml",
+    "find": "    + \"[ -n \\\"$sp\\\" ] && [ ! -d \\\"/proc/$sp\\\" ] && exit 0; \"\n    // Tracery is off in a shell that lives on",
+    "replace": "    + \"[ -n \\\"$sp\\\" ] && [ ! -d \\\"/proc/$sp\\\" ] && { rm -f -- \\\"$1/look.lua\\\" \\\"$1/apply.lua\\\"; exit 0; }; \"\n    // Tracery is off in a shell that lives on",
+    "why": "a shell restart removes look.lua: a next copy that can't read tracery.json leaves the startup line nothing, and Omarchy's look shows"
   }
 ]

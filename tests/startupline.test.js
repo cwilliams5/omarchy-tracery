@@ -343,6 +343,10 @@ test("a looknfeel.lua with a multi-line top-level return is refused too (R4-M1)"
   assert.strictEqual(L.add("local M = {}\nreturn M\n--[[\n  a note\n]]\n").ok, false)
   // A return inside a function (indented) is no top-level return.
   assert.strictEqual(L.add("local function f()\n  return 1\nend\nhl.config({})\n").ok, true)
+  // A return alone on its line, its value on the lines below: the scan back
+  // from the end stops at the value's opening brace, so only the check for
+  // an unindented return sees it.
+  assert.strictEqual(L.add("return\n{\n  a = 1,\n}\n").ok, false)
 })
 
 test("a return anywhere in the last statement is refused, on one line with others too", () => {

@@ -54,6 +54,7 @@ ln -s /usr/share/omarchy/shell/Ui "$dir/cfg/Ui"
 #   repl-silent     the undo condition's repl answers nothing (Hyprland busy)
 #   shadow-live     "range|power|gradient": what getoption answers for the shadow
 #   config-errors   what configerrors answers (a JSON list; none: [""])
+#   configerrors-fails  configerrors fails (exit 1, nothing printed)
 # Omarchy's Style reads `hyprctl -j getoption` too, which is allowed.
 cat > "$dir/bin/hyprctl" <<EOF
 #!/bin/sh
@@ -67,7 +68,7 @@ case "\$1" in
     printf '{"option": "decoration:shadow:range", "int": %s, "set": true }\n\n\n{"option": "decoration:shadow:render_power", "int": %s, "set": true }\n\n\n{"option": "decoration:shadow:color", "gradient": "%s", "set": true }\n' "\$sr" "\$sp" "\$sc"
     exit 0 ;;
   -j)
-    if [ "\$2" = configerrors ]; then echo "hyprctl configerrors" >> "$dir/calls.txt"; cat "$dir/config-errors" 2>/dev/null || echo '[""]'; exit 0; fi
+    if [ "\$2" = configerrors ]; then echo "hyprctl configerrors" >> "$dir/calls.txt"; [ -e "$dir/configerrors-fails" ] && { echo '[""]'; exit 1; }; cat "$dir/config-errors" 2>/dev/null || echo '[""]'; exit 0; fi
     # The live shadow: shadow-live holds "range|power|gradient".
     if [ "\$2" = getoption ] && [ -e "$dir/shadow-live" ]; then
       IFS='|' read -r sr sp sc < "$dir/shadow-live"
@@ -191,11 +192,18 @@ mkdir -p "$home/xdg-config/omarchy"
 # XDG_STATE_HOME isn't HOME/.local/state either: Tracery's backups follow
 # it, so a code path that ignores it shows. (look.lua is in the runtime
 # folder, $dir/run/tracery here: no Hyprland signature.)
-env -u WAYLAND_DISPLAY -u DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE -u QT_QPA_PLATFORMTHEME DBUS_SESSION_BUS_ADDRESS="$SEALED_BUS" HOME="$home" XDG_CONFIG_HOME="$home/xdg-config" XDG_STATE_HOME="$home/xdg-state" \
-  XDG_CACHE_HOME="$home/.cache" XDG_DATA_HOME="$home/.local/share" XDG_RUNTIME_DIR="$dir/run" \
-  OMARCHY_HYPRLAND_RELOAD_GUARD_STATE_DIR="$dir/guard" TRACERY_TAKEOVER_CHECKS=1 TRACERY_HELD_NOTICE_MS=1500 \
-  QT_QPA_PLATFORM=offscreen qs -p "$dir/cfg" > "$dir/log.txt" 2>&1 &
-qs_pid=$!
+# (Under umask 002, as some setups have it: files Qt makes are then group-
+# writable unless Tracery makes them otherwise; the look files must not be,
+# or the startup line refuses them. A function: the restart test below
+# starts the shell again.)
+launch() {
+  (umask 002; exec env -u WAYLAND_DISPLAY -u DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE -u QT_QPA_PLATFORMTHEME DBUS_SESSION_BUS_ADDRESS="$SEALED_BUS" HOME="$home" XDG_CONFIG_HOME="$home/xdg-config" XDG_STATE_HOME="$home/xdg-state" \
+    XDG_CACHE_HOME="$home/.cache" XDG_DATA_HOME="$home/.local/share" XDG_RUNTIME_DIR="$dir/run" \
+    OMARCHY_HYPRLAND_RELOAD_GUARD_STATE_DIR="$dir/guard" TRACERY_TAKEOVER_CHECKS=1 TRACERY_HELD_NOTICE_MS=1500 \
+    QT_QPA_PLATFORM=offscreen qs -p "$dir/cfg") > "$dir/$1" 2>&1 &
+  qs_pid=$!
+}
+launch log.txt
 
 fail=0
 tt() { XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" --any-display call tracery.test "$@" 2>/dev/null; }
@@ -340,6 +348,11 @@ check "a symlink replaced by a plain file: the next save keeps what's there" "$(
 before=$(grep -c "settings file has a problem" "$dir/calls.txt"); r=$(calls 'hyprctl reload')
 text=$(cat "$cfg"); : > "$cfg"; sleep 0.15; printf '%s\n' "$text" > "$cfg"; settle 1
 check "an in-place save neither notifies nor reloads" "$(( $(grep -c "settings file has a problem" "$dir/calls.txt") - before )),$(( $(calls 'hyprctl reload') - r ))" "0,0"
+# Changes in a burst (a script, an editor saving twice): applied once the
+# file has settled, not once per write (at most two: room for a loaded
+# machine; with no settle delay it's one per write).
+n=$(evals); for d in 0.21 0.23 0.25 0.27 0.29; do jq -c ".motion.duration = $d" "$cfg" > "$dir/burst.json" && mv -f "$dir/burst.json" "$cfg"; sleep 0.06; done; settle 1
+check "five changes 60 ms apart: applied once the file settles, not five times" "$([ $(( $(evals) - n )) -le 2 ] && echo settled),$(st .state)" "settled,applied"
 
 # A save caught half-written (an editor writing in two parts): no notice.
 before=$(grep -c "settings file has a problem" "$dir/calls.txt")
@@ -461,9 +474,13 @@ mv "$home/xdg-state/tracery/backups" "$dir/backups-saved"; : > "$home/xdg-state/
 check "a look whose copy of one's own settings fails: not saved, the settings unchanged" "$(ipc look calm | cut -c1-9),$([ "$(cat "$cfg")" = "$mine" ] && echo same)" "not saved,same"
 check "...and pressed again: still not saved, still unchanged (R9-M2)" "$(ipc look calm | cut -c1-9),$([ "$(cat "$cfg")" = "$mine" ] && echo same)" "not saved,same"
 rm -f "$home/xdg-state/tracery/backups"; mv "$dir/backups-saved" "$home/xdg-state/tracery/backups"
+# (The refusals had the state folder checked again, which failed while
+# backups/ was a file; put right, a refused try has it checked once more,
+# and the next one goes: no restart needed. Round 3.)
+r=; for _ in 1 2 3 4 5 6; do r=$(ipc look calm); [ "$r" = saved ] && break; settle 0.5; done
 # Restored by hand from the copy, then another look: the copy is written
 # again (the view kept the text it wrote last and skipped it: R9 fit M1).
-check "a look over settings of one's own" "$(ipc look calm)" "saved"
+check "a look over settings of one's own, once backups/ is a folder again (checked again, no restart)" "$r" "saved"
 mv "$home/xdg-state/tracery/backups/tracery.json" "$cfg"; settle 0.9
 check "...the copy moved back by hand, another look: the copy is there again, the same settings" "$(ipc look glide),$([ "$(cat "$home/xdg-state/tracery/backups/tracery.json" 2>/dev/null)" = "$mine" ] && echo same)" "saved,same"
 # A file with a problem (a bad value: readable, saving paused): no look,
@@ -529,6 +546,12 @@ check "a leaf Hyprland lacks is left out of the look" "$(last_eval | grep -c 'le
 echo "applied 1, not in this Hyprland: anim:windowsMove" > "$dir/reply-status"
 tt reloaded >/dev/null; settle 0.5; tt reloaded >/dev/null; settle 0.5
 check "...and said once (read from the status file the chunk writes)" "$(grep -c "isn't in this Hyprland" "$dir/calls.txt"),$(st .status)" "1,applied 1, not in this Hyprland: anim:windowsMove"
+# A step that failed in the same apply adds Hyprland's message to the
+# status: it stays out of the notification (round 3).
+echo "applied 1, not in this Hyprland: anim:workspacesIn, failed: opt:general.border: SECRETLUAERR" > "$dir/reply-status"
+tt reloaded >/dev/null; settle 0.5
+check "...a missing option said with a failed step: the notification lists what was left out, without Hyprland's message (round 3)" \
+  "$(grep -c "Tracery left out: anim:workspacesIn\." "$dir/calls.txt"),$(grep -c SECRETLUAERR "$dir/calls.txt"),$(st .status | grep -c SECRETLUAERR)" "1,0,1"
 rm -f "$dir/reply-status" "$dir/reply-animations"
 tt service false >/dev/null; settle 0.4; tt service true >/dev/null; settle 1.2
 check "a Hyprland with every leaf: windowsMove is back" "$(last_eval | grep -c 'leaf = "windowsMove"')" "1"
@@ -537,6 +560,8 @@ check "a Hyprland with every leaf: windowsMove is back" "$(last_eval | grep -c '
 marker="$dir/run/tracery/running"
 check "the running marker is there while the service runs" "$([ -s "$marker" ] && echo yes)" "yes"
 # Tracery's state folder holds copies of the user's files: private (R11).
+check "under umask 002 the look files are owner-only all the same (0600: the startup line refuses a file the group can write) (round 3)" \
+  "$(sed -n 's/^Umask:\t*//p' "/proc/$qs_pid/status"),$(stat -c %a "$dir/run/tracery/look.lua" "$dir/run/tracery/apply.lua" | tr '\n' ' ')" "0002,600 600 "
 check "the state folder and its backups are private (0700)" "$(stat -c %a "$home/xdg-state/tracery" "$home/xdg-state/tracery/backups" | tr '\n' ' ')" "700 700 "
 
 # The opt-in Omarchy menu row: added only on request, removed byte for byte.
@@ -687,7 +712,7 @@ check "an open state folder (an earlier version's) is made private at start" "$(
 # open (FileView makes missing folders 0755). The token its check left is
 # gone, so it's checked again first, and a change asked for meanwhile is
 # refused (round 3).
-checked() { for _ in $(seq 50); do [ -e "$home/xdg-state/tracery/.checked" ] && break; sleep 0.1; done; }
+checked() { for _ in $(seq 50); do [ -e "$home/xdg-state/tracery/backups/.checked" ] && break; sleep 0.1; done; }
 rm -rf "$home/xdg-state/tracery"
 check "the state folder deleted mid-session: line add refused (the folder is checked again), looknfeel.lua untouched (round 3)" \
   "$(ipc line add | grep -c 'try again'),$(cmp -s "$dir/lnf-before" "$lnf" && echo same)" "1,same"
@@ -698,6 +723,12 @@ rm -rf "$home/xdg-state/tracery"
 check "...and a look worn over one's own settings: refused the same way, the settings untouched" \
   "$(ipc look lively | grep -c 'try again'),$(cmp -s "$dir/cfg-own" "$cfg" && echo same)" "1,same"
 checked; cp "$dir/cfg-aside" "$cfg"; settle 0.9
+rm -rf "$home/xdg-state/tracery/backups"
+check "...and backups/ alone deleted: refused the same way (the token is in it)" \
+  "$(ipc line add | grep -c 'try again'),$(cmp -s "$dir/lnf-before" "$lnf" && echo same)" "1,same"
+checked
+check "...then private again, and the next try goes ahead" "$(stat -c %a "$home/xdg-state/tracery/backups"),$(ipc line add)" "700,added"
+ipc line remove >/dev/null
 # The state folder's parent: a setgid one (new folders in it inherit the
 # bit) doesn't make the folder fail its check for good; one others can
 # write to is refused (they could swap the folder); a linked one (a dotfile
@@ -718,6 +749,25 @@ tt service true >/dev/null; settle 1.2
 check "...a linked state parent (a dotfile setup) is followed" "$(ipc line add)" "added"
 ipc line remove >/dev/null; tt service false >/dev/null; settle 1.2
 rm "$home/xdg-state"; mv "$home/xdg-state-real" "$home/xdg-state"
+# ...but not into a folder others can write to: every folder up the
+# resolved path counts, not only the last (round 3).
+mkdir -m 777 "$dir/shared"; chmod 777 "$dir/shared"; mv "$home/xdg-state" "$dir/shared/state"; ln -s "$dir/shared/state" "$home/xdg-state"
+tt service true >/dev/null; settle 1.2
+check "...a state parent linked into a folder others can write to: refused, no backup, no change" \
+  "$(ipc line add | grep -c "couldn't be made private"),$(cmp -s "$dir/lnf-before" "$lnf" && echo same)" "1,same"
+tt service false >/dev/null; settle 1.2
+rm "$home/xdg-state"; mv "$dir/shared/state" "$home/xdg-state"
+# ...and a missing parent is made only when the folder above it passes,
+# one level, private (never mkdir -p through anything).
+mv "$home/xdg-state" "$dir/xdg-state-aside"; chmod 777 "$home"
+tt service true >/dev/null; settle 1.2
+check "...a missing state parent under a folder others can write to: not made, no backup" \
+  "$([ -e "$home/xdg-state" ] && echo made || echo not-made),$(ipc line add | grep -c "couldn't be made private")" "not-made,1"
+tt service false >/dev/null; settle 1.2; chmod 755 "$home"
+tt service true >/dev/null; checked; settle 0.3
+check "...under a private one: made, 0700, and backups go" "$(stat -c %a "$home/xdg-state" "$home/xdg-state/tracery" | tr '\n' ' '),$(ipc line add)" "700 700 ,added"
+ipc line remove >/dev/null; tt service false >/dev/null; settle 1.2
+rm -rf "$home/xdg-state"; mv "$dir/xdg-state-aside" "$home/xdg-state"
 tt service true >/dev/null; settle 1.2
 chmod 500 "$home/xdg-state/tracery/backups"
 check "a backup that can't be made: line add refused, looknfeel.lua untouched" "$(ipc line add | cut -c1-11),$(cmp -s "$dir/lnf-before" "$lnf" && echo same)" "not changed,same"
@@ -749,6 +799,14 @@ echo '["'"$lnf"':212: an error of its own"]' > "$dir/config-errors"
 tt reloaded >/dev/null; settle 0.8
 check "...and once a reload showed the line ran, a later error is never taken for its fault" "$(tail -1 "$lnf"),$(said)" "-- <<< tracery <<<,1"
 rm -f "$dir/config-errors"; tt reloaded >/dev/null; settle 0.6
+# A config-errors read that fails (hyprctl's exit) isn't taken for an empty
+# list: the look is applied all the same, and the line just added is still
+# checked at the next reload (round 3).
+ipc line remove >/dev/null; ipc line add >/dev/null
+: > "$dir/configerrors-fails"; tt reloaded >/dev/null; settle 0.8; rm -f "$dir/configerrors-fails"
+echo '["'"$lnf"':212: something"]' > "$dir/config-errors"; tt reloaded >/dev/null; settle 0.8
+check "a config-errors read that fails isn't an empty list: the line just added is still checked at the next reload (round 3)" "$(said)" "2"
+rm -f "$dir/config-errors"; tt reloaded >/dev/null; settle 0.6
 # Helpers that can't start are settled by their deadlines (R11): the
 # config-errors check after a reload the line didn't load...
 a0=$(grep -c 'applying (config reloaded)' "$dir/log.txt")
@@ -762,7 +820,13 @@ ipc line remove >/dev/null; settle 0.4
 tt service false >/dev/null; settle 1.2; unstartable; tt service true >/dev/null; settle 0.8
 check "a state folder step that couldn't start: a change needing a backup isn't made meanwhile" "$(ipc line add | cut -c1-11),$(ipc line state)" "not changed,none"
 settle 7.2; startable
-check "...nor after its deadline: the folder was never checked private" "$(ipc line add | cut -c1-11),$(ipc line state),$(ipc look calm | cut -c1-9)" "not changed,none,not saved"
+check "...nor after its deadline: the folder was never checked private" "$(ipc line add | cut -c1-11),$(ipc line state)" "not changed,none"
+# (That refusal had the step run again; able to start now, it passes, and
+# the next try goes: no restart needed. Round 3.)
+cp "$cfg" "$dir/cfg-before-retry"
+r=; for _ in 1 2 3 4 5 6; do r=$(ipc look calm); [ "$r" = saved ] && break; settle 0.5; done
+check "...and that refusal had it checked again: the step able to start, the next try goes (round 3)" "$r" "saved"
+cp "$dir/cfg-before-retry" "$cfg"; settle 0.9
 tt service false >/dev/null; settle 1.2; tt service true >/dev/null; settle 1.2; tt reloaded >/dev/null; settle 0.8
 # A state folder that isn't private (a link to another folder): no backup,
 # so no change that needs one, said in the answer (R11 review).
@@ -770,6 +834,9 @@ tt service false >/dev/null; settle 1.2
 mv "$home/xdg-state/tracery" "$dir/state-real"; chmod 755 "$dir/state-real"; ln -s "$dir/state-real" "$home/xdg-state/tracery"
 tt service true >/dev/null; settle 1.2
 check "a state folder that's a link: line add refused, the answer says why, and the folder it points to isn't chmodded" "$(ipc line add | grep -c "couldn't be made private"),$(ipc line state),$(stat -c %a "$dir/state-real")" "1,none,755"
+printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 0.9; cp "$cfg" "$dir/cfg-own"
+check "...and a look over one's own settings: refused for that reason, the settings untouched" \
+  "$(ipc look calm | grep -c "^not saved: your own settings would be copied first, and .* couldn't be made private"),$(cmp -s "$dir/cfg-own" "$cfg" && echo same)" "1,same"
 chmod 700 "$dir/state-real"
 tt service false >/dev/null; settle 1.2
 rm "$home/xdg-state/tracery"; mv "$dir/state-real" "$home/xdg-state/tracery"
@@ -821,6 +888,19 @@ for f in lock running; do
     "$(( $(evals) - n )),$(st .state),$(cat "$dir/elsewhere")" "0,error,keep"
   tt service false >/dev/null; settle 1.2; rm -f "$dir/run/tracery/$f"
 done
+# The lock held elsewhere past the 2 s wait: the marker is never written,
+# nor read and removed, without it (round 3).
+flock "$dir/run/tracery/lock" sleep 5 & holder=$!; sleep 0.3
+echo "old-marker 1" > "$marker"; n=$(evals)
+tt service true >/dev/null; settle 3
+check "the runtime folder's lock held elsewhere past the wait: no marker written, nothing applied, the reason said (round 3)" \
+  "$(cat "$marker"),$(( $(evals) - n )),$(st .state),$(st .status | grep -c 'take the lock')" "old-marker 1,0,error,1"
+wait "$holder"; tt service false >/dev/null; settle 1.2; rm -f "$marker"
+tt service true >/dev/null; settle 1.5
+flock "$dir/run/tracery/lock" sleep 5 & holder=$!; sleep 0.3; m0=$(cat "$marker")
+tt service false >/dev/null; settle 3
+check "...turned off while it's held: the marker is left as it is" "$(cat "$marker")" "$m0"
+wait "$holder"; settle 2.5; rm -f "$marker"
 tt service true >/dev/null; settle 1.5; tt reloaded >/dev/null; settle 0.6
 # A check that can't start (sh itself, here): settled by its deadline, as
 # not private.
@@ -854,7 +934,7 @@ n=$(evals); mkdir -p "$dir/cwd"; rm -rf "$home/.local/state/tracery"
   QT_QPA_PLATFORM=offscreen timeout 15 qs -p "$dir/cfg") > "$dir/log-nort.txt" 2>&1 &
 nort=$!
 for _ in $(seq 1 60); do grep -q "XDG_RUNTIME_DIR isn't set" "$dir/log-nort.txt" 2>/dev/null && break; sleep 0.25; done
-for _ in $(seq 1 30); do [ -e "$home/.local/state/tracery/.checked" ] && break; sleep 0.1; done
+for _ in $(seq 1 30); do [ -e "$home/.local/state/tracery/backups/.checked" ] && break; sleep 0.1; done
 # (Its relative XDG values are on purpose: the seal check reads them as
 # outside HOME; the check after this one shows nothing landed outside it.)
 check "...that shell is sealed too (the private bus: with no runtime folder, no other bus to fall back on)" "$(sealed_problems "$nort" "$home" "$SEALED_BUS" | grep -v '^XDG_\(CONFIG\|STATE\)_HOME is \[rel-\(config\|state\)\], outside ')" ""
@@ -1026,6 +1106,24 @@ check "icon show while the file is broken: refused, and the widget isn't put bac
 
 check "the command's status is JSON" "$(XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" --any-display call tracery status 2>/dev/null | jq -r .version)" "$(jq -r .version "$repo/manifest.json")"
 
+# A shell restart (Omarchy's: the old shell quits, and the next starts once
+# it has exited, often long after Tracery's wait for a new copy): the
+# teardown leaves the look files, so the startup line keeps the look until
+# the next copy writes its own, even a copy that can't read tracery.json
+# (R8-L2). Only a Tracery turned off in a shell that lives on removes them.
+printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 1.2
+printf 'plugin - 1 0 %s ok\napplied 1\n' "$(date +%s)" > "$dir/run/tracery/state"
+cp "$lookfile" "$dir/look-before-restart"
+XDG_RUNTIME_DIR="$dir/run" qs kill --pid "$qs_pid" >/dev/null 2>&1; wait "$qs_pid" 2>/dev/null; qs_pid=""
+settle 1.5
+check "a shell restart: the teardown leaves the look files (the shell is gone; the next copy may be slow) (round 3)" \
+  "$(grep -c '{ key = "' "$dir/look-before-restart"),$(cmp -s "$dir/look-before-restart" "$lookfile" && echo kept),$([ -e "$dir/run/tracery/apply.lua" ] && echo kept)" "1,kept,kept"
+printf '{nope\n' > "$cfg"
+launch log-restart.txt
+for _ in $(seq 1 60); do [ "$(st .loaded 2>/dev/null)" = "true" ] && break; sleep 0.25; done; settle 1.2
+check "...and the next copy, unable to read tracery.json, leaves the look in the line's file (R8-L2)" \
+  "$(st .hasSettings),$(cmp -s "$dir/look-before-restart" "$lookfile" && echo kept)" "false,kept"
+
 # Writes that "saved" but never reached the disk (round 3). Quickshell's
 # FileView reports a write as saved when its atomic commit failed, and for
 # a small file a full disk or a quota shows up only at the commit. A second
@@ -1119,8 +1217,8 @@ if grep -E "ReferenceError|TypeError|Error:|Invalid write|is not defined|Cannot 
   echo "not ok - QML errors in the limited shell's log:"; grep -E "ReferenceError|TypeError|Error:|Invalid write|is not defined|Cannot assign|Unable to assign|unavailable|Failed to load|failed to load" "$dir/log-limited.txt" | head -20 | sed 's/^/    /'; fail=1
 fi
 
-if grep -E "ReferenceError|TypeError|Error:|Invalid write|is not defined|Cannot assign|Unable to assign|unavailable|Failed to load|failed to load" "$dir/log.txt" >/dev/null; then
-  echo "not ok - QML errors in the log:"; grep -E "ReferenceError|TypeError|Error:|Invalid write|is not defined|Cannot assign|Unable to assign|unavailable|Failed to load|failed to load" "$dir/log.txt" | head -20 | sed 's/^/    /'; fail=1
+if grep -E "ReferenceError|TypeError|Error:|Invalid write|is not defined|Cannot assign|Unable to assign|unavailable|Failed to load|failed to load" "$dir/log.txt" "$dir/log-restart.txt" >/dev/null; then
+  echo "not ok - QML errors in the log:"; grep -E "ReferenceError|TypeError|Error:|Invalid write|is not defined|Cannot assign|Unable to assign|unavailable|Failed to load|failed to load" "$dir/log.txt" "$dir/log-restart.txt" | head -20 | sed 's/^/    /'; fail=1
 else
   echo "ok - no QML errors in the log"
 fi

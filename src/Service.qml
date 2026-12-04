@@ -202,7 +202,7 @@ Item {
     var got = readBack.text()
     var ok = readBack.readError === -1 && got === text
     readBack.path = ""
-    return ok ? "" : "it didn't read back as written (is the disk full?)"
+    return ok ? "" : "it didn't read back as written: the disk may be full, or another program changed it"
   }
 
   function readText(text) {
@@ -333,7 +333,10 @@ Item {
     })
     if (own && root.settingsError === "" && Looks.byId(id)) {
       if (!root.stateFolderDone) return "not saved: Tracery's folder for the copy of your own settings isn't made yet; try again in a moment"
-      if (!root.statePrivate) return "not saved: your own settings would be copied first, and " + root.stateDir + " couldn't be made private to you (owner-only, 0700)"
+      if (!root.statePrivate) {
+        root.recheckStateFolder()
+        return "not saved: your own settings would be copied first, and " + root.stateDir + " couldn't be made private to you (owner-only, 0700); it's checked again: try again in a moment"
+      }
       if (!root.stateFolderIntact()) return "not saved: Tracery's folder for the copy of your own settings is being checked again; try again in a moment"
       ownCopy.failed = ""
       root.freshPath(ownCopy, root.backupDir + "/tracery.json")
@@ -458,16 +461,24 @@ Item {
     id: stateFolder
     // priv (above) for the folder and its backups (a chmod through a link
     // would change a folder outside Tracery's). Its parent (XDG_STATE_HOME,
-    // or ~/.local/state) is made if missing, and must be the user's own and
-    // writable by no one else, links followed (a dotfile setup may link
-    // it): otherwise another account could swap the folder.
+    // or ~/.local/state) is checked before anything is made in it: resolved
+    // (links followed: a dotfile setup may link it), then every folder from
+    // it up to / owned by root or the user and writable by no one else (a
+    // sticky one, /tmp's kind, excepted: others can't rename in it), so no
+    // other account can swap the folder or a folder above it. A missing
+    // parent is made only when its own parent passes, one level, 0700.
     command: ["timeout", "5", "sh", "-c", "umask 077; " + root.privFunction
-      + "p=$(dirname -- \"$1\"); [ -d \"$p\" ] || mkdir -p -- \"$p\" || exit 3; "
-      + "[ -O \"$p\" ] && m=$(stat -L -c %a -- \"$p\") && [ $((0$m & 022)) -eq 0 ] || exit 4; "
+      + "safe() { r=$(realpath -e -- \"$1\" 2>/dev/null) || return 1; while :; do [ -d \"$r\" ] || return 1; "
+      + "s=$(stat -c '%u %a' -- \"$r\") || return 1; o=${s% *}; m=${s#* }; "
+      + "{ [ \"$o\" = 0 ] || [ -O \"$r\" ]; } && { [ $((0$m & 022)) -eq 0 ] || [ $((0$m & 01000)) -ne 0 ]; } || return 1; "
+      + "[ \"$r\" = / ] && return 0; r=$(dirname -- \"$r\"); done; }; "
+      + "p=$(dirname -- \"$1\"); if [ ! -e \"$p\" ] && [ ! -L \"$p\" ]; then safe \"$(dirname -- \"$p\")\" && mkdir -m 700 -- \"$p\" || exit 3; fi; "
+      + "safe \"$p\" || exit 4; "
       + "priv \"$1\" && priv \"$1/backups\" || exit 4; "
-      // The token of this check (this copy's), read back before each write
-      // there (stateFolderIntact).
-      + "rm -f -- \"$1/.checked\" && printf '%s\\n' \"$2\" > \"$1/.checked\" || exit 4",
+      // The token of this check (this copy's), in backups/ (where the
+      // writes go: deleting either folder takes it), read back before each
+      // write there (stateFolderIntact).
+      + "rm -f -- \"$1/backups/.checked\" && printf '%s\\n' \"$2\" > \"$1/backups/.checked\" || exit 4",
       "sh", root.stateDir, root.runToken]
     onExited: function(exitCode) { root.stateFolderSettled(exitCode === 0) }
   }
@@ -516,12 +527,18 @@ Item {
   // The state folder still the one checked: true; else it's checked again
   // (the write waiting on it is refused: "try again").
   function stateFolderIntact() {
-    if (root.readChecked(root.stateDir + "/.checked") === root.runToken + "\n") return true
+    if (root.readChecked(root.backupDir + "/.checked") === root.runToken + "\n") return true
     console.warn("tracery: " + root.stateDir + " changed since it was checked; checking it again")
+    root.recheckStateFolder()
+    return false
+  }
+  // The state folder's step again (a write refused meanwhile): after a
+  // check that failed, each refused write runs it once more, so a folder
+  // put right is used again without restarting Tracery.
+  function recheckStateFolder() {
     root.stateFolderDone = false
     root.statePrivate = false
     root.checkStateFolder()
-    return false
   }
   // The runtime folder still the one checked (its marker there): true; else
   // it's checked again and the marker put back, then `reason`'s apply made
@@ -610,7 +627,10 @@ Item {
   readonly property string backupDir: root.stateDir + "/backups"
   function backup(name, text) {
     if (!root.stateFolderDone) return "Tracery's backup folder isn't made yet; try again in a moment"
-    if (!root.statePrivate) return root.backupDir + " couldn't be made private to you (owner-only, 0700)"
+    if (!root.statePrivate) {
+      root.recheckStateFolder()
+      return root.backupDir + " couldn't be made private to you (owner-only, 0700); it's checked again: try again in a moment"
+    }
     if (!root.stateFolderIntact()) return "Tracery's backup folder is being checked again; try again in a moment"
     backupView.failed = ""
     root.freshPath(backupView, root.backupDir + "/" + name)
@@ -652,6 +672,10 @@ Item {
     // The look file first (the last look Hyprland took), so the line finds
     // it when Hyprland reloads on the save.
     root.writeLookFile(root.lastGoodLook)
+    // Read again just before it's replaced: a save made since the first read
+    // (an editor, a dotfiles tool, an Omarchy migration appending to the
+    // file) is never overwritten, nor missing from the backup.
+    if (root.readLooknfeel() !== text) return "not changed: " + root.looknfeelPath + " changed while Tracery was editing it; try again"
     looknfeelFile.failed = ""
     looknfeelFile.setText(result.text)
     if (looknfeelFile.failed === "") looknfeelFile.failed = root.readsBack(root.looknfeelPath, result.text)
@@ -967,7 +991,10 @@ Item {
     console.log("tracery: " + root.statusText)
     var at = root.statusText.indexOf("not in this Hyprland: ")
     if (at >= 0) {
-      var what = root.statusText.slice(at + 22)
+      // Only the list of what was left out (Tracery's own names): a step
+      // that failed in the same apply adds ", failed: ..." with Hyprland's
+      // message, which stays in the status, never in a notification.
+      var what = root.statusText.slice(at + 22).split(", failed: ")[0]
       root.notifyOnce("missing " + what, "Part of your look isn't in this Hyprland", "Tracery left out: " + what + ". The rest is applied.")
     }
   }
@@ -1179,16 +1206,20 @@ Item {
     command: ["timeout", "3", "hyprctl", "-j", "configerrors"]
     stdout: StdioCollector { id: configErrorsOut }
     property bool settled: true
-    onExited: root.configErrorsRead(String(configErrorsOut.text || ""))
+    onExited: function(exitCode) { root.configErrorsRead(String(configErrorsOut.text || ""), exitCode !== 0) }
   }
   // A hyprctl that can't start sends no "exited": after the deadline the
   // list counts as read empty (as a hyprctl that timed out does).
   Timer {
     id: configErrorsWatchdog
     interval: 5000
-    onTriggered: root.configErrorsRead("")
+    onTriggered: root.configErrorsRead("", true)
   }
-  function configErrorsRead(text) {
+  // failed: the list couldn't be read (hyprctl failed, timed out or never
+  // started, or its answer wasn't a list). The look is applied as when
+  // it's empty, but a line just added stays to be checked at the next
+  // reload: an unread list isn't proof looknfeel.lua loads.
+  function configErrorsRead(text, failed) {
     if (configErrorsCheck.settled) return
     configErrorsCheck.settled = true
     configErrorsWatchdog.stop()
@@ -1197,9 +1228,10 @@ Item {
       errors = JSON.parse(text).filter(function(e) { return typeof e === "string" && e.trim() !== "" })
     } catch (e) {
       errors = []
+      failed = true
     }
     if (errors.length === 0) {
-      root.lineAdded = null
+      if (!failed) root.lineAdded = null
       root.applyLook("config reloaded")
       return
     }
@@ -1322,9 +1354,16 @@ Item {
       + "own \"$3\" || exit 4; priv \"$3/tracery\" || exit 4; [ \"$1\" = \"$3/tracery\" ] || priv \"$1\" || exit 4; "
       // A linked lock or marker would take the writes below elsewhere.
       + "{ [ -L \"$1/lock\" ] || [ -L \"$1/running\" ]; } && exit 4; "
-      + "{ command exec 9>\"$1/lock\"; } 2>/dev/null && flock -w 2 9; printf '%s %s\\n' \"$2\" \"$PPID\" > \"$1/running\"",
+      // The marker only under the lock (a teardown reads and removes it under
+      // the same lock): no lock within 2 s, no marker, and that's said.
+      + "{ command exec 9>\"$1/lock\"; } 2>/dev/null && flock -w 2 9 || exit 6; printf '%s %s\\n' \"$2\" \"$PPID\" > \"$1/running\" || exit 4; "
+      // The look files made owner-only now, while there's none: Qt keeps a
+      // file's mode when it replaces it, and makes a new one by the umask
+      // (with 002, a look.lua the group could write, which the startup
+      // line rightly refuses). A link there is taken away, never followed.
+      + "for f in look.lua apply.lua; do if [ -L \"$1/$f\" ]; then rm -f -- \"$1/$f\"; fi; if [ -f \"$1/$f\" ]; then chmod 600 -- \"$1/$f\"; else : > \"$1/$f\"; fi || exit 4; done",
       "sh", root.runDir, root.runToken, root.runtimeBase]
-    onExited: function(exitCode) { root.runDirSettled(exitCode === 0) }
+    onExited: function(exitCode) { root.runDirSettled(exitCode === 0, exitCode) }
   }
   Timer {
     id: runDirWatchdog
@@ -1335,13 +1374,18 @@ Item {
     markProc.running = true
     runDirWatchdog.start()
   }
-  function runDirSettled(ok) {
+  // Whether the folder ever passed its check in this copy: the teardown
+  // runs only then (one that fails a re-check later is handled by the
+  // teardown's own check: Hyprland asked, the folder left alone).
+  property bool runDirEverPrivate: false
+  function runDirSettled(ok, code) {
     if (root.runDirChecked) return
     root.runDirChecked = true
     root.runDirPrivate = ok
+    if (ok) root.runDirEverPrivate = true
     runDirWatchdog.stop()
     if (!ok) {
-      root.runDirRefused()
+      root.runDirRefused(code)
       return
     }
     var text = root.lookPending
@@ -1352,10 +1396,11 @@ Item {
     if (reason !== "") root.applyLook(reason)
   }
   // No private runtime folder: nothing is handed to Hyprland. Said once.
-  function runDirRefused() {
+  function runDirRefused(code) {
     root.applyState = "error"
     root.statusText = root.runDir === ""
       ? "XDG_RUNTIME_DIR isn't set, so Tracery has no private folder to hand Hyprland your look from: nothing applied"
+      : code === 6 ? "couldn't take the lock in " + root.runDir + " (another copy of Tracery holding it?): nothing applied"
       : root.runDir + " isn't private to you (a real folder, owner-only, 0700) or couldn't be made: nothing applied"
     console.warn("tracery: " + root.statusText)
     root.notifyOnce("rundir", "Tracery couldn't apply your look", root.statusText + ".")
@@ -1411,6 +1456,8 @@ Item {
       var kept = root.backup("omarchy-menu.jsonc", text)
       if (kept !== "") return "not changed: " + root.menuPath + ": its backup couldn't be made (" + kept + ")"
     }
+    // Read again just before it's replaced (as for looknfeel.lua).
+    if (root.readMenu() !== text) return "not changed: " + root.menuPath + " changed while Tracery was editing it; try again"
     menuFile.failed = ""
     menuFile.setText(result.text)
     if (menuFile.failed === "") menuFile.failed = root.readsBack(root.menuPath, result.text)
@@ -1449,7 +1496,7 @@ Item {
   function undoOnTeardown() {
     // A runtime folder that never passed its check: nothing was applied
     // from it, so there's nothing to undo, and nothing in it is touched.
-    if (root.runDir === "" || !root.runDirPrivate) return
+    if (root.runDir === "" || !root.runDirEverPrivate) return
     Quickshell.execDetached(["timeout", "60", "sh", "-c",
     // The folder checked again first, as at start (own), with no linked
     // lock or marker: only then is anything in it opened (ok). One that's
@@ -1458,23 +1505,27 @@ Item {
     // the folder is gone (gone: a new copy may make it again).
     root.ownFunction
     + "ok=; gone=; if own \"$1\" && [ ! -L \"$1/lock\" ] && [ ! -L \"$1/running\" ]; then ok=1; elif [ ! -e \"$1\" ] && [ ! -L \"$1\" ]; then gone=1; fi; "
-    + "t=; sp=; if [ -n \"$ok\" ]; then { command exec 9>\"$1/lock\"; } 2>/dev/null; flock -w 2 9 2>/dev/null; read -r t p < \"$1/running\" 2>/dev/null; [ \"$t\" = \"$2\" ] && { rm -f \"$1/running\"; sp=$p; }; exec 9>&-; fi; sleep 0.2; "
+    // The marker read and removed only under the lock: without it, it stays.
+    + "t=; sp=; if [ -n \"$ok\" ] && { command exec 9>\"$1/lock\"; } 2>/dev/null && flock -w 2 9 2>/dev/null; then read -r t p < \"$1/running\" 2>/dev/null; [ \"$t\" = \"$2\" ] && { rm -f \"$1/running\"; sp=$p; }; fi; exec 9>&-; sleep 0.2; "
     // A new Tracery taking over (a shell restart, a plugin update: its own
     // marker, a new token) keeps the look: no reload, no flash of Omarchy's
     // look. Only when none comes is Tracery really off. (The marker read
     // only as a regular file in a folder that isn't a link.)
     + "taken() { t=; [ ! -L \"$1\" ] && [ -f \"$1/running\" ] && [ ! -L \"$1/running\" ] && read -r t p < \"$1/running\" 2>/dev/null; [ -n \"$t\" ] && [ \"$t\" != \"$2\" ]; }; "
     + "if [ -n \"$ok$gone\" ]; then n=0; while [ \"$n\" -lt \"$4\" ]; do taken \"$1\" \"$2\" && exit 0; sleep 0.25; n=$((n + 1)); done; fi; "
-    // No new copy: Tracery is off, and the files Hyprland would run go
-    // (the startup line then has nothing to load). Under the lock, checked
-    // once more, so a new copy's marker can't come between the check and
-    // the removal: it writes its marker under that lock, then its files.
-    + "if [ -n \"$ok\" ] && own \"$1\" && [ ! -L \"$1/lock\" ]; then { command exec 9>\"$1/lock\"; } 2>/dev/null && flock -w 2 9 2>/dev/null && { taken \"$1\" \"$2\" && exit 0; rm -f -- \"$1/look.lua\" \"$1/apply.lua\"; }; exec 9>&-; fi; "
     // The shell itself has exited (a restart, a logout): no reload. The
     // next copy, if any, applies its own look; with none, the look goes at
     // Hyprland's next reload, as after a crash. Only a plugin turned off or
     // removed in a shell that lives on reloads.
     + "[ -n \"$sp\" ] && [ ! -d \"/proc/$sp\" ] && exit 0; "
+    // Tracery is off in a shell that lives on (turned off or removed): the
+    // files Hyprland would run go, so the startup line has nothing to load.
+    // Not after a restart or a logout (the stop above): a new copy, slow to
+    // start, keeps the look through the line, even one that can't read
+    // tracery.json. Under the lock, checked once more, so a new copy's
+    // marker can't come between the check and the removal (it writes its
+    // marker under that lock, then its files).
+    + "if [ -n \"$ok\" ] && own \"$1\" && [ ! -L \"$1/lock\" ]; then { command exec 9>\"$1/lock\"; } 2>/dev/null && flock -w 2 9 2>/dev/null && { taken \"$1\" \"$2\" && exit 0; rm -f -- \"$1/look.lua\" \"$1/apply.lua\"; }; exec 9>&-; fi; "
     // Nothing of Tracery's in Hyprland by the record (its keys field): no
     // repl at all, which would empty Hyprland's config errors. (No record
     // in the folder: nothing was applied this session. No folder at all,

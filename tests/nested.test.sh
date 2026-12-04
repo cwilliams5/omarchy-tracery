@@ -455,8 +455,8 @@ check "the shell back: so is the look" "$(applied)" "14"
 # next copy, with no flash of Omarchy's (R6-F2).
 qs kill -p "$dir/cfg" >/dev/null 2>&1; wait "$qs_pid" 2>/dev/null; qs_pid=""
 sleep 4
-check "the shell quit cleanly: its teardown ran, but no reload after the takeover wait" \
-  "$([ -e "$XDG_RUNTIME_DIR/tracery/$HYPRLAND_INSTANCE_SIGNATURE/running" ] && echo marker || echo gone),$(applied)" "gone,14"
+check "the shell quit cleanly: its teardown ran, but no reload after the takeover wait, and the look file stays for the next copy (round 3)" \
+  "$([ -e "$XDG_RUNTIME_DIR/tracery/$HYPRLAND_INSTANCE_SIGNATURE/running" ] && echo marker || echo gone),$(applied),$([ -s "$XDG_RUNTIME_DIR/tracery/$HYPRLAND_INSTANCE_SIGNATURE/look.lua" ] && echo look-kept || echo look-gone)" "gone,14,look-kept"
 start_qs
 wait_for 10 is_applied 14
 check "...and the next shell carries on with it" "$(applied)" "14"
