@@ -520,33 +520,27 @@ Item {
     looknfeelFile.setText(result.text)
     if (looknfeelFile.failed !== "") return "not changed: " + root.looknfeelPath + " couldn't be saved (" + looknfeelFile.failed + ")"
     console.log("tracery: " + (on ? "added" : "removed") + " the startup line in " + root.looknfeelPath)
-    // Added: checked at Hyprland's next reload, and taken out again if
-    // Hyprland then lists an error in looknfeel.lua (lineAddedCheck).
-    root.lineAdded = on ? { text: result.text, before: text } : null
+    // Added: checked at Hyprland's next reload; if Hyprland then lists an
+    // error in looknfeel.lua, that's said (lineAddedCheck).
+    root.lineAdded = on ? result.text : null
     return on ? "added" : "removed"
   }
-  // The line just added, until a reload shows looknfeel.lua still loads:
-  // { text: the file as Tracery wrote it, before: the file before }.
+  // The file as Tracery wrote it with the line just added, until a reload
+  // shows looknfeel.lua still loads; null otherwise.
   property var lineAdded: null
   // After a reload with errors listed: when the line was just added, the
   // file is still exactly as Tracery wrote it and an error names
-  // looknfeel.lua, the file goes back to what it was (Hyprland then reloads
-  // it on its own). True when it did.
+  // looknfeel.lua, the user is told how to take the line out (once). The
+  // file is never put back by Tracery: reading it, comparing and writing
+  // the old text could overwrite a save made in between. True when said.
   function lineAddedCheck(errors) {
     var added = root.lineAdded
-    if (!added) return false
+    if (added === null) return false
     root.lineAdded = null
-    var named = errors.filter(function(e) { return e.indexOf("looknfeel.lua") !== -1 })
-    if (named.length === 0) return false
-    if (root.readLooknfeel() !== added.text) return false
-    looknfeelFile.failed = ""
-    looknfeelFile.setText(added.before)
-    if (looknfeelFile.failed !== "") {
-      root.notify("Tracery couldn't take its lines out of looknfeel.lua", "Hyprland lists an error in " + root.looknfeelPath + " since Tracery's lines went in, and putting the file back failed (" + looknfeelFile.failed + "). Its copy from before is in " + root.backupDir + ".")
-      return false
-    }
-    console.warn("tracery: took the startup line out of " + root.looknfeelPath + " again: " + named[0])
-    root.notify("Tracery took its lines out of looknfeel.lua", "Hyprland listed an error in " + root.looknfeelPath + " once they went in (hyprctl configerrors shows it), so the file is back as it was. Tracery still applies your look without them.")
+    if (!errors.some(function(e) { return e.indexOf("looknfeel.lua") !== -1 })) return false
+    if (root.readLooknfeel() !== added) return false
+    console.warn("tracery: Hyprland lists an error in " + root.looknfeelPath + " since the startup line went in")
+    root.notify("Hyprland lists an error in looknfeel.lua", "It came after Tracery's lines went in. To take them out, press Remove under \"Load with Hyprland\" in Tracery's panel, or run omarchy-shell tracery line remove.")
     return true
   }
 
@@ -1062,10 +1056,12 @@ Item {
       root.applyLook("config reloaded")
       return
     }
-    if (root.lineAddedCheck(errors)) return
+    var lineBroke = root.lineAddedCheck(errors)
     console.log("tracery: Hyprland's config has errors and the startup line didn't run; waiting for a reload that works")
     root.applyState = "waiting"
-    root.statusText = "Hyprland's config has errors (hyprctl configerrors), so the startup line didn't run: Tracery waits for a reload that works and leaves the errors listed"
+    root.statusText = lineBroke
+      ? "Hyprland lists an error in looknfeel.lua since Tracery's lines went in (hyprctl configerrors): press Remove under Load with Hyprland, or run omarchy-shell tracery line remove; Tracery waits for a reload that works"
+      : "Hyprland's config has errors (hyprctl configerrors), so the startup line didn't run: Tracery waits for a reload that works and leaves the errors listed"
   }
 
   // Opens the panel through Omarchy's shell (a plugin may summon its own).

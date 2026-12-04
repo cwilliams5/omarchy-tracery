@@ -668,7 +668,8 @@ n=$(evals); tt reloaded >/dev/null; settle 0.4
 check "...and the reload that follows (no line to run) applies by eval: the last load's record isn't read as this one's (R4-L1)" "$(( $(evals) - n ))" "1"
 # Release review (R11): the folder made private again at start, backups
 # written first (no backup, no change), a change reported only once it's on
-# disk, and a line that breaks looknfeel.lua taken out again.
+# disk, and a line that breaks looknfeel.lua said (round 3: never taken out
+# by Tracery, which could overwrite a save made in between).
 lnf="$home/.config/hypr/looknfeel.lua"
 chmod 755 "$home/xdg-state/tracery" "$home/xdg-state/tracery/backups"
 tt service false >/dev/null; settle 1.2; tt service true >/dev/null; settle 1.2
@@ -681,20 +682,27 @@ chmod 700 "$home/xdg-state/tracery/backups"
 chmod 555 "$home/.config/hypr"
 check "a looknfeel.lua that can't be saved: line add answers not changed, at once" "$(ipc line add | cut -c1-11),$(chmod 755 "$home/.config/hypr"; ipc line state)" "not changed,none"
 check "line add" "$(ipc line add)" "added"
-echo '["'"$lnf"':212: '"'"'<eof>'"'"' expected near '"'"'do'"'"'"]' > "$dir/config-errors"; t0=$(grep -c 'took its lines out' "$dir/calls.txt")
+cp "$lnf" "$dir/lnf-added"
+said() { echo $(( $(grep -c 'lists an error in looknfeel.lua' "$dir/calls.txt") - t0 )); }
+echo '["'"$lnf"':212: '"'"'<eof>'"'"' expected near '"'"'do'"'"'"]' > "$dir/config-errors"; t0=$(grep -c 'lists an error in looknfeel.lua' "$dir/calls.txt")
 tt reloaded >/dev/null; settle 0.8
-check "...an error naming looknfeel.lua at the next reload: the file is back as it was, and said" "$(cmp -s "$dir/lnf-before" "$lnf" && echo same),$(( $(grep -c 'took its lines out' "$dir/calls.txt") - t0 ))" "same,1"
+check "...an error naming looknfeel.lua at the next reload: said, with how to take the lines out, and the file left as it is (round 3)" \
+  "$(said),$(grep 'lists an error in looknfeel.lua' "$dir/calls.txt" | grep -c 'tracery line remove'),$(cmp -s "$dir/lnf-added" "$lnf" && echo same)" "1,1,same"
+check "...the status says so too" "$(ipc status | jq -r .status | grep -c 'tracery line remove')" "1"
+tt reloaded >/dev/null; settle 0.8
+check "...said once, not again at every reload with the error" "$(said),$(cmp -s "$dir/lnf-added" "$lnf" && echo same)" "1,same"
+check "...line remove puts the file back as it was" "$(ipc line remove),$(cmp -s "$dir/lnf-before" "$lnf" && echo same)" "removed,same"
 rm -f "$dir/config-errors"; tt reloaded >/dev/null; settle 0.6
 ipc line add >/dev/null; echo '-- mine' >> "$lnf"
 echo '["'"$lnf"':213: something"]' > "$dir/config-errors"
 tt reloaded >/dev/null; settle 0.8
-check "...but a file changed by hand since is left alone" "$(tail -1 "$lnf"),$(( $(grep -c 'took its lines out' "$dir/calls.txt") - t0 ))" "-- mine,1"
+check "...but an error in a file changed by hand since isn't put down to the line" "$(tail -1 "$lnf"),$(said)" "-- mine,1"
 cp "$dir/lnf-before" "$lnf"; rm -f "$dir/config-errors"; tt reloaded >/dev/null; settle 0.6
 ipc line add >/dev/null
 line_load "$sig"; tt reloaded >/dev/null; settle 0.6
 echo '["'"$lnf"':212: an error of its own"]' > "$dir/config-errors"
 tt reloaded >/dev/null; settle 0.8
-check "...and once a reload showed the line ran, a later error is never taken for its fault" "$(tail -1 "$lnf"),$(( $(grep -c 'took its lines out' "$dir/calls.txt") - t0 ))" "-- <<< tracery <<<,1"
+check "...and once a reload showed the line ran, a later error is never taken for its fault" "$(tail -1 "$lnf"),$(said)" "-- <<< tracery <<<,1"
 rm -f "$dir/config-errors"; tt reloaded >/dev/null; settle 0.6
 # Helpers that can't start are settled by their deadlines (R11): the
 # config-errors check after a reload the line didn't load...

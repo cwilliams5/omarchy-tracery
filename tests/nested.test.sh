@@ -424,14 +424,16 @@ check "...and the service applies the look again after that reload" "$(applied),
 # A looknfeel.lua whose last statement hides its return from Tracery's
 # check (a "--" inside a string reads as a comment there): the block makes
 # the file fail to compile, Hyprland lists the error at the reload, and
-# Tracery puts the file back as it was (R11).
+# Tracery says how to take its lines out, leaving the file to the user
+# (R11; round 3: no take-back).
 lnf="$home/.config/hypr/looknfeel.lua"; cp "$lnf" "$dir/lnf-plain"
 printf 'local s = "--" return s\n' >> "$lnf"; cp "$lnf" "$dir/lnf-hidden"
 h reload >/dev/null; wait_for 5 is_applied 14
 check "a looknfeel.lua whose return the check can't see: line add goes ahead" "$(ipc line add)" "added"
-back() { cmp -s "$dir/lnf-hidden" "$lnf"; }
-wait_for 8 back
-check "...Hyprland lists the error, so Tracery puts the file back as it was, and says so" "$(back && echo same),$(grep -c 'took its lines out' "$dir/calls.txt")" "same,1"
+said() { [ "$(grep -c 'lists an error in looknfeel.lua' "$dir/calls.txt")" -ge 1 ]; }
+wait_for 8 said
+check "...Hyprland lists the error, so Tracery says how to take its lines out, and leaves the file as it is" "$(grep -c 'lists an error in looknfeel.lua' "$dir/calls.txt"),$(ipc line state)" "1,ours"
+check "...line remove puts the file back as it was" "$(ipc line remove),$(cmp -s "$dir/lnf-hidden" "$lnf" && echo same)" "removed,same"
 wait_for 8 is_applied 14
 check "...and its look is applied again without the line" "$(applied),$(loaded_by),$(ipc line state)" "14,plugin,none"
 cp "$dir/lnf-plain" "$lnf"; h reload >/dev/null; wait_for 5 is_applied 14
@@ -459,8 +461,8 @@ start_qs
 wait_for 10 is_applied 14
 check "...and the next shell carries on with it" "$(applied)" "14"
 
-grep -v "Hyprland's reloads are held\|took its lines out" "$dir/calls.txt" | sed 's/^/# CALL /'
-check "no notifications along the way but the one turning off during an update gives (R3-L4) and the line's rollback (R11)" "$(cat "$dir/calls.txt" 2>/dev/null | grep -vc "Hyprland's reloads are held\|took its lines out")" "0"
+grep -v "Hyprland's reloads are held\|lists an error in looknfeel.lua" "$dir/calls.txt" | sed 's/^/# CALL /'
+check "no notifications along the way but the one turning off during an update gives (R3-L4) and the broken looknfeel.lua's (R11)" "$(cat "$dir/calls.txt" 2>/dev/null | grep -vc "Hyprland's reloads are held\|lists an error in looknfeel.lua")" "0"
 if grep -E "ReferenceError|TypeError|Error:|Invalid write|is not defined|Cannot assign|Unable to assign|Failed to load" "$dir/log.txt" >/dev/null; then
   echo "not ok - QML errors in the log"; grep -E "ReferenceError|TypeError|Error:|Invalid write|is not defined|Cannot assign|Unable to assign|Failed to load" "$dir/log.txt" | head -10; fail=1
 fi

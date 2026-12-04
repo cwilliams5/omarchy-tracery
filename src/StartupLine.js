@@ -58,8 +58,8 @@ function state(text) {
 // indented in any file a person wrote; one that isn't, or a last statement
 // that only mentions the word, makes this refuse, which is safe:
 // `omarchy-shell tracery line text` prints the lines to add by hand, and
-// the service takes the lines out again if Hyprland then lists an error in
-// the file.
+// the service says so (how to take the lines out) if Hyprland then lists an
+// error in the file.
 function endsInReturn(text) {
   var lines = String(text).split("\n")
   for (var j = 0; j < lines.length; j++) {

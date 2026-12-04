@@ -1258,20 +1258,6 @@
     "why": "line add answers 'added' though looknfeel.lua couldn't be saved"
   },
   {
-    "name": "r11-no-rollback",
-    "file": "src/Service.qml",
-    "find": "    var added = root.lineAdded\n",
-    "replace": "    var added = null\n",
-    "why": "a startup line that stops looknfeel.lua compiling stays in it"
-  },
-  {
-    "name": "r11-rollback-over-hand-edit",
-    "file": "src/Service.qml",
-    "find": "    if (root.readLooknfeel() !== added.text) return false\n",
-    "replace": "",
-    "why": "the rollback overwrites a looknfeel.lua the user changed since Tracery's lines went in"
-  },
-  {
     "name": "r11-line-ran-not-cleared",
     "file": "src/Service.qml",
     "find": "    if (lineSaw) root.lineAdded = null\n",
@@ -1480,5 +1466,26 @@
     "find": "root.service.notify(\"Tracery couldn't wear that look\", \"Wear it from Tracery's panel, or with omarchy-shell tracery look, to see why.\")",
     "replace": "root.service.notify(\"Tracery couldn't wear that look\", r.replace(/^not saved: /, \"\"))",
     "why": "the widget's notification (notify-send's argument, readable by every account) quotes tracery.json again"
+  },
+  {
+    "name": "r15-line-error-unsaid",
+    "file": "src/Service.qml",
+    "find": "    var added = root.lineAdded\n",
+    "replace": "    var added = null\n",
+    "why": "a startup line that stops looknfeel.lua compiling isn't said: the look is gone and nothing says how to get it back"
+  },
+  {
+    "name": "r15-line-error-blames-hand-edit",
+    "file": "src/Service.qml",
+    "find": "    if (root.readLooknfeel() !== added) return false\n",
+    "replace": "",
+    "why": "an error in a looknfeel.lua the user changed since Tracery's lines went in is put down to the lines"
+  },
+  {
+    "name": "r15-line-taken-back",
+    "file": "src/Service.qml",
+    "find": "    console.warn(\"tracery: Hyprland lists an error in \" + root.looknfeelPath + \" since the startup line went in\")\n",
+    "replace": "    looknfeelFile.setText(StartupLine.remove(added).text)\n    console.warn(\"tracery: Hyprland lists an error in \" + root.looknfeelPath + \" since the startup line went in\")\n",
+    "why": "Tracery writes looknfeel.lua back itself after an error (a compare-then-write that can overwrite a save made in between)"
   }
 ]
