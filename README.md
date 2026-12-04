@@ -127,9 +127,11 @@ ImageMagick, imv, Neovim, btop and python3.
 
 **What it changes:** it applies its settings to the running Hyprland and
 keeps only its own files: `~/.config/omarchy/tracery.json` (your settings),
-`~/.local/state/tracery/` (private to your account: the look for "Load
-with Hyprland", and copies of your files from before Tracery changed them)
-and a folder in `$XDG_RUNTIME_DIR`. It edits `looknfeel.lua` and the
+`~/.local/state/tracery/` (private to your account: copies of your files
+from before Tracery changed them) and a private folder in
+`$XDG_RUNTIME_DIR` (the look Hyprland loads, also for "Load with
+Hyprland"). It checks both folders are private before writing there, and
+writes nothing when they aren't. It edits `looknfeel.lua` and the
 Omarchy menu file only when you press their "Add" buttons (a marked block
 or one row, each after a backup, or not at all), and takes out exactly what
 it added. It never writes your other config, nor Omarchy's `shell.json`

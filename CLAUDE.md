@@ -9,10 +9,11 @@ The reasons below matter as much as the rules.
 This file becomes public with the repo: no personal details, nothing about
 Cody's work setup.
 
-## Status (2026-12-02)
+## Status (2026-12-03)
 
-Built and tested, and installed on the maintainer's machine (the repo is
-still private): phase A (its last step, A8, the first deploy, with Cody on
+Public since 2026-12-02 (1.0.0); 1.0.1 (2026-12-03) carries the
+marketplace review's fixes and sealed tests. Built and tested, and
+installed on the maintainer's machine: phase A (its last step, A8, the first deploy, with Cody on
 2026-12-02), phase B's engine (border, glow
 colours, dim, floating overrides, shadow style, per-app rules, missing
 options), C1 (the panel), C2 (shipped looks; their values still to tune
@@ -128,7 +129,7 @@ more" is built from it.
     reference for an optional widget and a settings file; Kumiko's rule 6
     and Latch's rules 2 and 3 for Lua that reaches Hyprland.
 - **On Cody's laptop:** working copy `~/Work/omarchy-tracery`; installed
-  since 2026-12-02 (PLAN A8) from the private repo by `omarchy plugin add`,
+  since 2026-12-02 (PLAN A8) from the repo by `omarchy plugin add`,
   enabled through its top-bar icon (right), with the startup line in
   `looknfeel.lua`, the Appearance > Tracery menu row, and Super+Alt+T
   for the panel (`o.bind` with `{ panel = ... }` in his bindings.lua). His `tracery.json`, `looknfeel.lua`, the menu file and
@@ -149,7 +150,7 @@ more" is built from it.
 
 ## Identity
 
-- Name: Tracery. Repo: `cwilliams5/omarchy-tracery` (private until go-public).
+- Name: Tracery. Repo: `cwilliams5/omarchy-tracery` (public since 2026-12-02).
 - Ids:
   - plugin id `io.github.cwilliams5.tracery`
   - settings file `~/.config/omarchy/tracery.json` (hand-editable, so
@@ -158,7 +159,8 @@ more" is built from it.
   - log prefix `tracery:`
   - Hyprland side: Lua global `tracery`; the optional startup line loads a
     generated file (path decided in PLAN D)
-- Version: 1.0.0, the first public release (0.1.0 during development).
+- Version: 1.0.1 (1.0.0, 2026-12-02, the first public release; 0.1.0 during
+  development).
 - Branding: `branding/` (`python3 branding/build.py` regenerates it). See
   BRANDING.md for words to avoid in later renames.
 
@@ -684,7 +686,7 @@ Qt 6.12, 2026-11-24.
   socket and reads again after a full one (`HyprCtl.cpp`), so a request of
   exactly k * 1023 bytes blocks Hyprland's main loop until the client gives
   up (hyprctl's own read timeout is 5 s). Tracery's request is a `dofile`
-  of about 100 bytes, far from it (until 1.0.0 the chunk itself was the
+  of about 100 bytes, far from it (before 1.0.0 the chunk itself was the
   request, padded with a space when it would land there). Sash, Transom,
   Latch and Kumiko send variable-length Lua. Cody may want to report it
   upstream (in his own words).
