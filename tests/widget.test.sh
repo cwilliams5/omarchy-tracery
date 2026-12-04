@@ -208,11 +208,14 @@ check "icon show with no widget on a bar puts it back with Omarchy's own command
 wt widget true >/dev/null; sleep 0.6
 check "...and the widget back counts itself again" "$(st .copies),$(st .visible)" "1,true"
 
+# (The service sees shell.json change through a file watcher: waited for,
+# up to 5 s, not a fixed 0.6 s, which a loaded machine overran.)
+wait_warn() { for _ in $(seq 1 50); do [ "$(st .warn)" = "$1" ] && return 0; sleep 0.1; done; return 0; }
 # A plain string there enables nothing (Omarchy counts objects with an id):
 # still the warning.
-jq '.plugins = ["io.github.cwilliams5.tracery"]' "$home/.config/omarchy/shell.json" > "$dir/s.json" && cat "$dir/s.json" > "$home/.config/omarchy/shell.json"; sleep 0.6
+jq '.plugins = ["io.github.cwilliams5.tracery"]' "$home/.config/omarchy/shell.json" > "$dir/s.json" && cat "$dir/s.json" > "$home/.config/omarchy/shell.json"; wait_warn true
 check "Tracery's id as a plain string in plugins: still the warning (Omarchy doesn't count it)" "$(st .warn)" "true"
-jq '.plugins = [{"id": "io.github.cwilliams5.tracery"}]' "$home/.config/omarchy/shell.json" > "$dir/s.json" && cat "$dir/s.json" > "$home/.config/omarchy/shell.json"; sleep 0.6
+jq '.plugins = [{"id": "io.github.cwilliams5.tracery"}]' "$home/.config/omarchy/shell.json" > "$dir/s.json" && cat "$dir/s.json" > "$home/.config/omarchy/shell.json"; wait_warn false
 check "with Tracery in plugins, no warning" "$(st .warn),$(wt openDropdown >/dev/null; wt description icon-switch | grep -c 'turns Tracery off')" "false,0"
 # Omarchy writes an object for a plugin with settings of its own.
 jq '.plugins = [{"id": "io.github.cwilliams5.tracery", "x": 1}]' "$home/.config/omarchy/shell.json" > "$dir/s.json" && cat "$dir/s.json" > "$home/.config/omarchy/shell.json"; sleep 0.6
