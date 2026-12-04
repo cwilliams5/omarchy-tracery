@@ -426,9 +426,13 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   it); otherwise the folder is checked again first (a real folder, the
   user's own, 0700, no linked lock or marker), and one that fails is
   neither read nor written: Hyprland itself is asked, as when the folder
-  is gone. With no new copy taking over, it removes look.lua and
-  apply.lua (under the lock, checked once more), so nothing Hyprland
-  would run is left behind.
+  is gone. Turned off or removed in a shell that lives on (no new copy
+  took over, the shell is still there), it removes look.lua and apply.lua
+  (under the lock, checked once more), so nothing Hyprland would run is
+  left behind; never after a restart or a logout, where a slow next copy
+  (even one that can't read tracery.json) keeps the look through the line.
+  The marker is written, and read and removed, only under the lock: no
+  lock within 2 s, no marker (and at start that's said).
   A hyprctl that can't start (Quickshell sends no "exited") is caught by a
   7 s watchdog; the runtime folder check, the state folder step and the
   config-errors check have deadlines of their own (a test makes `sh` or
@@ -449,7 +453,10 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   owned by the user, 0700 (the last two made so first; the permission
   bits compared masked, so a setgid bit doesn't fail it; `chmod -h
   00700`, which never follows a link and clears a setgid bit), with no
-  linked lock or marker in it. Applies wait for
+  linked lock or marker in it; look.lua and apply.lua are made 0600 there
+  while there's none (Qt keeps a file's mode when it replaces it and makes
+  a new one by the umask: with 002, a look.lua the group could write,
+  which the line rightly refuses). Applies wait for
   that check; when it fails, nothing is handed to Hyprland, look.lua isn't
   written, and the reason is said once (marketplace review, #16663).
   Checked once, but a folder deleted since would be made again, open, by
@@ -519,7 +526,9 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   it, but no state with it saw the reload (no count ahead: an error in a
   module, looknfeel.lua among them, gives a new state without the look;
   rarer, a missing look.lua), the service reads `hyprctl
-  configerrors` (which leaves the list alone): with errors listed it sends
+  configerrors` (which leaves the list alone; a read that fails counts as
+  unknown, not empty: the look is applied, and a line just added stays to
+  be checked at the next reload): with errors listed it sends
   nothing and waits for a reload that works, saying so in its status (not
   notified: Hyprland's own error bar shows), so the errors stay listed for
   whoever checks, and with a broken looknfeel.lua Tracery's look is off
@@ -548,7 +557,10 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   writes its backup first (blocking) and makes no change when the backup
   can't be made; its own write blocks too, so "added" or "removed" means
   on disk, and a failed save is the answer ("not changed: ..."), not a
-  notification after. A line just added is checked at the next reload: if
+  notification after. Each reads the file again just before replacing it
+  and refuses if it changed since the first read (an editor's save, an
+  Omarchy migration appending to looknfeel.lua), so no save is lost or
+  missing from the backup. A line just added is checked at the next reload: if
   the line didn't run there and Hyprland lists an error naming
   `looknfeel.lua` while the file is still exactly as Tracery wrote it,
   that's said once (a notification in Tracery's own words, and the
@@ -605,12 +617,17 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   first.
 - **The state folder** (`~/.local/state/tracery/`: `backups/`, copies of
   the user's files) is made private (0700) at start and checked: a real
-  folder (not a link), owned by the user, 0700, `backups/` too, its
-  parent the user's own and writable by no one else, links followed (a
-  dotfile setup may link it) (one `sh` under `timeout`, and a deadline).
-  The check leaves a token (this copy's) in `.checked`, read back before
-  each backup: a folder deleted since is checked again and that backup
-  refused ("try again in a moment"). The backups and a look's copy of one's
+  folder (not a link), owned by the user, 0700, `backups/` too; its
+  parent resolved (links followed: a dotfile setup may link it) and every
+  folder from it up to `/` owned by root or the user and writable by no
+  one else (sticky ones excepted), checked before anything is made in it
+  (a missing parent is made, one level, only when its own parent passes)
+  (one `sh` under `timeout`, and a deadline). The check leaves a token
+  (this copy's) in `backups/.checked`, read back before each backup: a
+  folder deleted since (the state folder or `backups/`) is checked again
+  and that backup refused ("try again in a moment"). After a check that
+  failed, each refused write runs it again, so a folder put right is used
+  without restarting Tracery. The backups and a look's copy of one's
   own settings wait for that check, and are never written when it fails:
   no backup, so no change that needs one, and the answer says why
   (marketplace review, #16663: fail closed). (FileView makes missing

@@ -108,6 +108,52 @@ real bug. All fixed; mutants `r15-*`.
   write of the text a fresh view holds, ""), yet "made" was said. Fixed:
   one character first, then "".
 - [x] Version 1.0.2 (manifest and `Service.qml`).
+
+### Round 4 (a second pre-review, on 1.0.2's first build, 2026-12-03)
+
+A fresh pre-review as the reviewer would read bef3c1a
+(`~/Work/tracery-review/tracery-marketplace-prediction-r4.md`) confirmed
+round 2's two Mediums answered and round 3's fixes holding, and found
+more beside them. Fixed (mutants `r16-*`):
+
+- [x] Add/Remove (the startup line, the menu row) read the file again just
+  before replacing it, and refuse if it changed since the first read (a
+  save in between was lost, and missing from the backup). The read-back's
+  reason no longer blames only the disk. Not covered by a test: nothing
+  runs between the two reads that a test could hook without code in the
+  plugin for it.
+- [x] The state folder's parent: resolved, and every folder up to `/`
+  owned by root or the user and writable by no one else (sticky ones
+  excepted), before anything is made in it; a missing parent made one
+  level, only under a parent that passes (no `mkdir -p`).
+- [x] The marker written, and read and removed, only under the lock (a
+  lock not had in 2 s: no marker, said at start).
+- [x] A config-errors read that fails is unknown, not empty: the look is
+  applied, and a line just added stays to be checked.
+- [x] The missing-option notification lists Tracery's names only (a failed
+  step's Hyprland message stays in the status).
+- [x] look.lua and apply.lua made 0600 at the folder check (under umask
+  002 Qt made look.lua group-writable, and the line refused it for good).
+- [x] The state token in `backups/` (deleting `backups/` alone went
+  unnoticed); after a check that failed, each refused write runs it again
+  (a folder put right works without a restart).
+- [x] The teardown runs when the folder ever passed its check (one that
+  fails a re-check later gets the teardown's own check).
+- [x] Found by a side review of this round: the look files were removed
+  after a shell restart too (the takeover wait always runs out there), so
+  a next copy that can't read tracery.json left the line nothing (R8-L2).
+  Now removed only when Tracery is turned off in a shell that lives on;
+  tests: a real restart in the service suite (the next copy with a broken
+  file keeps the look) and the nested suite's clean quit.
+- Cody to decide (not changed):
+  - The root `CLAUDE.md` ships with the plugin and speaks to coding agents;
+    the reviewer gave that a Medium on two other plugins since 2026-12-03
+    (and passed Kumiko's the same night). Moving it to `docs/` and keeping a
+    local pointer is a choice across all of Cody's listed plugins.
+  - A 1.0.0 or 1.0.1 startup block already in someone's looknfeel.lua
+    keeps loading without the new checks, and 1.0.2 calls it changed by
+    hand. Replacing those two exact blocks (about 25 lines) would reopen
+    "No code for older startup lines".
 - [ ] The suites and the mutants on the result (`--all --confirm`), the
   privacy scan.
 - [ ] 1.0.2 out, on Cody's go: push, the release (Cody approves the
@@ -226,7 +272,9 @@ marketplace prediction; the round in brackets.
   (Quickshell already refuses a non-regular file, so a FIFO can't block
   them). What's left is size, and these are the user's own config files,
   in the user's own folders: only the user's own process could make them
-  huge, and Hyprland itself reads looknfeel.lua on every reload; temporary names
+  huge, and Hyprland itself reads looknfeel.lua on every reload. (That
+  covers the read after each Hyprland reload without the line, and the
+  read-backs of Tracery's own writes; round 4 prediction.) Temporary names
   in the private runtime folder are predictable (the reviewer accepted
   the same in Kumiko, #16118) (R11 prediction).
 - Not covered by a mutant: the teardown's overall deadline, and the
