@@ -1197,8 +1197,8 @@
   {
     "name": "r11-rig-stop-by-display",
     "file": "media/make/rig.sh",
-    "find": "grep -qxF \"HOME=$home\" && echo \"$p\"",
-    "replace": "grep -qx \"WAYLAND_DISPLAY=$(source \"$state/env\"; echo \"$WAYLAND_DISPLAY\")\" && echo \"$p\"",
+    "find": "grep -qxF \"HOME=$home\" <<< \"$e\" && echo \"$p\"",
+    "replace": "grep -qx \"WAYLAND_DISPLAY=$(source \"$state/env\"; echo \"$WAYLAND_DISPLAY\")\" <<< \"$e\" && echo \"$p\"",
     "why": "rig.sh stop picks the nested shell by Wayland display, which is the desktop's too (wayland-1): it ends the real desktop's shell"
   },
   {
@@ -1627,5 +1627,12 @@
     "find": "    if (text === \"\") backupView.setText(\"\\n\")\n",
     "replace": "",
     "why": "the backup of an empty looknfeel.lua is never written (FileView skips it), and an older backup stays in its place"
+  },
+  {
+    "name": "r15-rig-environ-pipe",
+    "file": "media/make/rig.sh",
+    "find": "    e=$( { tr '\\0' '\\n' < \"/proc/$p/environ\"; } 2>/dev/null ) || continue\n    grep -qxF \"HOME=$home\" <<< \"$e\" && echo \"$p\"\n",
+    "replace": "    { tr '\\0' '\\n' < \"/proc/$p/environ\"; } 2>/dev/null | grep -qxF \"HOME=$home\" && echo \"$p\"\n",
+    "why": "under pipefail, a rig process whose environment takes more than one write is skipped (grep -q quits, tr gets SIGPIPE): rig.sh stop leaves it running"
   }
 ]

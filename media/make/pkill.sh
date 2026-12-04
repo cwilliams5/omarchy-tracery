@@ -37,7 +37,10 @@ hit=1
 killed=() skipped=()
 for p in $candidates; do
   [[ $p == "$$" ]] && continue
-  if { tr '\0' '\n' < "/proc/$p/environ"; } 2>/dev/null | grep -qxF "HOME=$home"; then
+  # (The environment read whole, then matched: no early-closing pipe, as
+  # in rig.sh's scratch_pids.)
+  e=$( { tr '\0' '\n' < "/proc/$p/environ"; } 2>/dev/null ) || e=
+  if grep -qxF "HOME=$home" <<< "$e"; then
     kill -s "$sig" "$p" 2>/dev/null && { killed+=("$p"); hit=0; }
   else
     skipped+=("$p")

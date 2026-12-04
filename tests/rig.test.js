@@ -27,8 +27,17 @@ test("rig.sh pids lists only processes with the rig's scratch HOME, never the de
   fs.chmodSync(fakeShell, 0o755)
   const kids = []
   function run(cmd, env) {
-    const child = spawn(cmd, ["60"], { env: Object.assign({}, process.env, env), stdio: "ignore" })
+    const mark = "TRACERY_RIG_STANDIN=" + kids.length
+    // (Large variables after HOME, past the pipe's 64 KiB (each under the
+    // 128 KiB a variable may have): reading the environment takes more than
+    // one write, so a check that stops reading at the first match can't
+    // pass by luck. Under pipefail, `tr < environ | grep -q` failed for a
+    // process that matched once grep had quit and tr's next write hit the
+    // closed pipe, and rig.sh skipped it: a flake under load, now on every
+    // run.)
+    const child = spawn(cmd, ["60"], { env: Object.assign({}, process.env, env, { TRACERY_RIG_STANDIN: String(kids.length), TRACERY_RIG_PAD1: "x".repeat(60000), TRACERY_RIG_PAD2: "x".repeat(60000), TRACERY_RIG_PAD3: "x".repeat(60000) }), stdio: "ignore" })
     child.want = path.basename(cmd)
+    child.mark = mark
     kids.push(child)
     return child.pid
   }
@@ -40,11 +49,19 @@ test("rig.sh pids lists only processes with the rig's scratch HOME, never the de
   const deskShell = run(fakeShell, { WAYLAND_DISPLAY: "wayland-1" })
   const rigOther = run("sleep", { HOME: home })
   const deskOther = run("sleep", { WAYLAND_DISPLAY: "wayland-1" })
-  // Wait until each stand-in has exec'd (its environment is then its own):
-  // until its name is its program's (before the exec it's the forking
-  // thread's, "node-MainThread" here, not "node").
-  const deadline = Date.now() + 10000
-  const execd = (c) => { try { return fs.readFileSync("/proc/" + c.pid + "/comm", "utf8").trim() === c.want } catch (e) { return false } }
+  // Wait until each stand-in has exec'd and its environment is in place:
+  // its name is its program's (before the exec it's the forking thread's,
+  // "node-MainThread" here, not "node") and its environment holds its own
+  // mark. The name alone isn't enough: the kernel sets it before the new
+  // environment's bounds, so a stand-in caught in between (under load) has
+  // the right name and an empty environment, and rig.sh missed it.
+  const deadline = Date.now() + 20000
+  const execd = (c) => {
+    try {
+      return fs.readFileSync("/proc/" + c.pid + "/comm", "utf8").trim() === c.want
+        && fs.readFileSync("/proc/" + c.pid + "/environ", "utf8").split("\0").includes(c.mark)
+    } catch (e) { return false }
+  }
   while (Date.now() < deadline && !kids.every(execd)) execFileSync("sleep", ["0.05"])
   assert.ok(kids.every(execd), "every stand-in started")
 

@@ -26,13 +26,18 @@ plain='^/[A-Za-z0-9/._-]+$'
 # folder, wayland-1, the same name as the desktop's). Names limit it
 # (quickshell qs); none lists every process of the user with that HOME.
 scratch_pids() {
-  local home=$state/home p n list
+  local home=$state/home p n list e
   [[ -d $home ]] || return 0
   if (( $# )); then list=$(for n in "$@"; do pgrep -u "$UID" -x "$n"; done; true)
   else list=$(pgrep -u "$UID" .); fi
   for p in $list; do
     [[ $p == "$$" || $p == "$BASHPID" ]] && continue
-    { tr '\0' '\n' < "/proc/$p/environ"; } 2>/dev/null | grep -qxF "HOME=$home" && echo "$p"
+    # The environment read whole first, then matched: under pipefail, `tr
+    # < environ | grep -q` fails for a process that matches once grep quits
+    # at the match and tr's next write hits the closed pipe (SIGPIPE), and
+    # the process was skipped (a flake under load; stop then left it).
+    e=$( { tr '\0' '\n' < "/proc/$p/environ"; } 2>/dev/null ) || continue
+    grep -qxF "HOME=$home" <<< "$e" && echo "$p"
   done
   true
 }
