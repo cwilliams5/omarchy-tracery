@@ -15,7 +15,8 @@ Cody's work setup.
 Public since 2026-12-02 (1.0.0); 1.0.1 (2026-12-03) carries the
 marketplace review's fixes and sealed tests; 1.0.2 (2026-12-04) its
 second round and three pre-reviews' worth more, 1.0.3 (2026-12-04) its
-third round (PLAN, "Open"), still under review (#16663). Built and tested, and
+third round, 1.0.4 (2026-12-05) its fourth (PLAN, "Open"), still under
+review (#16663). Built and tested, and
 installed on the maintainer's machine: phase A (its last step, A8, the first deploy, with Cody on
 2026-12-02), phase B's engine (border, glow
 colours, dim, floating overrides, shadow style, per-app rules, missing
@@ -162,8 +163,9 @@ more" is built from it.
   - log prefix `tracery:`
   - Hyprland side: Lua global `tracery`; the optional startup line loads a
     generated file, `look.lua` in the runtime folder
-- Version: 1.0.3 (1.0.0, 2026-12-02, the first public release; 1.0.1,
-  2026-12-03; 1.0.2 and 1.0.3, 2026-12-04; 0.1.0 during development).
+- Version: 1.0.4 (1.0.0, 2026-12-02, the first public release; 1.0.1,
+  2026-12-03; 1.0.2 and 1.0.3, 2026-12-04; 1.0.4, 2026-12-05; 0.1.0 during
+  development).
 - Branding: `branding/` (`python3 branding/build.py` regenerates it). See
   BRANDING.md for words to avoid in later renames.
 
@@ -294,7 +296,11 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
 2. **Never write the user's Hyprland config or `shell.json`.** The startup
    line is the user's to add (or an explicit, marked, idempotent install
    action that removes byte-identically, as Sash's `install.sh`). Plugins
-   that edited `hyprland.lua` left lines that outlived an uninstall.
+   that edited `hyprland.lua` left lines that outlived an uninstall. One
+   exception, decided with Cody (2026-12-04, the marketplace review's
+   round 4): Tracery's own block exactly as an earlier release wrote it,
+   which loads without this version's checks, is replaced at start by
+   this version's, byte for byte, after a verified backup, and said.
 3. **Disabling or removing Tracery restores Omarchy's look.** Nothing keeps
    applying after the plugin is gone. (Another plugin's springs kept
    running after `omarchy plugin remove`.) One exception, on purpose: while
@@ -572,13 +578,30 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   in a string can still slip past: the check after the reload says so).
   **An earlier release's block** (1.0.0's or 1.0.1's, exactly:
   `StartupLine.OLD_BLOCKS`; they load without this version's checks) reads
-  as "old", not as changed by hand: the panel offers Update (this
-  version's block in its place, after the backup) and Remove (byte for
-  byte); while one is there, look.lua holds no look (a fixed comment), the
-  look goes in by eval after each reload as without a line, and that's
-  said once at start. Never written without the button. 1.0.0 kept its
-  look.lua in the state folder: the state step removes it (a regular file
-  only).
+  as "old", not as changed by hand. It loads whatever its folder holds,
+  so Tracery replaces it itself once both folder checks have settled,
+  and says so; the rest of the file is untouched (rule 2's one
+  exception). A copy of the file first: the state folder's backups, else
+  the private runtime folder (cleared at logout), else none (said: it's
+  Tracery's own earlier text, and leaving the unchecked loader is worse).
+  Because it runs unasked, at start, the swap is a compare-and-swap: the
+  new text is written beside the file (its real folder; over stdin), then
+  `mv --exchange` (renameat2 `RENAME_EXCHANGE`) swaps them atomically and
+  what came out is compared with what Tracery read; a save that landed in
+  between is exchanged back in, kept, and the update refused. Without an
+  atomic exchange (coreutils before 9.5, or a filesystem without it), the
+  panel's way: read again, then an atomic rename. A read-only file is left.
+  When it can't be replaced, that's said with the reason (`status`'s
+  `startupLine`, the panel), later folder checks try again (three tries a
+  copy), and meanwhile look.lua holds no look. **look.lua holds the look
+  only for this version's block exactly**: an old block, or one changed
+  by hand (an old one with CRLF endings, say), gets a fixed comment, and
+  the look goes in by eval after each reload, as without a line. The
+  panel's Update and Remove (user edits) re-read the file just before an
+  atomic rename: a save before that read is refused; one in the instant
+  between the read and the rename can still be lost. 1.0.0 kept its
+  look.lua in the state folder: the state step removes it, a regular file
+  or a link (the link itself, never what it points to).
 - **Notices said once** are remembered in `Registry.js` (a `.pragma
   library`, one per shell), not in the service: Omarchy remakes every
   plugin's service whenever any plugin folder changes, and a notice kept
@@ -837,6 +860,11 @@ Qt 6.12, 2026-11-24.
   buffers 16 KiB, so a smaller file's full disk shows only at the commit.
   `setText` skips a write of the text the view holds (a view pointed
   afresh holds ""). Tracery reads every write back.
+- **`mv --exchange`** (coreutils 9.5 and later; Arch has 9.12) swaps two
+  paths atomically (renameat2's `RENAME_EXCHANGE`), on filesystems that
+  support it (ext4, btrfs, xfs, tmpfs): the compare-and-swap of the
+  automatic line update. QML can't wait for a process, so the panel's own
+  edits, which answer at once, use a re-read and QSaveFile's rename.
 - **`stat -c %F` is translated** (`LANGUAGE=de` prints "Verzeichnis"):
   file types come from the raw mode (`%f`).
 - **Hyprland 0.57.0** was released 2026-10-28; Omarchy 4.5 is still on

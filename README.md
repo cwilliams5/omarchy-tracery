@@ -113,8 +113,9 @@ optionally:
   check that list. Without Tracery the lines do nothing, and if Hyprland
   reports an error in `looknfeel.lua` once they're in, Tracery says so,
   with how to take them out. Added with Tracery 1.0.0 or 1.0.1? Those
-  lines load without the checks newer ones make: the panel offers
-  "Update" for them, and Tracery hands them no look meanwhile.
+  lines load without the checks newer ones make, so Tracery replaces them
+  with its current ones the first time it starts (keeping a copy of the
+  file) and tells you.
 
 Hide the icon with the switch in its dropdown or the panel, not by dragging
 it off the bar: with `--enable`, Omarchy lists Tracery only through the
@@ -138,9 +139,10 @@ counts a write as done only once the file reads back as written. Turned
 off, it removes the files Hyprland would run. It edits `looknfeel.lua`
 and the Omarchy menu file only when you press their "Add" buttons (a marked block
 or one row, each after a backup, or not at all), and takes out exactly what
-it added. It never writes your other config, nor Omarchy's `shell.json`
-itself: `icon show` asks Omarchy to put the icon back on the bar if you
-dragged it off.
+it added. The one exception: lines an earlier Tracery added to
+`looknfeel.lua`, which it replaces once with its current ones. It never
+writes your other config, nor Omarchy's `shell.json` itself: `icon show`
+asks Omarchy to put the icon back on the bar if you dragged it off.
 
 ## Uninstall
 

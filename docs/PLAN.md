@@ -8,9 +8,9 @@ release review) is this file at 1.0.1, `git show v1.0.1:docs/PLAN.md`.
 
 ## Status (2026-12-04)
 
-1.0.3 is public and released (2026-12-04), installed on the maintainer's
+1.0.4 is public and released (2026-12-05), installed on the maintainer's
 machine, and under review on the Omarchy plugin marketplace (#16663): it
-answers the reviewer's third round (on 1.0.2, below). Next: the
+answers the reviewer's fourth round (on 1.0.3, below). Next: the
 reviewer's answer.
 
 ## Open
@@ -206,8 +206,37 @@ setup rejects links before chmod) and found two Mediums (Cody: fix both):
   too. Test: the link re-pointed after the check (the backup goes to the
   folder checked; nothing made at the new target). Mutants
   `r18-state-dir-unresolved`, `r18-backup-dir-unresolved`.
-- [ ] 1.0.3 out on Cody's go (push, release, his machine, the issue
-  edited), and one reply covering rounds 2 and 3, posted on his go.
+- [x] 1.0.3 out (2026-12-04): pushed, released, Cody's machine (no line
+  swap: 1.0.3's block is 1.0.2's), the issue edited, the reply posted.
+
+### Marketplace review, round 4 (#16663, on a54ba70, 2026-12-04)
+
+The reviewer confirmed round 3 fixed (the resolved folder; the panel
+recognises older blocks and offers Update and Remove) and found one
+Medium: until the user updates, an old block can still load a file
+without checks, when the folder check fails or the legacy file is a link.
+
+- [x] Fixed (Cody chose: Tracery updates its own old block itself): at
+  start, once both folder checks have settled, an old block is replaced
+  by this version's, said. A copy first (the state folder, else the
+  runtime folder, else none, said). The swap is a compare-and-swap (`mv
+  --exchange`, then what came out compared with what was read; a save in
+  between is put back and kept), with the panel's way as a fallback
+  where there's no atomic exchange. Three tries a copy. A linked or FIFO
+  1.0.0 look.lua is removed too (never through the link). look.lua holds
+  the look only for this version's block exactly (an old or hand-changed
+  block gets a fixed comment). Tests: service (updated at start by a
+  compare-and-swap, copied, said; the state folder refused: the copy in
+  the runtime folder; both refused: no copy, said; the save failing: no
+  look, said, the reason shown; a save landing mid-swap: put back and
+  kept; no exchange: the fallback; Remove; a hand-changed block gets no
+  look; the link and the FIFO removed). Mutants `r19-*`, `r20-*`.
+- [x] A fresh pre-review of everything since 1.0.2
+  (`~/Work/tracery-review/tracery-marketplace-prediction-r5.md`): its
+  findings are in the item above (the state-folder dependency, the
+  startup race, the docs' "only on a button", CRLF blocks, FIFOs, the
+  stub after a failed swap, the panel refresh, the loop bound).
+- [x] 1.0.4 out (Cody's go), the issue edited, and one reply.
 
 ### Later
 
@@ -251,10 +280,12 @@ setup rejects links before chmod) and found two Mediums (Cody: fix both):
   presses Remove. A compare-then-write on live config could overwrite a
   save made in between.
 - **Earlier releases' startup lines are recognised exactly** (1.0.0's and
-  1.0.1's blocks, `OLD_BLOCKS`), handed no look, said once, and offered
-  Update and Remove in the panel; written only on the button. (Reverses
-  2026-12-03's "no code for older startup lines" after the reviewer's
-  round 3; Cody agreed, 2026-12-04.) A changed one is still someone's own.
+  1.0.1's blocks, `OLD_BLOCKS`) and replaced by Tracery itself at start,
+  after a verified backup, and said; the one change to looknfeel.lua
+  without a button press (Cody, 2026-12-04, after the reviewer's rounds 3
+  and 4: an old block loads whatever its folder holds). A changed one is
+  still someone's own. (Reverses 2026-12-03's "no code for older startup
+  lines".)
 - **Floating dimming** goes by workspace one way and by the window the
   other; the panel and README say so rather than change it (Cody,
   2026-12-02).
@@ -325,6 +356,14 @@ marketplace prediction; the round in brackets.
   read-backs of Tracery's own writes; round 4 prediction.) Temporary names
   in the private runtime folder are predictable (the reviewer accepted
   the same in Kumiko, #16118) (R11 prediction).
+- The panel's own edits of looknfeel.lua and the menu file (Add, Remove,
+  Update, pressed by the user) re-read the file just before an atomic
+  rename: a save made before that read is refused, one in the instant
+  between the read and the rename can be lost (QML can't wait for a
+  process, so the compare-and-swap is kept for the automatic update,
+  which runs unasked at start). An atomic replace keeps the file's mode
+  and follows a link to its target, but not ACLs or extra hard links
+  (round 4 prediction).
 - Not covered by a mutant: the teardown's overall deadline, and the
   prototype-free maps (no behaviour a test can tell apart cheaply). Nor,
   from round 3: `chmod -h` against a link swapped in between (a race no
@@ -334,7 +373,11 @@ marketplace prediction; the round in brackets.
   second takeover check under the lock (it only matters in the moment
   between the wait's last look and the removal).
   `r10-teardown-lock-fatal` is retired: the lock is opened only in a
-  folder that passed its check.
+  folder that passed its check. Nor, from round 4: that the
+  automatic update writes the real look only after its swap is in (any
+  later apply writes look.lua again for the line as it stands, so no test
+  can tell the order apart), and the panel refreshing when the line
+  changes while it's open.
 
 **Media**
 - The screenshots show Omarchy's own theme wallpapers (Transom's passed
