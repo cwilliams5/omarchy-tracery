@@ -124,6 +124,19 @@ EOF
 for c in omarchy-notification-send notify-send omarchy-shell; do
   printf '#!/bin/sh\necho "%s $*" >> "%s/calls.txt"\n' "$c" "$dir" > "$dir/bin/$c"
 done
+# mv, the real one, except for an exchange (mv --exchange -- NEW LIVE):
+# logged; with mv-meddle, a save lands in LIVE just before it (another
+# program saving looknfeel.lua at that moment); with mv-noexchange, it
+# fails, as on a system without one.
+cat > "$dir/bin/mv" <<EOF
+#!/bin/sh
+if [ "\$1" = --exchange ]; then
+  echo "mv --exchange" >> "$dir/calls.txt"
+  [ -e "$dir/mv-noexchange" ] && exit 1
+  if [ -e "$dir/mv-meddle" ]; then rm -f "$dir/mv-meddle"; printf -- '-- saved meanwhile\n' >> "\$4"; fi
+fi
+exec /usr/bin/mv "\$@"
+EOF
 chmod +x "$dir/bin/"*
 # Hyprland 0.56.2's animation leaves (AnimationTree.cpp), as animations -j lists them.
 python3 -c 'import json,sys; print(json.dumps([[{"name": n} for n in sys.argv[1:]], []]))' global windows windowsIn windowsOut windowsMove \
@@ -220,6 +233,8 @@ calls() { grep -c "^$1" "$dir/calls.txt" 2>/dev/null || true; }
 cfg="$home/xdg-config/omarchy/tracery.json"
 file() { jq -c "$1" "$cfg" 2>/dev/null; }
 settle() { sleep "${1:-0.6}"; }
+# Until the state folder's check has left its token (the step after a start).
+checked() { for _ in $(seq 50); do [ -e "$home/xdg-state/tracery/backups/.checked" ] && break; sleep 0.1; done; }
 
 check "the service loads" "$(st .loaded)" "true"
 check "the test's Quickshell is sealed (private bus that starts nothing, scratch home, no display)" "$(sealed_problems "$qs_pid" "$home" "$SEALED_BUS")" ""
@@ -660,20 +675,57 @@ check "an empty looknfeel.lua: line add goes, its backup an empty file (round 3)
 check "...and line remove leaves it empty again" "$(ipc line remove),$(stat -c %s "$home/.config/hypr/looknfeel.lua")" "removed,0"
 cp "$dir/lnf-keep" "$home/.config/hypr/looknfeel.lua"; ipc line add >/dev/null
 # An earlier release's startup line, left by an update (1.0.1's, exactly):
-# "old", said once at start, handed no look (it loads without the checks);
-# Update puts this version's in its place, Remove takes it out byte for byte
-# (the review's round 3).
+# it loads without this version's checks, so Tracery updates it itself at
+# start, the way the panel's Update does (backup first), and says so
+# (the review's rounds 3 and 4).
 lnf="$home/.config/hypr/looknfeel.lua"; ipc line remove >/dev/null; cp "$lnf" "$dir/lnf-plain"
 printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 0.9
+oldblock() { node -e 'process.stdout.write(require(process.argv[1]).OLD_BLOCKS[1])' "$repo/src/StartupLine.js"; }
 tt service false >/dev/null; settle 1.2
-node -e 'process.stdout.write(require(process.argv[1]).OLD_BLOCKS[1])' "$repo/src/StartupLine.js" >> "$lnf"; cp "$lnf" "$dir/lnf-old"
-o0=$(grep -c "An older Tracery line is in looknfeel.lua" "$dir/calls.txt"); n=$(evals)
+oldblock >> "$lnf"; cp "$lnf" "$dir/lnf-old"
+u0=$(grep -c "Tracery updated its line in looknfeel.lua" "$dir/calls.txt")
+tt service true >/dev/null; checked; settle 1.5
+check "an earlier release's line at start: updated by Tracery itself, the file before backed up, said once (round 4)" \
+  "$(ipc line state),$(cmp -s "$dir/lnf-old" "$home/xdg-state/tracery/backups/looknfeel.lua" && echo backup),$(grep -c 'if h then h:close(); dofile(f) end' "$lnf"),$(( $(grep -c "Tracery updated its line in looknfeel.lua" "$dir/calls.txt") - u0 ))" "ours,backup,0,1"
+check "...by a compare-and-swap (mv --exchange), not a plain rename" "$([ "$(grep -c 'mv --exchange' "$dir/calls.txt")" -ge 1 ] && echo exchanged)" "exchanged"
+check "...the rest of the file untouched, and the look handed to the new line" \
+  "$(head -c "$(stat -c %s "$dir/lnf-plain")" "$lnf" | cmp -s - "$dir/lnf-plain" && echo same),$([ "$(grep -c '{ key = "' "$lookfile")" -ge 1 ] && echo look)" "same,look"
+# With the state folder refused (its parent writable by every account here)
+# the copy goes to the private runtime folder instead, and the swap still
+# happens; with both refused, it happens without a copy (it's Tracery's own
+# earlier text, and leaving the unchecked loader is worse). Round 4.
+ipc line remove >/dev/null; tt service false >/dev/null; settle 1.2
+cp "$dir/lnf-old" "$lnf"; chmod 777 "$home/xdg-state"; u0=$(grep -c "Tracery updated its line in looknfeel.lua" "$dir/calls.txt")
 tt service true >/dev/null; settle 1.5
-check "an earlier release's line at start: recognised, said once, and handed no look (round 3)" \
-  "$(ipc line state),$(( $(grep -c "An older Tracery line is in looknfeel.lua" "$dir/calls.txt") - o0 )),$(grep -c 'hands no look' "$lookfile"),$(grep -c '{ key = "' "$lookfile")" "old,1,1,0"
-check "...the look applied all the same, by eval (an old line counts as no line)" "$([ $(( $(evals) - n )) -ge 1 ] && echo sent),$(st .state)" "sent,applied"
-check "...Update: this version's lines in its place, the file before it backed up, the look handed to the line again" \
-  "$(ipc line add),$(ipc line state),$(cmp -s "$dir/lnf-old" "$home/xdg-state/tracery/backups/looknfeel.lua" && echo backup),$(grep -c 'if h then h:close(); dofile(f) end' "$lnf"),$([ "$(grep -c '{ key = "' "$lookfile")" -ge 1 ] && echo look)" "updated,ours,backup,0,look"
+check "...the state folder refused: updated all the same, the copy in the runtime folder (until logout), said" \
+  "$(ipc line state),$(cmp -s "$dir/lnf-old" "$dir/run/tracery/looknfeel.lua.before" && echo copy),$(( $(grep -c "Tracery updated its line in looknfeel.lua" "$dir/calls.txt") - u0 )),$(grep "Tracery updated its line" "$dir/calls.txt" | tail -1 | grep -c 'runtime folder until you log out')" "ours,copy,1,1"
+tt service false >/dev/null; settle 1.2; chmod 700 "$home/xdg-state"
+# The save itself failing (looknfeel.lua read-only here): the old line
+# stays, said, the reason in the status, and it gets no look (the real one,
+# written first for the new line, is taken back).
+cp "$dir/lnf-old" "$lnf"; chmod 444 "$lnf"; f0=$(grep -c "Tracery couldn't replace it" "$dir/calls.txt"); n=$(evals)
+tt service true >/dev/null; settle 1.5
+check "...the save failing: the old line stays, said, the reason in the status, no look handed, the look applied by eval" \
+  "$(ipc line state),$(( $(grep -c "Tracery couldn't replace it" "$dir/calls.txt") - f0 )),$(ipc status | jq -r .startupLine | grep -c "couldn't be replaced"),$(grep -c 'its current startup line' "$lookfile"),$(grep -c '{ key = "' "$lookfile"),$([ $(( $(evals) - n )) -ge 1 ] && echo sent)" "old,1,1,1,0,sent"
+chmod 644 "$lnf"
+check "...put right, the panel's Update does it" "$(ipc line add),$(ipc line state),$(ipc status | jq -r .startupLine)" "updated,ours,"
+# Another program saving looknfeel.lua between Tracery's read and the swap:
+# that save comes back out of the exchange, is put back, and kept; the old
+# line stays (no look for it) and that's said (round 4).
+ipc line remove >/dev/null; tt service false >/dev/null; settle 1.2
+cp "$dir/lnf-old" "$lnf"; : > "$dir/mv-meddle"
+tt service true >/dev/null; settle 1.5
+check "...a save landing between Tracery's read and the swap: put back and kept, the old line left with no look, said" \
+  "$(tail -1 "$lnf"),$(grep -c 'if h then h:close(); dofile(f) end' "$lnf"),$(ipc status | jq -r .startupLine | grep -c 'that save was kept'),$(grep -c 'its current startup line' "$lookfile")" "-- saved meanwhile,1,1,1"
+check "...and the panel's Update then, keeping that save" "$(ipc line add),$(grep -c -- '-- saved meanwhile' "$lnf")" "updated,1"
+# No atomic exchange on the system: replaced the panel's way instead (read
+# again just before, then an atomic rename).
+ipc line remove >/dev/null; tt service false >/dev/null; settle 1.2
+cp "$dir/lnf-old" "$lnf"; : > "$dir/mv-noexchange"
+tt service true >/dev/null; settle 1.5; rm -f "$dir/mv-noexchange"
+check "...no atomic exchange here: replaced the panel's way" "$(ipc line state),$(grep -c 'if h then h:close(); dofile(f) end' "$lnf")" "ours,0"
+# An earlier release's line that turns up while Tracery runs (no check to
+# update it): the panel's Remove takes it out byte for byte.
 ipc line remove >/dev/null; cp "$dir/lnf-old" "$lnf"
 check "...or Remove: the file byte for byte as it was before the old lines" "$(ipc line state),$(ipc line remove),$(cmp -s "$dir/lnf-plain" "$lnf" && echo same)" "old,removed,same"
 cp "$dir/lnf-keep" "$lnf"; ipc line add >/dev/null; tt reloaded >/dev/null; settle 0.6
@@ -701,7 +753,8 @@ rm -f "$dir/config-errors"
 cp "$home/.config/hypr/looknfeel.lua" "$dir/lnf-ours"
 sed -i 's/^do local ok, err = pcall/-- &/' "$home/.config/hypr/looknfeel.lua"
 echo '["autostart.lua:2: something unrelated"]' > "$dir/config-errors"; n=$(evals)
-check "a block changed by hand reads as theirs" "$(ipc line state)" "theirs"
+check "a block changed by hand reads as theirs, and gets no look (round 4)" "$(ipc line state),$(cp "$cfg" "$dir/cfg-theirs"; printf '{"motion": {"moves": "spring", "open": "fade"}}\n' > "$cfg"; sleep 1.2; grep -c 'its current startup line' "$lookfile"),$(grep -c '{ key = "' "$lookfile")" "theirs,1,0"
+cp "$dir/cfg-theirs" "$cfg"; sleep 0.9; n=$(evals)
 tt reloaded >/dev/null; settle 0.6
 check "...no new record and an unrelated error listed: applied by eval, as with no line (R8-L3)" "$(( $(evals) - n )),$(st .state)" "1,applied"
 cp "$dir/lnf-ours" "$home/.config/hypr/looknfeel.lua"; rm -f "$dir/config-errors"
@@ -733,7 +786,6 @@ check "an open state folder (an earlier version's) is made private at start" "$(
 # open (FileView makes missing folders 0755). The token its check left is
 # gone, so it's checked again first, and a change asked for meanwhile is
 # refused (round 3).
-checked() { for _ in $(seq 50); do [ -e "$home/xdg-state/tracery/backups/.checked" ] && break; sleep 0.1; done; }
 rm -rf "$home/xdg-state/tracery"
 check "the state folder deleted mid-session: line add refused (the folder is checked again), looknfeel.lua untouched (round 3)" \
   "$(ipc line add | grep -c 'try again'),$(cmp -s "$dir/lnf-before" "$lnf" && echo same)" "1,same"
@@ -759,8 +811,10 @@ check "1.0.0's look.lua in the state folder is removed at start (round 3)" "$([ 
 tt service false >/dev/null; settle 1.2
 echo keep > "$dir/elsewhere-look"; ln -s "$dir/elsewhere-look" "$home/xdg-state/tracery/look.lua"
 tt service true >/dev/null; checked; settle 0.3
-check "...a link there is left, and what it points to untouched" "$([ -L "$home/xdg-state/tracery/look.lua" ] && echo link),$(cat "$dir/elsewhere-look")" "link,keep"
-rm -f "$home/xdg-state/tracery/look.lua"
+check "...a link there is removed too (the link itself), and what it pointed to untouched (round 4)" "$([ -e "$home/xdg-state/tracery/look.lua" ] || [ -L "$home/xdg-state/tracery/look.lua" ] && echo left || echo gone),$(cat "$dir/elsewhere-look")" "gone,keep"
+tt service false >/dev/null; settle 1.2; mkfifo "$home/xdg-state/tracery/look.lua"
+tt service true >/dev/null; checked; settle 0.3
+check "...a FIFO there removed too (1.0.0's line would wait on it forever)" "$([ -e "$home/xdg-state/tracery/look.lua" ] && echo left || echo gone)" "gone"
 # The state folder's parent: a setgid one (new folders in it inherit the
 # bit) doesn't make the folder fail its check for good; one others can
 # write to is refused (they could swap the folder); a linked one (a dotfile
@@ -940,6 +994,16 @@ tt service true >/dev/null; settle 1.5
 printf '{"motion": {"moves": "spring", "workspaces": "fade"}}\n' > "$cfg"; settle 0.9
 check "a runtime folder that isn't private: nothing applied, no look file written, said once" \
   "$(( $(evals) - n )),$(st .state),$({ cat "$lookfile" 2>/dev/null || echo absent; } | cmp -s "$dir/look-before" - && echo untouched),$(( $(grep -c "isn't private to you" "$dir/calls.txt") - r0 ))" "0,error,untouched,1"
+# (Here, with the runtime folder refused: an earlier release's line with
+# the state folder refused too is replaced without a copy, and that's said.
+# Round 4.)
+tt service false >/dev/null; settle 1.2; cp "$lnf" "$dir/lnf-around"; chmod 777 "$home/xdg-state"
+node -e 'const L=require(process.argv[1]); const fs=require("fs"); const t=fs.readFileSync(process.argv[2],"utf8"); fs.writeFileSync(process.argv[2], (L.state(t)==="ours" ? L.remove(t).text : t) + L.OLD_BLOCKS[1])' "$repo/src/StartupLine.js" "$lnf"
+u0=$(grep -c "Tracery updated its line in looknfeel.lua" "$dir/calls.txt")
+tt service true >/dev/null; settle 1.5
+check "an earlier release's line with both folders refused: updated without a copy, and that's said (round 4)" \
+  "$(grep -c 'if h then h:close(); dofile(f) end' "$lnf"),$(node -e 'const L=require(process.argv[1]); console.log(L.state(require("fs").readFileSync(process.argv[2],"utf8")))' "$repo/src/StartupLine.js" "$lnf"),$(grep "Tracery updated its line" "$dir/calls.txt" | tail -1 | grep -c 'No copy of the file could be kept')" "0,ours,1"
+chmod 700 "$home/xdg-state"; cp "$dir/lnf-around" "$lnf"
 tt service false >/dev/null; settle 1.2; chmod 700 "$dir/run"; mv "$dir/state-aside" "$dir/run/tracery/state"
 mv "$dir/run/tracery" "$dir/tracery-real"; chmod 755 "$dir/tracery-real"; ln -s "$dir/tracery-real" "$dir/run/tracery"; n=$(evals)
 tt service true >/dev/null; settle 1.5

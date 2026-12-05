@@ -10,9 +10,11 @@
 // Rule 2: Tracery never writes the user's Hyprland config, except this, and
 // only when the user presses the button (or runs `omarchy-shell tracery line
 // add`): one marked block, appended; "remove" takes out exactly that text,
-// so the file comes back byte for byte. A block someone changed is never
-// touched. looknfeel.lua loads before Omarchy's toggles, so the toggles still
-// win.
+// so the file comes back byte for byte. The one exception: an earlier
+// release's block, exactly as it was written, which the service replaces
+// with this one at start (it loads without checks). A block someone changed
+// is never touched. looknfeel.lua loads before Omarchy's toggles, so the
+// toggles still win.
 
 var BLOCK = "\n-- >>> tracery: load Tracery's look with Hyprland itself (Tracery's panel takes it out; without Tracery it does nothing and can be deleted) >>>\n"
   // Before loading anything: $XDG_RUNTIME_DIR, its tracery folder, this
@@ -32,9 +34,10 @@ var BLOCK = "\n-- >>> tracery: load Tracery's look with Hyprland itself (Tracery
 // The blocks earlier releases wrote, exactly as they wrote them (1.0.0,
 // 1.0.1): they load a look file without the checks above, so an update
 // that left them would keep an unchecked loader in Hyprland's config.
-// Recognised ("old"), so the panel can update or remove one; written only
-// on the button, as the block itself (rule 2). While one is in place the
-// service hands it no look (it writes look.lua empty of any look).
+// Recognised ("old"): the service replaces one with this version's block at
+// start, after a copy of the file (rule 2's one exception), and the panel
+// offers Update and Remove for one it couldn't replace. While one is in
+// place the service hands it no look (look.lua holds only a comment).
 var OLD_BLOCKS = [
   "\n-- >>> tracery: load Tracery's look with Hyprland itself (Tracery's panel takes it out; without Tracery it does nothing and can be deleted) >>>\ndo local ok, err = pcall(function() local s = os.getenv(\"XDG_STATE_HOME\"); if s == nil or s == \"\" then s = (os.getenv(\"HOME\") or \"\") .. \"/.local/state\" end; local f = s .. \"/tracery/look.lua\"; local h = io.open(f, \"r\"); if h then h:close(); dofile(f) end end); if not ok then print(\"tracery: \" .. tostring(err)) end end\n-- <<< tracery <<<\n",
   "\n-- >>> tracery: load Tracery's look with Hyprland itself (Tracery's panel takes it out; without Tracery it does nothing and can be deleted) >>>\ndo local ok, err = pcall(function() local r = os.getenv(\"XDG_RUNTIME_DIR\"); if r == nil or r == \"\" then return end; local g = (os.getenv(\"HYPRLAND_INSTANCE_SIGNATURE\") or \"\"):match(\"^[%w_]+$\"); local f = r .. \"/tracery\" .. (g and (\"/\" .. g) or \"\") .. \"/look.lua\"; local h = io.open(f, \"r\"); if h then h:close(); dofile(f) end end); if not ok then print(\"tracery: \" .. tostring(err)) end end\n-- <<< tracery <<<\n"

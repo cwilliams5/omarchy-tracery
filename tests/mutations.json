@@ -1246,7 +1246,7 @@
   {
     "name": "r11-line-save-failure-unreported",
     "file": "src/Service.qml",
-    "find": "    if (looknfeelFile.failed !== \"\") return \"not changed: \" + root.looknfeelPath + \" couldn't be saved (\" + looknfeelFile.failed + \")\"\n",
+    "find": "    if (looknfeelFile.failed !== \"\") {\n      root.writeLookFile(root.lastGoodLook)\n      return \"not changed: \" + root.looknfeelPath + \" couldn't be saved (\" + looknfeelFile.failed + \")\"\n    }\n",
     "replace": "",
     "why": "line add answers 'added' though looknfeel.lua couldn't be saved"
   },
@@ -1484,7 +1484,7 @@
   {
     "name": "r15-unverified-backup",
     "file": "src/Service.qml",
-    "find": "    if (backupView.failed === \"\") backupView.failed = root.readsBack(root.backupDir + \"/\" + name, text)\n",
+    "find": "    if (backupView.failed === \"\") backupView.failed = root.readsBack(path, text)\n",
     "replace": "",
     "why": "a backup that failed at its commit (FileView still says saved) lets the change go ahead"
   },
@@ -1743,16 +1743,16 @@
   {
     "name": "r18-old-line-handed-look",
     "file": "src/Service.qml",
-    "find": "    if (text && !lineChanging && root.startupLineState() === \"old\") text = root.lookForOldLine\n",
+    "find": "      if (line === \"old\" || line === \"theirs\" || line === \"unreadable\") text = root.lookForOtherLine\n",
     "replace": "",
     "why": "an earlier release's startup line, which checks nothing, keeps being handed the look"
   },
   {
     "name": "r18-old-line-unsaid",
     "file": "src/Service.qml",
-    "find": "    if (root.startupLineState() === \"old\")\n      root.notifyOnce(\"old-line\",",
-    "replace": "    if (false)\n      root.notifyOnce(\"old-line\",",
-    "why": "an earlier release's startup line left by an update isn't said"
+    "find": "    root.notifyOnce(\"old-line\",",
+    "replace": "    if (false) root.notifyOnce(\"old-line\",",
+    "why": "an earlier release's line that couldn't be updated isn't said"
   },
   {
     "name": "r18-state-dir-unresolved",
@@ -1771,16 +1771,9 @@
   {
     "name": "r18-stale-look-kept",
     "file": "src/Service.qml",
-    "find": "if [ -f \\\"$d/look.lua\\\" ] && [ ! -L \\\"$d/look.lua\\\" ]; then rm -f -- \\\"$d/look.lua\\\" || fail \\\"$1/look.lua couldn't be removed\\\"; fi; ",
+    "find": "if [ -L \\\"$d/look.lua\\\" ] || { [ -e \\\"$d/look.lua\\\" ] && [ ! -d \\\"$d/look.lua\\\" ]; }; then rm -f -- \\\"$d/look.lua\\\" || fail \\\"$1/look.lua couldn't be removed\\\"; fi; ",
     "replace": "",
     "why": "1.0.0's look.lua stays in the state folder, for its startup line to load"
-  },
-  {
-    "name": "r18-stale-look-link-removed",
-    "file": "src/Service.qml",
-    "find": "if [ -f \\\"$d/look.lua\\\" ] && [ ! -L \\\"$d/look.lua\\\" ]; then",
-    "replace": "if [ -e \\\"$d/look.lua\\\" ] || [ -L \\\"$d/look.lua\\\" ]; then",
-    "why": "a link at the state folder's look.lua is removed too (anything there, not only 1.0.0's regular file)"
   },
   {
     "name": "r18-panel-no-remove-old",
@@ -1788,5 +1781,82 @@
     "find": "                visible: root.lineState === \"old\"\n",
     "replace": "                visible: false\n",
     "why": "the panel offers no Remove for an earlier release's startup line"
+  },
+  {
+    "name": "r19-old-line-not-updated",
+    "file": "src/Service.qml",
+    "find": "  function updateOldLine() {\n",
+    "replace": "  function updateOldLine() {\n    return\n",
+    "why": "an earlier release's startup line, which loads without checks, is left in place after an update"
+  },
+  {
+    "name": "r19-update-unsaid",
+    "file": "src/Service.qml",
+    "find": "    root.notify(\"Tracery updated its line in looknfeel.lua\",",
+    "replace": "    if (false) root.notify(\"Tracery updated its line in looknfeel.lua\",",
+    "why": "Tracery changes looknfeel.lua at start without saying so"
+  },
+  {
+    "name": "r19-legacy-link-kept",
+    "file": "src/Service.qml",
+    "find": "if [ -L \\\"$d/look.lua\\\" ] || { [ -e \\\"$d/look.lua\\\" ] && [ ! -d \\\"$d/look.lua\\\" ]; }; then",
+    "replace": "if [ -f \\\"$d/look.lua\\\" ] && [ ! -L \\\"$d/look.lua\\\" ]; then",
+    "why": "a linked 1.0.0 look.lua stays in the state folder, and 1.0.0's startup line loads through it"
+  },
+  {
+    "name": "r19-old-why-unshown",
+    "file": "src/Service.qml",
+    "find": "        startupLine: root.oldLineWhy !== \"\" && root.startupLineState() === \"old\" ? \"an earlier release's line, not updated: \" + root.oldLineWhy : \"\",",
+    "replace": "        startupLine: \"\",",
+    "why": "why an earlier release's line couldn't be updated is said nowhere"
+  },
+  {
+    "name": "r20-theirs-handed-look",
+    "file": "src/Service.qml",
+    "find": "      if (line === \"old\" || line === \"theirs\" || line === \"unreadable\") text = root.lookForOtherLine",
+    "replace": "      if (line === \"old\") text = root.lookForOtherLine",
+    "why": "a Tracery block changed by hand (an earlier one with CRLF endings, say) still gets the look"
+  },
+  {
+    "name": "r20-update-needs-state-folder",
+    "file": "src/Service.qml",
+    "find": "    else if (root.runDirPrivate && root.writeCopy(",
+    "replace": "    else if (false && root.writeCopy(",
+    "why": "with the state folder refused, no copy goes to the private runtime folder"
+  },
+  {
+    "name": "r20-swap-no-compare",
+    "file": "src/Service.qml",
+    "find": "\"[ \\\"$(md5sum < \\\"$t\\\" | cut -c1-32)\\\" = \\\"$2\\\" ] && exit 0; \"",
+    "replace": "\"exit 0; \"",
+    "why": "the swap doesn't check what came out: a save landing between Tracery's read and the swap is lost"
+  },
+  {
+    "name": "r20-swap-no-putback",
+    "file": "src/Service.qml",
+    "find": "\"mv --exchange -- \\\"$t\\\" \\\"$f\\\"; exit 5\"",
+    "replace": "\"exit 5\"",
+    "why": "a save that landed before the swap is detected but not put back: it's lost"
+  },
+  {
+    "name": "r20-swap-ignores-readonly",
+    "file": "src/Service.qml",
+    "find": " && [ -w \\\"$f\\\" ] || exit 3; \"",
+    "replace": " || exit 3; \"",
+    "why": "the swap replaces a looknfeel.lua the user made read-only"
+  },
+  {
+    "name": "r20-fifo-kept",
+    "file": "src/Service.qml",
+    "find": "if [ -L \\\"$d/look.lua\\\" ] || { [ -e \\\"$d/look.lua\\\" ] && [ ! -d \\\"$d/look.lua\\\" ]; }; then",
+    "replace": "if [ -L \\\"$d/look.lua\\\" ] || [ -f \\\"$d/look.lua\\\" ]; then",
+    "why": "a FIFO at 1.0.0's look.lua stays, and 1.0.0's line waits on it forever"
+  },
+  {
+    "name": "r20-no-fallback",
+    "file": "src/Service.qml",
+    "find": "    if (code === 4) {",
+    "replace": "    if (false) {",
+    "why": "on a system without an atomic exchange, an earlier release's line is never replaced"
   }
 ]

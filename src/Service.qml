@@ -35,7 +35,7 @@ Item {
   property var shell: null
   property var manifest: null
 
-  readonly property string version: "1.0.3"
+  readonly property string version: "1.0.4"
   // Outside the plugin folder on purpose: Omarchy reloads a plugin whenever
   // anything in its folder changes, and an update replaces the folder.
   // An environment folder only when it's an absolute path, as the XDG spec
@@ -490,9 +490,10 @@ Item {
       + "rp=$(realpath -e -- \"$p\" 2>/dev/null) || fail \"$p isn't there\"; safe \"$rp\" || fail \"$why\"; d=\"$rp/$n\"; "
       + "priv \"$d\" || fail \"$1 is a link, isn't a folder of yours, or couldn't be made owner-only\"; "
       + "priv \"$d/backups\" || fail \"$1/backups is a link, isn't a folder of yours, or couldn't be made owner-only\"; "
-      // 1.0.0 kept look.lua here, and its startup line loads it: gone (a
-      // regular file only, never through a link).
-      + "if [ -f \"$d/look.lua\" ] && [ ! -L \"$d/look.lua\" ]; then rm -f -- \"$d/look.lua\" || fail \"$1/look.lua couldn't be removed\"; fi; "
+      // 1.0.0 kept look.lua here, and its startup line loads it: gone,
+      // whatever it is but a folder (a link: rm takes the link itself, never
+      // what it points to; a FIFO, which that line would wait on forever).
+      + "if [ -L \"$d/look.lua\" ] || { [ -e \"$d/look.lua\" ] && [ ! -d \"$d/look.lua\" ]; }; then rm -f -- \"$d/look.lua\" || fail \"$1/look.lua couldn't be removed\"; fi; "
       // The token of this check (this copy's), in backups/ (where the
       // writes go: deleting either folder takes it), read back before each
       // write there (stateFolderIntact).
@@ -536,6 +537,122 @@ Item {
     stateFolderWatchdog.stop()
     root.stateFolderWhy = ok ? "" : (lines[0].slice(0, 300) || "its check didn't finish")
     if (!ok) console.warn("tracery: no backups in " + root.stateDir + ": " + root.stateFolderWhy)
+    root.updateOldLine()
+  }
+  // An earlier release's startup line (left by an update) loads whatever
+  // its folder holds, without checks: Tracery replaces it itself (rule 2's
+  // one exception, decided with Cody, 2026-12-04), once both folder checks
+  // have settled. Replace only: exactly one of Tracery's own earlier
+  // blocks, swapped for this version's byte for byte; the rest of the file
+  // untouched; a block changed by hand is never touched. A copy of the file
+  // first: to the state folder's backups, or failing that the private
+  // runtime folder (cleared at logout); with neither, the swap still goes
+  // (it's Tracery's own earlier text, and Remove takes the new block out
+  // byte for byte), since leaving the unchecked loader is worse. The file
+  // read again just before it's replaced, the write read back; the new
+  // block gets the look only once it's in. A few tries per copy at most
+  // (each later folder check tries again).
+  property int oldLineTries: 0
+  // Why an earlier release's line couldn't be replaced, for the status.
+  property string oldLineWhy: ""
+  // Successful edits of the line, for the panel to show (an update made
+  // while it's open).
+  property int lineEdits: 0
+  function updateOldLine() {
+    if (!root.stateFolderDone || !root.runDirChecked || root.oldLineTries >= 3 || root.oldLineJob !== null) return
+    var text = root.readLooknfeel()
+    if (text === undefined || text === null || StartupLine.state(text) !== "old") return
+    root.oldLineTries++
+    var result = StartupLine.add(text)
+    if (!result.ok || !result.updated) return
+    var copied = ""
+    if (root.statePrivate && root.stateFolderIntact() && root.writeCopy(root.backupDir + "/looknfeel.lua", text) === "")
+      copied = "A copy of the file before is in Tracery's backups folder."
+    else if (root.runDirPrivate && root.writeCopy(root.runDir + "/looknfeel.lua.before", text) === "")
+      copied = "A copy of the file before is in Tracery's runtime folder until you log out."
+    else
+      copied = "No copy of the file could be kept (Tracery's folders couldn't be used); the lines replaced were its own earlier ones."
+    // look.lua keeps no look until the swap is in (the old line must never
+    // get one): the reload the swap sets off goes in by eval, and the new
+    // block has the look from the next.
+    root.oldLineJob = { text: text, newText: result.text, copied: copied }
+    var bytes = unescape(encodeURIComponent(result.text)).length
+    lineSwap.command = ["timeout", "5", "sh", "-c", root.lineSwapScript, "sh", root.looknfeelPath, Qt.md5(text), String(bytes)]
+    lineSwap.pending = result.text
+    lineSwap.stdinEnabled = true
+    lineSwap.running = true
+    lineSwapWatchdog.restart()
+  }
+  // The swap of an earlier release's line is a compare-and-swap on the live
+  // file, since it runs unasked, at start, when other programs may be
+  // saving it too: the new text is written beside looknfeel.lua (its real
+  // folder, links resolved; over stdin, never argv), exchanged with it
+  // atomically (mv --exchange: renameat2's RENAME_EXCHANGE), and what came
+  // out compared with what Tracery read (md5). A save that landed between
+  // the read and the exchange comes back out: it's exchanged back in, kept,
+  // and the update refused. Exit 0: swapped; 5: changed meanwhile, put
+  // back; 4: no atomic exchange here (an older coreutils, a filesystem
+  // without it): the panel's way instead (read again, then an atomic
+  // rename); 3: anything else (a file that isn't the user's own, regular
+  // and writable among them: a read-only one stays as it is, as the panel's
+  // way would leave it).
+  readonly property string lineSwapScript: "umask 077; f=$(realpath -e -- \"$1\") || exit 3; [ -f \"$f\" ] && [ -O \"$f\" ] && [ -w \"$f\" ] || exit 3; "
+    + "mv --help 2>/dev/null | grep -q -- --exchange || exit 4; "
+    + "t=$(mktemp -p \"$(dirname -- \"$f\")\" .tracery-looknfeel.XXXXXX) || exit 3; trap 'rm -f -- \"$t\"' EXIT; "
+    + "head -c \"$3\" > \"$t\" && [ \"$(stat -c %s -- \"$t\")\" = \"$3\" ] && chmod --reference=\"$f\" -- \"$t\" || exit 3; "
+    + "mv --exchange -- \"$t\" \"$f\" || exit 4; "
+    + "[ \"$(md5sum < \"$t\" | cut -c1-32)\" = \"$2\" ] && exit 0; "
+    + "mv --exchange -- \"$t\" \"$f\"; exit 5"
+  property var oldLineJob: null
+  Process {
+    id: lineSwap
+    property string pending: ""
+    stdinEnabled: true
+    onStarted: {
+      lineSwap.write(lineSwap.pending)
+      lineSwap.pending = ""
+      lineSwap.stdinEnabled = false
+    }
+    onExited: function(exitCode) { root.oldLineSwapped(exitCode) }
+  }
+  // A swap that can't start sends no "exited": settled as failed.
+  Timer {
+    id: lineSwapWatchdog
+    interval: 8000
+    onTriggered: root.oldLineSwapped(3)
+  }
+  function oldLineSwapped(code) {
+    var job = root.oldLineJob
+    if (job === null) return
+    root.oldLineJob = null
+    lineSwapWatchdog.stop()
+    var why = ""
+    if (code === 4) {
+      if (root.readLooknfeel() !== job.text) why = root.looknfeelPath + " changed while Tracery was updating it"
+      else {
+        looknfeelFile.failed = ""
+        looknfeelFile.setText(job.newText)
+        if (looknfeelFile.failed === "") looknfeelFile.failed = root.readsBack(root.looknfeelPath, job.newText)
+        if (looknfeelFile.failed !== "") why = root.looknfeelPath + " couldn't be saved (" + looknfeelFile.failed + ")"
+      }
+    }
+    else if (code === 5) why = root.looknfeelPath + " changed while Tracery was updating it (that save was kept)"
+    else if (code !== 0) why = root.looknfeelPath + " couldn't be replaced (exit " + code + ")"
+    else if (StartupLine.state(root.readLooknfeel()) !== "ours") why = root.looknfeelPath + " doesn't hold this version's line after the swap"
+    var text = job.text, copied = job.copied
+    var result = { text: job.newText }
+    if (why !== "") {
+      root.oldLineWhy = why
+      console.warn("tracery: couldn't replace an earlier release's startup line: " + why)
+      root.notifyOnce("old-line", "An older Tracery line is in looknfeel.lua", "It loads without this version's checks, and Tracery couldn't replace it (Tracery's panel, or omarchy-shell tracery status, says why). Tracery hands it no look; press Update under \"Load with Hyprland\".")
+      return
+    }
+    root.oldLineWhy = ""
+    root.lineAdded = result.text
+    root.lineEdits++
+    root.writeLookFile(root.lastGoodLook, true)
+    console.log("tracery: replaced an earlier release's startup line in " + root.looknfeelPath)
+    root.notify("Tracery updated its line in looknfeel.lua", "The line an earlier Tracery added loaded your look without checks; this version's is in its place. " + copied)
   }
   // The panel opening (where Add is pressed): a folder refused before is
   // checked again, so one put right meanwhile is used at once.
@@ -614,13 +731,17 @@ Item {
   // The look file for the last look Hyprland took: written after an
   // "ok", never before, so the line never reloads a look Hyprland refused.
   property string lastGoodLook: ""
-  // What look.lua holds while an earlier release's startup line is in
-  // looknfeel.lua: no look (that line loads without the checks), and why.
-  readonly property string lookForOldLine: "-- Tracery hands no look to an earlier release's startup line, which checks nothing before loading: press Update under Load with Hyprland in Tracery's panel.\n"
+  // What look.lua holds while looknfeel.lua has a Tracery block other than
+  // this version's exactly (an earlier release's, which checks nothing
+  // before loading, or one changed by hand): no look.
+  readonly property string lookForOtherLine: "-- Tracery hands its look only to its current startup line, exactly as it writes it.\n"
   // lineChanging: the line is being added, updated or removed (an earlier
   // release's goes either way).
   function writeLookFile(text, lineChanging) {
-    if (text && !lineChanging && root.startupLineState() === "old") text = root.lookForOldLine
+    if (text && !lineChanging) {
+      var line = root.startupLineState()
+      if (line === "old" || line === "theirs" || line === "unreadable") text = root.lookForOtherLine
+    }
     if (!text || text === root.lookWritten) return
     root.lookWritten = text
     // Its folder checked first (once): until then there's no look.lua for
@@ -679,16 +800,22 @@ Item {
       return "Tracery keeps no backups in " + root.stateDir + ": " + why + ". Fix that, then try again"
     }
     if (!root.stateFolderIntact()) return "Tracery's backup folder is being checked again; try again in a moment"
+    var failed = root.writeCopy(root.backupDir + "/" + name, text)
+    if (failed !== "") console.warn("tracery: couldn't keep a backup in " + root.backupDir + " (" + failed + ")")
+    return failed
+  }
+  // A copy of a file's text at path (in a folder already checked private),
+  // blocking and read back: "" when it's on disk, else why not.
+  function writeCopy(path, text) {
     backupView.failed = ""
-    root.freshPath(backupView, root.backupDir + "/" + name)
+    root.freshPath(backupView, path)
     // A view pointed afresh holds "", and FileView skips a write of the text
-    // it holds: a backup of an empty file (an empty looknfeel.lua) would
-    // never be written, and an older backup would stay in its place. So an
+    // it holds: a copy of an empty file (an empty looknfeel.lua) would
+    // never be written, and an older copy would stay in its place. So an
     // empty text goes in as one character first, then "".
     if (text === "") backupView.setText("\n")
     backupView.setText(text)
-    if (backupView.failed === "") backupView.failed = root.readsBack(root.backupDir + "/" + name, text)
-    if (backupView.failed !== "") console.warn("tracery: couldn't keep a backup in " + root.backupDir + " (" + backupView.failed + ")")
+    if (backupView.failed === "") backupView.failed = root.readsBack(path, text)
     return backupView.failed
   }
   // looknfeel.lua's text; null when there's none; undefined when it can't
@@ -717,16 +844,26 @@ Item {
     var kept = root.backup("looknfeel.lua", text)
     if (kept !== "") return "not changed: " + root.looknfeelPath + ": its backup couldn't be made (" + kept + ")"
     // The look file first (the last look Hyprland took), so the line finds
-    // it when Hyprland reloads on the save.
+    // it when Hyprland reloads on the save; put back as it was (no look for
+    // a block that isn't this version's) if the change doesn't go.
     root.writeLookFile(root.lastGoodLook, true)
     // Read again just before it's replaced: a save made since the first read
     // (an editor, a dotfiles tool, an Omarchy migration appending to the
-    // file) is never overwritten, nor missing from the backup.
-    if (root.readLooknfeel() !== text) return "not changed: " + root.looknfeelPath + " changed while Tracery was editing it; try again"
+    // file) is refused, not overwritten. (One landing in the instant between
+    // this read and the atomic rename below can still be lost.)
+    if (root.readLooknfeel() !== text) {
+      root.writeLookFile(root.lastGoodLook)
+      return "not changed: " + root.looknfeelPath + " changed while Tracery was editing it; try again"
+    }
     looknfeelFile.failed = ""
     looknfeelFile.setText(result.text)
     if (looknfeelFile.failed === "") looknfeelFile.failed = root.readsBack(root.looknfeelPath, result.text)
-    if (looknfeelFile.failed !== "") return "not changed: " + root.looknfeelPath + " couldn't be saved (" + looknfeelFile.failed + ")"
+    if (looknfeelFile.failed !== "") {
+      root.writeLookFile(root.lastGoodLook)
+      return "not changed: " + root.looknfeelPath + " couldn't be saved (" + looknfeelFile.failed + ")"
+    }
+    root.lineEdits++
+    root.oldLineWhy = ""
     console.log("tracery: " + (on ? "added" : "removed") + " the startup line in " + root.looknfeelPath)
     // Added: checked at Hyprland's next reload; if Hyprland then lists an
     // error in looknfeel.lua, that's said (lineAddedCheck).
@@ -1431,6 +1568,7 @@ Item {
     root.runDirPrivate = ok
     if (ok) root.runDirEverPrivate = true
     runDirWatchdog.stop()
+    root.updateOldLine()
     if (!ok) {
       root.runDirRefused(code)
       return
@@ -1503,7 +1641,8 @@ Item {
       var kept = root.backup("omarchy-menu.jsonc", text)
       if (kept !== "") return "not changed: " + root.menuPath + ": its backup couldn't be made (" + kept + ")"
     }
-    // Read again just before it's replaced (as for looknfeel.lua).
+    // Read again just before it's replaced (as for looknfeel.lua: a save
+    // since is refused; one in the instant before the rename can be lost).
     if (root.readMenu() !== text) return "not changed: " + root.menuPath + " changed while Tracery was editing it; try again"
     menuFile.failed = ""
     menuFile.setText(result.text)
@@ -1610,10 +1749,6 @@ Item {
     if (look !== null) root.seenEvents = look.events
     Registry.service = root
     root.markRunning()
-    // An earlier release's startup line, left by an update: said once (it
-    // gets no look until it's updated).
-    if (root.startupLineState() === "old")
-      root.notifyOnce("old-line", "An older Tracery line is in looknfeel.lua", "It loads without this version's checks, so Tracery hands it no look. Open Tracery and press Update under \"Load with Hyprland\" (or run omarchy-shell tracery line add).")
     // The state folder now, private, so a backup or a look's copy of one's
     // own settings never waits on it.
     root.checkStateFolder()
@@ -1631,6 +1766,8 @@ Item {
         version: root.version,
         state: root.applyState,
         status: root.statusText,
+        // Set only while an earlier release's startup line couldn't be updated.
+        startupLine: root.oldLineWhy !== "" && root.startupLineState() === "old" ? "an earlier release's line, not updated: " + root.oldLineWhy : "",
         settingsFile: root.settingsPath,
         settingsProblem: root.settingsProblem,
         notes: root.notes,
