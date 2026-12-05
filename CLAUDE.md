@@ -10,12 +10,12 @@ The reasons below matter as much as the rules.
 This file becomes public with the repo: no personal details, nothing about
 Cody's work setup.
 
-## Status (2026-12-03)
+## Status (2026-12-04)
 
 Public since 2026-12-02 (1.0.0); 1.0.1 (2026-12-03) carries the
-marketplace review's fixes and sealed tests; 1.0.2, built and not yet
-released, carries its second round and a pre-review's third (PLAN,
-"Open"). Built and tested, and
+marketplace review's fixes and sealed tests; 1.0.2 (2026-12-04) its
+second round and three pre-reviews' worth more (PLAN, "Open"), still
+under review (#16663). Built and tested, and
 installed on the maintainer's machine: phase A (its last step, A8, the first deploy, with Cody on
 2026-12-02), phase B's engine (border, glow
 colours, dim, floating overrides, shadow style, per-app rules, missing

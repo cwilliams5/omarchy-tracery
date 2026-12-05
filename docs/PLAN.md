@@ -6,12 +6,12 @@ How Tracery works is in CLAUDE.md. History is in git: the full development
 record (phases A to E, strict-review rounds 1 to 11, the redesign, the
 release review) is this file at 1.0.1, `git show v1.0.1:docs/PLAN.md`.
 
-## Status (2026-12-03)
+## Status (2026-12-04)
 
-1.0.1 is public and released, installed on the maintainer's machine, and
-under review on the Omarchy plugin marketplace (#16663). The reviewer's
-second round and a pre-review's third are fixed in 1.0.2, built and
-tested locally, not pushed: the release waits on Cody (below).
+1.0.2 is public and released (2026-12-04), installed on the maintainer's
+machine, and under review on the Omarchy plugin marketplace (#16663):
+the reviewer's second round, and the pre-reviews' rounds 3 to 5, are in
+it. Next: the reviewer's answer.
 
 ## Open
 
@@ -173,12 +173,11 @@ more beside them. Fixed (mutants `r16-*`):
   written either) is killed by round 5's write-only test; round 5's own
   and the repointed state-folder mutants were run on it and killed. The
   privacy scan and the marketplace's baseline (run locally) are clean.
-- [ ] 1.0.2 out, on Cody's go: push, the release (Cody approves the
-  notes), the issue's maintainer notes edited (re-runs the bot; it didn't
-  re-run after the round-1 edit), the reply drafted for Cody, Cody's
-  machine (update, restart the shell, swap the startup line again:
-  1.0.1's block reads as changed by hand; remove it byte for byte, then
-  `omarchy-shell tracery line add`, and re-add looknfeel.lua in dotfiles).
+- [x] 1.0.2 out (Cody's go, 2026-12-04): pushed, released, Cody's
+  machine updated (1.0.1 took its own line out before the update, 1.0.2
+  added its own; looknfeel.lua re-added in dotfiles), the issue's
+  maintainer notes edited (re-runs the bot).
+- [ ] The reply to the reviewer on #16663, posted on Cody's go.
 
 ### Later
 

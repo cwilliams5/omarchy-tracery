@@ -111,8 +111,8 @@ optionally:
   look after a reload, and Tracery stops emptying Hyprland's list of config
   errors (`hyprctl configerrors`) after one. Worth it if you or your tools
   check that list. Without Tracery the lines do nothing, and if Hyprland
-  reports an error in `looknfeel.lua` once they're in, Tracery takes them
-  out again.
+  reports an error in `looknfeel.lua` once they're in, Tracery says so,
+  with how to take them out.
 
 Hide the icon with the switch in its dropdown or the panel, not by dragging
 it off the bar: with `--enable`, Omarchy lists Tracery only through the
@@ -130,9 +130,11 @@ keeps only its own files: `~/.config/omarchy/tracery.json` (your settings),
 `~/.local/state/tracery/` (private to your account: copies of your files
 from before Tracery changed them) and a private folder in
 `$XDG_RUNTIME_DIR` (the look Hyprland loads, also for "Load with
-Hyprland"). It checks both folders are private before writing there, and
-writes nothing when they aren't. It edits `looknfeel.lua` and the
-Omarchy menu file only when you press their "Add" buttons (a marked block
+Hyprland"). It checks both folders are private before writing there (and
+again if one was deleted meanwhile), writes nothing when they aren't, and
+counts a write as done only once the file reads back as written. Turned
+off, it removes the files Hyprland would run. It edits `looknfeel.lua`
+and the Omarchy menu file only when you press their "Add" buttons (a marked block
 or one row, each after a backup, or not at all), and takes out exactly what
 it added. It never writes your other config, nor Omarchy's `shell.json`
 itself: `icon show` asks Omarchy to put the icon back on the bar if you
