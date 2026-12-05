@@ -166,8 +166,13 @@ more beside them. Fixed (mutants `r16-*`):
     keeps loading without the new checks, and 1.0.2 calls it changed by
     hand. Replacing those two exact blocks (about 25 lines) would reopen
     "No code for older startup lines".
-- [ ] The suites and the mutants on the result (`--all --confirm`), the
-  privacy scan.
+- [x] The suites and the mutants on the result: `tests/run` and the nested
+  suite (84) pass at 29dcca6; the full mutation pass (`--all --confirm`,
+  240) killed 239 at 40b4b16, and the one left (an unreadable
+  looknfeel.lua read as empty: its test used a file that couldn't be
+  written either) is killed by round 5's write-only test; round 5's own
+  and the repointed state-folder mutants were run on it and killed. The
+  privacy scan and the marketplace's baseline (run locally) are clean.
 - [ ] 1.0.2 out, on Cody's go: push, the release (Cody approves the
   notes), the issue's maintainer notes edited (re-runs the bot; it didn't
   re-run after the round-1 edit), the reply drafted for Cody, Cody's
