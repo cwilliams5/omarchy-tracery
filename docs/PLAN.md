@@ -8,10 +8,11 @@ release review) is this file at 1.0.1, `git show v1.0.1:docs/PLAN.md`.
 
 ## Status (2026-12-04)
 
-1.0.4 is public and released (2026-12-05), installed on the maintainer's
-machine, and under review on the Omarchy plugin marketplace (#16663): it
-answers the reviewer's fourth round (on 1.0.3, below). Next: the
-reviewer's answer.
+1.0.5 (2026-12-05) answers the reviewer's fifth round (on 1.0.4, below),
+under review on the Omarchy plugin marketplace (#16663). Next: the
+reviewer's answer. If round 6 lands on "Load with Hyprland" again, drop
+the feature (Cody, 2026-12-05): take out the line and the menu row, and
+turn the migration into a one-time removal of Tracery's own lines.
 
 ## Open
 
@@ -238,6 +239,39 @@ without checks, when the folder check fails or the legacy file is a link.
   stub after a failed swap, the panel refresh, the loop bound).
 - [x] 1.0.4 out (Cody's go), the issue edited, and one reply.
 
+### Marketplace review, round 5 (#16663, on 1ee3168, 2026-12-05)
+
+The reviewer confirmed the migration handles the normal path and removes
+linked legacy files, and found one Medium in the compare-and-swap's edges:
+a failed swap-back deleted the displaced save while saying it was kept;
+the fallback could still overwrite a save; the migration could run with
+no copy.
+
+- [x] Fixed, with a focused review of the swap after the first fix
+  (its notes kept outside the repo): the
+  file is checked against what Tracery read before anything is made; the
+  temp file is kept from the exchange on (the clean-up, which also runs
+  when `timeout` stops the script, never deletes it) and removed only
+  where its md5 shows Tracery's own text, on either side of the swap-back;
+  its path is printed first, tagged with the run's nonce. The service
+  decides from the disk (the line's state; what the temp file holds:
+  the file as it was, Tracery's text, or someone's save, kept and said
+  where), the exit only giving the reason; a copy of Tracery that finds
+  the line already replaced says nothing. No atomic exchange (`mv` without
+  `--exchange`/`--no-copy`, or a filesystem refusing it), no copy of the
+  file possible, or a file that doesn't round-trip through Qt (a
+  byte-order mark, text that isn't UTF-8): no change unasked, said; the
+  panel's Update and Remove refuse a file that doesn't round-trip, and
+  refuse while the automatic update runs. Tests (service): a save
+  mid-swap (put back, no file left); the swap-back failing (the save kept
+  where it's said to be, said); a second save during the swap-back (the
+  first back in, the second kept, said); the script stopped right after
+  the exchange (update in, the file before left where the status says);
+  a save before the check (left, no temp file); an mv without exchange;
+  a filesystem refusing it; a byte-order mark (left; the panel refuses);
+  both folders refused. Mutants `r21-*`, `r22-*`.
+- [ ] 1.0.5 out on Cody's go, the issue edited, and one reply.
+
 ### Later
 
 - [ ] C2: tune the shipped looks' values with Cody (shot as they are for
@@ -361,7 +395,10 @@ marketplace prediction; the round in brackets.
   rename: a save made before that read is refused, one in the instant
   between the read and the rename can be lost (QML can't wait for a
   process, so the compare-and-swap is kept for the automatic update,
-  which runs unasked at start). An atomic replace keeps the file's mode
+  which runs unasked at start; an editor's save works the same way).
+  Not covered by a mutant: the panel refusing while the automatic update
+  runs (a window of milliseconds), the run nonce, and a copy that finds
+  the line already replaced staying quiet (two copies at once). An atomic replace keeps the file's mode
   and follows a link to its target, but not ACLs or extra hard links
   (round 4 prediction).
 - Not covered by a mutant: the teardown's overall deadline, and the

@@ -115,7 +115,8 @@ optionally:
   with how to take them out. Added with Tracery 1.0.0 or 1.0.1? Those
   lines load without the checks newer ones make, so Tracery replaces them
   with its current ones the first time it starts (keeping a copy of the
-  file) and tells you.
+  file) and tells you. If it can't do that safely, it leaves them, says
+  why, and the panel's Update does it.
 
 Hide the icon with the switch in its dropdown or the panel, not by dragging
 it off the bar: with `--enable`, Omarchy lists Tracery only through the

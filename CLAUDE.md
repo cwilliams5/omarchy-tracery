@@ -15,8 +15,8 @@ Cody's work setup.
 Public since 2026-12-02 (1.0.0); 1.0.1 (2026-12-03) carries the
 marketplace review's fixes and sealed tests; 1.0.2 (2026-12-04) its
 second round and three pre-reviews' worth more, 1.0.3 (2026-12-04) its
-third round, 1.0.4 (2026-12-05) its fourth (PLAN, "Open"), still under
-review (#16663). Built and tested, and
+third round, 1.0.4 and 1.0.5 (2026-12-05) its fourth and fifth (PLAN,
+"Open"), still under review (#16663). Built and tested, and
 installed on the maintainer's machine: phase A (its last step, A8, the first deploy, with Cody on
 2026-12-02), phase B's engine (border, glow
 colours, dim, floating overrides, shadow style, per-app rules, missing
@@ -163,9 +163,9 @@ more" is built from it.
   - log prefix `tracery:`
   - Hyprland side: Lua global `tracery`; the optional startup line loads a
     generated file, `look.lua` in the runtime folder
-- Version: 1.0.4 (1.0.0, 2026-12-02, the first public release; 1.0.1,
-  2026-12-03; 1.0.2 and 1.0.3, 2026-12-04; 1.0.4, 2026-12-05; 0.1.0 during
-  development).
+- Version: 1.0.5 (1.0.0, 2026-12-02, the first public release; 1.0.1,
+  2026-12-03; 1.0.2 and 1.0.3, 2026-12-04; 1.0.4 and 1.0.5, 2026-12-05;
+  0.1.0 during development).
 - Branding: `branding/` (`python3 branding/build.py` regenerates it). See
   BRANDING.md for words to avoid in later renames.
 
@@ -581,16 +581,30 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   as "old", not as changed by hand. It loads whatever its folder holds,
   so Tracery replaces it itself once both folder checks have settled,
   and says so; the rest of the file is untouched (rule 2's one
-  exception). A copy of the file first: the state folder's backups, else
-  the private runtime folder (cleared at logout), else none (said: it's
-  Tracery's own earlier text, and leaving the unchecked loader is worse).
+  exception). A copy of the file first (the state folder's backups, else
+  the private runtime folder, cleared at logout), or no change unasked.
   Because it runs unasked, at start, the swap is a compare-and-swap: the
-  new text is written beside the file (its real folder; over stdin), then
-  `mv --exchange` (renameat2 `RENAME_EXCHANGE`) swaps them atomically and
-  what came out is compared with what Tracery read; a save that landed in
-  between is exchanged back in, kept, and the update refused. Without an
-  atomic exchange (coreutils before 9.5, or a filesystem without it), the
-  panel's way: read again, then an atomic rename. A read-only file is left.
+  file is checked (md5) against what Tracery read, the new text is
+  written beside it (its real folder; over stdin; checked by md5), then
+  `mv -T --no-copy --exchange` (renameat2 `RENAME_EXCHANGE`) swaps them
+  atomically and what came out is compared with what Tracery read; a
+  save that landed in between is exchanged back in. The temp file's path
+  is printed first (tagged with the run's nonce), and from the exchange
+  on it's removed only where its md5 shows Tracery's own text: never by
+  the clean-up, which also runs when `timeout` stops the script. The
+  service then decides from the disk (the line's state, and what the
+  temp file holds if it's still there: the file as it was, Tracery's own
+  text, or someone's save, kept and said where), the exit code only
+  giving the reason. Without an atomic exchange (an mv before coreutils
+  9.5, a filesystem refusing it), or a file Tracery can't write back byte
+  for byte (a byte-order mark, text that isn't UTF-8: Qt changes them on
+  reading), no change unasked: said, and the panel's Update does it (the
+  panel's buttons refuse a file that doesn't round-trip). A read-only
+  file is left. (The marketplace review's round 5, and a review after it:
+  a first version fell back to a plain rename, swapped without a copy,
+  deleted a displaced save whose swap-back failed, checked the swap-back
+  on one side only, and let its clean-up delete what the exchange moved
+  out when the script was stopped.)
   When it can't be replaced, that's said with the reason (`status`'s
   `startupLine`, the panel), later folder checks try again (three tries a
   copy), and meanwhile look.lua holds no look. **look.lua holds the look
@@ -863,7 +877,8 @@ Qt 6.12, 2026-11-24.
 - **`mv --exchange`** (coreutils 9.5 and later; Arch has 9.12) swaps two
   paths atomically (renameat2's `RENAME_EXCHANGE`), on filesystems that
   support it (ext4, btrfs, xfs, tmpfs): the compare-and-swap of the
-  automatic line update. QML can't wait for a process, so the panel's own
+  automatic line update; `--no-copy` keeps a later mv from doing it by
+  copying, `-T` from moving into a folder. QML can't wait for a process, so the panel's own
   edits, which answer at once, use a re-read and QSaveFile's rename.
 - **`stat -c %F` is translated** (`LANGUAGE=de` prints "Verzeichnis"):
   file types come from the raw mode (`%f`).
