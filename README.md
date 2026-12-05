@@ -112,7 +112,9 @@ optionally:
   errors (`hyprctl configerrors`) after one. Worth it if you or your tools
   check that list. Without Tracery the lines do nothing, and if Hyprland
   reports an error in `looknfeel.lua` once they're in, Tracery says so,
-  with how to take them out.
+  with how to take them out. Added with Tracery 1.0.0 or 1.0.1? Those
+  lines load without the checks newer ones make: the panel offers
+  "Update" for them, and Tracery hands them no look meanwhile.
 
 Hide the icon with the switch in its dropdown or the panel, not by dragging
 it off the bar: with `--enable`, Omarchy lists Tracery only through the

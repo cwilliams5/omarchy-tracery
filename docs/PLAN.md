@@ -8,10 +8,10 @@ release review) is this file at 1.0.1, `git show v1.0.1:docs/PLAN.md`.
 
 ## Status (2026-12-04)
 
-1.0.2 is public and released (2026-12-04), installed on the maintainer's
-machine, and under review on the Omarchy plugin marketplace (#16663):
-the reviewer's second round, and the pre-reviews' rounds 3 to 5, are in
-it. Next: the reviewer's answer.
+1.0.3 is public and released (2026-12-04), installed on the maintainer's
+machine, and under review on the Omarchy plugin marketplace (#16663): it
+answers the reviewer's third round (on 1.0.2, below). Next: the
+reviewer's answer.
 
 ## Open
 
@@ -177,7 +177,37 @@ more beside them. Fixed (mutants `r16-*`):
   machine updated (1.0.1 took its own line out before the update, 1.0.2
   added its own; looknfeel.lua re-added in dotfiles), the issue's
   maintainer notes edited (re-runs the bot).
-- [ ] The reply to the reviewer on #16663, posted on Cody's go.
+- [x] The reply to round 2: superseded (the reviewer read 0384f56 within
+  a minute of the issue edit and answered with round 3; one reply covers
+  both, below).
+
+### Marketplace review, round 3 (#16663, on 0384f56, 2026-12-04)
+
+The reviewer confirmed round 2 fixed (the new block checks before loading;
+setup rejects links before chmod) and found two Mediums (Cody: fix both):
+
+- [x] An update left an earlier release's startup block in looknfeel.lua,
+  read as changed by hand, so the panel could neither replace nor remove
+  it and Hyprland kept running the unchecked loader. Fixed: 1.0.0's and
+  1.0.1's blocks recognised exactly ("old"); Update puts this version's in
+  place (after the backup), Remove takes it out byte for byte; while one
+  is there, look.lua holds no look (a fixed comment) and the look applies
+  by eval, as without a line; said once at start; 1.0.0's look.lua in the
+  state folder removed (a regular file, never through a link). Tests:
+  node (each block: old, updated in place, removed byte for byte; mixes
+  left alone), service (at start: said, no look handed, applied by eval;
+  Update, Remove; 1.0.0's file gone, a link there left), panel (Update and
+  Remove shown). Mutants `r18-old-*`, `r18-stale-look-*`,
+  `r18-panel-no-remove-old`.
+- [x] The state step checked the resolved parent but made and chmodded
+  through the path as given. Fixed: resolved once, checked, and every
+  later step (making, chmodding, the token, the stale look.lua) in the
+  resolved folder, which the step prints; the backups are written there
+  too. Test: the link re-pointed after the check (the backup goes to the
+  folder checked; nothing made at the new target). Mutants
+  `r18-state-dir-unresolved`, `r18-backup-dir-unresolved`.
+- [ ] 1.0.3 out on Cody's go (push, release, his machine, the issue
+  edited), and one reply covering rounds 2 and 3, posted on his go.
 
 ### Later
 
@@ -220,9 +250,11 @@ more beside them. Fixed (mutants `r16-*`):
   "notify instead"): an error after the line went in is said; the user
   presses Remove. A compare-then-write on live config could overwrite a
   save made in between.
-- **No code for older startup lines** (Cody, 2026-12-03: "this is our 1.0
-  and we aren't in the marketplace"): an earlier block reads as changed by
-  hand, and the release notes say how to swap it.
+- **Earlier releases' startup lines are recognised exactly** (1.0.0's and
+  1.0.1's blocks, `OLD_BLOCKS`), handed no look, said once, and offered
+  Update and Remove in the panel; written only on the button. (Reverses
+  2026-12-03's "no code for older startup lines" after the reviewer's
+  round 3; Cody agreed, 2026-12-04.) A changed one is still someone's own.
 - **Floating dimming** goes by workspace one way and by the window the
   other; the panel and README say so rather than change it (Cody,
   2026-12-02).

@@ -14,8 +14,8 @@ Cody's work setup.
 
 Public since 2026-12-02 (1.0.0); 1.0.1 (2026-12-03) carries the
 marketplace review's fixes and sealed tests; 1.0.2 (2026-12-04) its
-second round and three pre-reviews' worth more (PLAN, "Open"), still
-under review (#16663). Built and tested, and
+second round and three pre-reviews' worth more, 1.0.3 (2026-12-04) its
+third round (PLAN, "Open"), still under review (#16663). Built and tested, and
 installed on the maintainer's machine: phase A (its last step, A8, the first deploy, with Cody on
 2026-12-02), phase B's engine (border, glow
 colours, dim, floating overrides, shadow style, per-app rules, missing
@@ -162,8 +162,8 @@ more" is built from it.
   - log prefix `tracery:`
   - Hyprland side: Lua global `tracery`; the optional startup line loads a
     generated file, `look.lua` in the runtime folder
-- Version: 1.0.2 (1.0.0, 2026-12-02, the first public release; 1.0.1,
-  2026-12-03; 0.1.0 during development).
+- Version: 1.0.3 (1.0.0, 2026-12-02, the first public release; 1.0.1,
+  2026-12-03; 1.0.2 and 1.0.3, 2026-12-04; 0.1.0 during development).
 - Branding: `branding/` (`python3 branding/build.py` regenerates it). See
   BRANDING.md for words to avoid in later renames.
 
@@ -570,6 +570,15 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   could overwrite a save made in between). `StartupLine.js` refuses a file
   whose last statement contains the word `return` at all (a `return` hidden
   in a string can still slip past: the check after the reload says so).
+  **An earlier release's block** (1.0.0's or 1.0.1's, exactly:
+  `StartupLine.OLD_BLOCKS`; they load without this version's checks) reads
+  as "old", not as changed by hand: the panel offers Update (this
+  version's block in its place, after the backup) and Remove (byte for
+  byte); while one is there, look.lua holds no look (a fixed comment), the
+  look goes in by eval after each reload as without a line, and that's
+  said once at start. Never written without the button. 1.0.0 kept its
+  look.lua in the state folder: the state step removes it (a regular file
+  only).
 - **Notices said once** are remembered in `Registry.js` (a `.pragma
   library`, one per shell), not in the service: Omarchy remakes every
   plugin's service whenever any plugin folder changes, and a notice kept
@@ -623,7 +632,11 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   the user's own or root's and never writable by every account (sticky
   ones excepted), checked before anything is made in it (a missing parent
   is made, one level, only when its own parent passes) (one `sh` under
-  `timeout`, and a deadline). Group-writable is fine when the group is
+  `timeout`, and a deadline). Everything after the check (making,
+  chmodding, the token, removing 1.0.0's look.lua) happens in the
+  resolved folder, which the step prints; the backups are written there
+  too (`stateDirResolved`), never through the path as given (the
+  reviewer's round 3: a link re-pointed after the check). Group-writable is fine when the group is
   the user's own private group (named after the user, no other members:
   Arch's default, so a umask of 002 works), refused when it's shared.
   (A first version checked every folder up to `/` and refused any group
