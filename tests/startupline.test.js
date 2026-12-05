@@ -434,3 +434,26 @@ test("two copies of the block are someone's own: line add and remove leave them 
 test("the block says it can be deleted by hand once Tracery is gone (R8-L5)", () => {
   assert.match(L.BLOCK.split("\n")[1], /without Tracery it does nothing and can be deleted/)
 })
+
+test("an earlier release's block (1.0.0's, 1.0.1's) is recognised: Update puts this version's in its place, Remove takes it out byte for byte (review round 3)", () => {
+  assert.strictEqual(L.OLD_BLOCKS.length, 2)
+  for (const base of ["", "hl.config({})\n", fs.readFileSync("/usr/share/omarchy/config/hypr/looknfeel.lua", "utf8")]) {
+    for (const old of L.OLD_BLOCKS) {
+      const text = base + old
+      assert.strictEqual(L.state(text), "old")
+      const updated = L.add(text)
+      assert.deepStrictEqual([updated.ok, updated.changed, updated.updated], [true, true, true])
+      assert.strictEqual(updated.text, base + L.BLOCK, "in its place")
+      assert.strictEqual(L.state(updated.text), "ours")
+      assert.strictEqual(L.remove(text).text, base, "removed byte for byte")
+    }
+  }
+  // Two blocks, an old one beside this version's, or an old one changed by
+  // hand: someone's own, left alone.
+  const old = L.OLD_BLOCKS[1]
+  for (const text of ["x\n" + old + old, "x\n" + old + L.BLOCK, "x\n" + old.replace("dofile(f)", "dofile(f) ")]) {
+    assert.strictEqual(L.state(text), "theirs", JSON.stringify(text.slice(0, 40)))
+    assert.strictEqual(L.add(text).ok, false)
+    assert.strictEqual(L.remove(text).ok, false)
+  }
+})

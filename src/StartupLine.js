@@ -29,6 +29,17 @@ var BLOCK = "\n-- >>> tracery: load Tracery's look with Hyprland itself (Tracery
   + "do local ok, err = pcall(function() local r = os.getenv(\"XDG_RUNTIME_DIR\"); if r == nil or not r:match(\"^/[%w/_.-]+$\") then return end; local g = (os.getenv(\"HYPRLAND_INSTANCE_SIGNATURE\") or \"\"):match(\"^[%w_]+$\"); local f = r .. \"/tracery\" .. (g and (\"/\" .. g) or \"\") .. \"/look.lua\"; if not os.rename(f, f) then return end; local h = io.open(\"/proc/self/status\", \"r\"); if not h then return end; local uid = h:read(\"a\"):match(\"\\nUid:%s+(%d+)\"); h:close(); local p = io.popen(g and \"timeout 2 stat -c '%f %u' -- \\\"$XDG_RUNTIME_DIR\\\" \\\"$XDG_RUNTIME_DIR/tracery\\\" \\\"$XDG_RUNTIME_DIR/tracery/$HYPRLAND_INSTANCE_SIGNATURE\\\" \\\"$XDG_RUNTIME_DIR/tracery/$HYPRLAND_INSTANCE_SIGNATURE/look.lua\\\" 2>/dev/null\" or \"timeout 2 stat -c '%f %u' -- \\\"$XDG_RUNTIME_DIR\\\" \\\"$XDG_RUNTIME_DIR/tracery\\\" \\\"$XDG_RUNTIME_DIR/tracery\\\" \\\"$XDG_RUNTIME_DIR/tracery/look.lua\\\" 2>/dev/null\"); if not p then return end; local out = p:read(\"a\"); p:close(); local n = 0; for line in out:gmatch(\"[^\\n]+\") do n = n + 1; local hex, u = line:match(\"^(%x+) (%d+)$\"); if not hex or u ~= uid then return end; local mode = tonumber(hex, 16); local kind, perm = mode & 0xF000, mode & 0x1FF; if n < 4 then if kind ~= 0x4000 or perm ~= 0x1C0 then return end elseif kind ~= 0x8000 or (perm & 0x12) ~= 0 then return end end; if n == 4 and uid then dofile(f) end end); if not ok then print(\"tracery: \" .. tostring(err)) end end"
   + "\n-- <<< tracery <<<\n"
 
+// The blocks earlier releases wrote, exactly as they wrote them (1.0.0,
+// 1.0.1): they load a look file without the checks above, so an update
+// that left them would keep an unchecked loader in Hyprland's config.
+// Recognised ("old"), so the panel can update or remove one; written only
+// on the button, as the block itself (rule 2). While one is in place the
+// service hands it no look (it writes look.lua empty of any look).
+var OLD_BLOCKS = [
+  "\n-- >>> tracery: load Tracery's look with Hyprland itself (Tracery's panel takes it out; without Tracery it does nothing and can be deleted) >>>\ndo local ok, err = pcall(function() local s = os.getenv(\"XDG_STATE_HOME\"); if s == nil or s == \"\" then s = (os.getenv(\"HOME\") or \"\") .. \"/.local/state\" end; local f = s .. \"/tracery/look.lua\"; local h = io.open(f, \"r\"); if h then h:close(); dofile(f) end end); if not ok then print(\"tracery: \" .. tostring(err)) end end\n-- <<< tracery <<<\n",
+  "\n-- >>> tracery: load Tracery's look with Hyprland itself (Tracery's panel takes it out; without Tracery it does nothing and can be deleted) >>>\ndo local ok, err = pcall(function() local r = os.getenv(\"XDG_RUNTIME_DIR\"); if r == nil or r == \"\" then return end; local g = (os.getenv(\"HYPRLAND_INSTANCE_SIGNATURE\") or \"\"):match(\"^[%w_]+$\"); local f = r .. \"/tracery\" .. (g and (\"/\" .. g) or \"\") .. \"/look.lua\"; local h = io.open(f, \"r\"); if h then h:close(); dofile(f) end end); if not ok then print(\"tracery: \" .. tostring(err)) end end\n-- <<< tracery <<<\n"
+]
+
 var START = "-- >>> tracery:"
 var END = "-- <<< tracery <<<"
 
@@ -36,14 +47,25 @@ function count(text, part) {
   return String(text).split(part).length - 1
 }
 
-// "ours" (the block exactly as Tracery wrote it), "theirs" (Tracery's
-// markers, but the block changed), or "none".
+// "ours" (the block exactly as this version writes it), "old" (exactly
+// one block an earlier release wrote), "theirs" (Tracery's markers, but
+// the block changed, or more than one), or "none".
 function state(text) {
   if (text === null || text === undefined) return "none"
   text = String(text)
-  if (count(text, BLOCK) === 1) return "ours"
-  if (text.indexOf(START) >= 0 || text.indexOf(END) >= 0) return "theirs"
+  var marked = count(text, START)
+  if (marked === 1 && count(text, END) === 1 && count(text, BLOCK) === 1) return "ours"
+  if (marked === 1 && count(text, END) === 1 && oldBlock(text) !== null) return "old"
+  if (marked > 0 || text.indexOf(END) >= 0) return "theirs"
   return "none"
+}
+
+// The earlier release's block in text, when there's exactly one; else null.
+function oldBlock(text) {
+  for (var i = 0; i < OLD_BLOCKS.length; i++) {
+    if (count(text, OLD_BLOCKS[i]) === 1) return OLD_BLOCKS[i]
+  }
+  return null
 }
 
 // text: looknfeel.lua's contents, or null when there's none. Returns
@@ -86,6 +108,8 @@ function endsInReturn(text) {
 function add(text) {
   var now = state(text)
   if (now === "ours") return { ok: true, changed: false, text: String(text) }
+  // An earlier release's block: this version's block in its place.
+  if (now === "old") return { ok: true, changed: true, updated: true, text: String(text).replace(oldBlock(String(text)), BLOCK) }
   if (now === "theirs") return { ok: false, why: "it has a Tracery block that was changed since; leaving it alone" }
   if (text !== null && text !== undefined && endsInReturn(text)) {
     return { ok: false, why: "it ends with a return; add Tracery's lines by hand just before it (omarchy-shell tracery line text prints them)" }
@@ -97,9 +121,10 @@ function remove(text) {
   var now = state(text)
   if (now === "none") return { ok: true, changed: false, text: text }
   if (now === "theirs") return { ok: false, why: "its Tracery block was changed since; leaving it alone" }
+  if (now === "old") return { ok: true, changed: true, text: String(text).replace(oldBlock(String(text)), "") }
   return { ok: true, changed: true, text: String(text).replace(BLOCK, "") }
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { BLOCK: BLOCK, state: state, add: add, remove: remove }
+  module.exports = { BLOCK: BLOCK, OLD_BLOCKS: OLD_BLOCKS, state: state, add: add, remove: remove }
 }

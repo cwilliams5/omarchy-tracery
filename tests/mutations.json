@@ -937,7 +937,7 @@
   {
     "name": "r8-two-blocks-ours",
     "file": "src/StartupLine.js",
-    "find": "  if (count(text, BLOCK) === 1) return \"ours\"\n",
+    "find": "  if (marked === 1 && count(text, END) === 1 && count(text, BLOCK) === 1) return \"ours\"\n",
     "replace": "  if (count(text, BLOCK) >= 1) return \"ours\"\n",
     "why": "two copies of the block are taken for Tracery's own"
   },
@@ -1337,8 +1337,8 @@
   {
     "name": "r11b-line-reads-state",
     "file": "src/StartupLine.js",
-    "find": "local f = r .. \\\"/tracery\\\" .. (g and (\\\"/\\\" .. g) or \\\"\\\") .. \\\"/look.lua\\\";",
-    "replace": "local f = (os.getenv(\\\"XDG_STATE_HOME\\\") or \\\"\\\") .. \\\"/tracery/look.lua\\\";",
+    "find": "local f = r .. \\\"/tracery\\\" .. (g and (\\\"/\\\" .. g) or \\\"\\\") .. \\\"/look.lua\\\"; if not os.rename(f, f)",
+    "replace": "local f = (os.getenv(\\\"XDG_STATE_HOME\\\") or \\\"\\\") .. \\\"/tracery/look.lua\\\"; if not os.rename(f, f)",
     "why": "the startup line runs a look file from the state folder, not the private runtime folder"
   },
   {
@@ -1589,8 +1589,8 @@
   {
     "name": "r15-state-parent-unchecked",
     "file": "src/Service.qml",
-    "find": "      + \"safe \\\"$p\\\" || fail \\\"$why\\\"; \"\n",
-    "replace": "",
+    "find": "safe \\\"$rp\\\" || fail \\\"$why\\\"; d=",
+    "replace": "d=",
     "why": "a state folder whose parent others can write to is trusted with backups (they could swap the folder)"
   },
   {
@@ -1631,15 +1631,15 @@
   {
     "name": "r16-state-parent-mkdir-p",
     "file": "src/Service.qml",
-    "find": "\"p=$(dirname -- \\\"$1\\\"); if [ ! -e \\\"$p\\\" ] && [ ! -L \\\"$p\\\" ]; then safe \\\"$(dirname -- \\\"$p\\\")\\\" || fail \\\"$why\\\"; mkdir -m 700 -- \\\"$p\\\" || fail \\\"$p couldn't be made\\\"; fi; \"",
-    "replace": "\"p=$(dirname -- \\\"$1\\\"); [ -d \\\"$p\\\" ] || mkdir -p -- \\\"$p\\\" || exit 3; \"",
+    "find": "\"p=$(dirname -- \\\"$1\\\"); n=$(basename -- \\\"$1\\\"); if [ ! -e \\\"$p\\\" ] && [ ! -L \\\"$p\\\" ]; then q=$(realpath -e -- \\\"$(dirname -- \\\"$p\\\")\\\" 2>/dev/null) || fail \\\"$(dirname -- \\\"$p\\\") isn't there\\\"; safe \\\"$q\\\" || fail \\\"$why\\\"; mkdir -m 700 -- \\\"$q/$(basename -- \\\"$p\\\")\\\" || fail \\\"$p couldn't be made\\\"; fi; \"",
+    "replace": "\"p=$(dirname -- \\\"$1\\\"); n=$(basename -- \\\"$1\\\"); [ -d \\\"$p\\\" ] || mkdir -p -- \\\"$p\\\" || exit 3; \"",
     "why": "a missing state parent is made (mkdir -p) before anything above it is checked"
   },
   {
     "name": "r16-state-parent-last-only",
     "file": "src/Service.qml",
-    "find": "      + \"safe \\\"$p\\\" || fail \\\"$why\\\"; \"\n",
-    "replace": "      + \"[ -O \\\"$p\\\" ] && m=$(stat -L -c %a -- \\\"$p\\\") && [ $((0$m & 022)) -eq 0 ] || fail \\\"refused\\\"; \"\n",
+    "find": "safe \\\"$rp\\\" || fail \\\"$why\\\"; d=",
+    "replace": "[ -O \\\"$rp\\\" ] && m=$(stat -L -c %a -- \\\"$rp\\\") && [ $((0$m & 022)) -eq 0 ] || fail refused; d=",
     "why": "only the state parent itself is checked: one linked into a folder others can write to passes"
   },
   {
@@ -1718,5 +1718,75 @@
     "find": "    if (root.stateFolderDone && !root.statePrivate) root.recheckStateFolder()\n",
     "replace": "",
     "why": "a state folder put right is still refused at the first press after the panel opens"
+  },
+  {
+    "name": "r18-old-line-unrecognised",
+    "file": "src/StartupLine.js",
+    "find": "  if (marked === 1 && count(text, END) === 1 && oldBlock(text) !== null) return \"old\"\n",
+    "replace": "",
+    "why": "an earlier release's startup line reads as changed by hand: the panel can neither update nor remove it, and its unchecked loader stays"
+  },
+  {
+    "name": "r18-old-update-appends",
+    "file": "src/StartupLine.js",
+    "find": "  if (now === \"old\") return { ok: true, changed: true, updated: true, text: String(text).replace(oldBlock(String(text)), BLOCK) }\n",
+    "replace": "",
+    "why": "Update on an earlier release's line appends this version's beside it, leaving the unchecked loader"
+  },
+  {
+    "name": "r18-old-remove-leaves-it",
+    "file": "src/StartupLine.js",
+    "find": "  if (now === \"old\") return { ok: true, changed: true, text: String(text).replace(oldBlock(String(text)), \"\") }\n",
+    "replace": "",
+    "why": "Remove on an earlier release's line leaves it in place"
+  },
+  {
+    "name": "r18-old-line-handed-look",
+    "file": "src/Service.qml",
+    "find": "    if (text && !lineChanging && root.startupLineState() === \"old\") text = root.lookForOldLine\n",
+    "replace": "",
+    "why": "an earlier release's startup line, which checks nothing, keeps being handed the look"
+  },
+  {
+    "name": "r18-old-line-unsaid",
+    "file": "src/Service.qml",
+    "find": "    if (root.startupLineState() === \"old\")\n      root.notifyOnce(\"old-line\",",
+    "replace": "    if (false)\n      root.notifyOnce(\"old-line\",",
+    "why": "an earlier release's startup line left by an update isn't said"
+  },
+  {
+    "name": "r18-state-dir-unresolved",
+    "file": "src/Service.qml",
+    "find": "d=\\\"$rp/$n\\\"; ",
+    "replace": "d=\\\"$1\\\"; ",
+    "why": "after the check, the state step works through the path as given: a link re-pointed meanwhile takes it elsewhere"
+  },
+  {
+    "name": "r18-backup-dir-unresolved",
+    "file": "src/Service.qml",
+    "find": "  readonly property string backupDir: (root.stateDirResolved || root.stateDir) + \"/backups\"",
+    "replace": "  readonly property string backupDir: root.stateDir + \"/backups\"",
+    "why": "backups are written through the path as given, not the folder that was checked"
+  },
+  {
+    "name": "r18-stale-look-kept",
+    "file": "src/Service.qml",
+    "find": "if [ -f \\\"$d/look.lua\\\" ] && [ ! -L \\\"$d/look.lua\\\" ]; then rm -f -- \\\"$d/look.lua\\\" || fail \\\"$1/look.lua couldn't be removed\\\"; fi; ",
+    "replace": "",
+    "why": "1.0.0's look.lua stays in the state folder, for its startup line to load"
+  },
+  {
+    "name": "r18-stale-look-link-removed",
+    "file": "src/Service.qml",
+    "find": "if [ -f \\\"$d/look.lua\\\" ] && [ ! -L \\\"$d/look.lua\\\" ]; then",
+    "replace": "if [ -e \\\"$d/look.lua\\\" ] || [ -L \\\"$d/look.lua\\\" ]; then",
+    "why": "a link at the state folder's look.lua is removed too (anything there, not only 1.0.0's regular file)"
+  },
+  {
+    "name": "r18-panel-no-remove-old",
+    "file": "src/Panel.qml",
+    "find": "                visible: root.lineState === \"old\"\n",
+    "replace": "                visible: false\n",
+    "why": "the panel offers no Remove for an earlier release's startup line"
   }
 ]

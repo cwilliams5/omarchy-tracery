@@ -35,7 +35,7 @@ Item {
   property var shell: null
   property var manifest: null
 
-  readonly property string version: "1.0.2"
+  readonly property string version: "1.0.3"
   // Outside the plugin folder on purpose: Omarchy reloads a plugin whenever
   // anything in its folder changes, and an update replaces the folder.
   // An environment folder only when it's an absolute path, as the XDG spec
@@ -472,6 +472,10 @@ Item {
     // let another account swap the folder. A missing parent is made only
     // when its own parent passes, one level, 0700. A refusal prints the
     // folder and the reason, which the answers give (stateFolderWhy).
+    // Everything after the check (making, chmodding, the token, removing
+    // 1.0.0's look.lua) happens in the resolved folder, never through the
+    // path as given, and the step prints it ("dir ..."): the backups are
+    // written there too (stateDirResolved).
     command: ["timeout", "5", "sh", "-c", "umask 077; " + root.privFunction
       + "uid=$(id -u); ug=$(id -g); pg=; [ \"$(id -gn)\" = \"$(id -un)\" ] && [ -z \"$(getent group \"$ug\" | cut -d: -f4)\" ] && pg=1; h=$(realpath -e -- \"$3\" 2>/dev/null); "
       + "safe() { r=$(realpath -e -- \"$1\" 2>/dev/null) || { why=\"$1 isn't there\"; return 1; }; while :; do "
@@ -482,14 +486,17 @@ Item {
       + "[ $((0$m & 020)) -eq 0 ] || { [ -n \"$pg\" ] && [ \"$g\" = \"$ug\" ]; } || { why=\"$r is writable by its group ($gn)\"; return 1; }; "
       + "[ \"$r\" = / ] || [ \"$r\" = \"$h\" ] && return 0; r=$(dirname -- \"$r\"); done; }; "
       + "fail() { printf '%s\\n' \"$1\"; exit 4; }; "
-      + "p=$(dirname -- \"$1\"); if [ ! -e \"$p\" ] && [ ! -L \"$p\" ]; then safe \"$(dirname -- \"$p\")\" || fail \"$why\"; mkdir -m 700 -- \"$p\" || fail \"$p couldn't be made\"; fi; "
-      + "safe \"$p\" || fail \"$why\"; "
-      + "priv \"$1\" || fail \"$1 is a link, isn't a folder of yours, or couldn't be made owner-only\"; "
-      + "priv \"$1/backups\" || fail \"$1/backups is a link, isn't a folder of yours, or couldn't be made owner-only\"; "
+      + "p=$(dirname -- \"$1\"); n=$(basename -- \"$1\"); if [ ! -e \"$p\" ] && [ ! -L \"$p\" ]; then q=$(realpath -e -- \"$(dirname -- \"$p\")\" 2>/dev/null) || fail \"$(dirname -- \"$p\") isn't there\"; safe \"$q\" || fail \"$why\"; mkdir -m 700 -- \"$q/$(basename -- \"$p\")\" || fail \"$p couldn't be made\"; fi; "
+      + "rp=$(realpath -e -- \"$p\" 2>/dev/null) || fail \"$p isn't there\"; safe \"$rp\" || fail \"$why\"; d=\"$rp/$n\"; "
+      + "priv \"$d\" || fail \"$1 is a link, isn't a folder of yours, or couldn't be made owner-only\"; "
+      + "priv \"$d/backups\" || fail \"$1/backups is a link, isn't a folder of yours, or couldn't be made owner-only\"; "
+      // 1.0.0 kept look.lua here, and its startup line loads it: gone (a
+      // regular file only, never through a link).
+      + "if [ -f \"$d/look.lua\" ] && [ ! -L \"$d/look.lua\" ]; then rm -f -- \"$d/look.lua\" || fail \"$1/look.lua couldn't be removed\"; fi; "
       // The token of this check (this copy's), in backups/ (where the
       // writes go: deleting either folder takes it), read back before each
       // write there (stateFolderIntact).
-      + "rm -f -- \"$1/backups/.checked\" && printf '%s\\n' \"$2\" > \"$1/backups/.checked\" || fail \"$1/backups couldn't be written\"",
+      + "rm -f -- \"$d/backups/.checked\" && printf '%s\\n' \"$2\" > \"$d/backups/.checked\" || fail \"$1/backups couldn't be written\"; printf 'dir %s\\n' \"$d\"",
       "sh", root.stateDir, root.runToken, root.home]
     stdout: StdioCollector { id: stateFolderOut }
     onExited: function(exitCode) { root.stateFolderSettled(exitCode === 0, String(stateFolderOut.text || "")) }
@@ -512,12 +519,22 @@ Item {
   // Why the last check refused the folder (its first line, the folder and
   // the reason), for the answers; "" when it passed.
   property string stateFolderWhy: ""
+  // The state folder as checked, links resolved: where the backups go.
+  property string stateDirResolved: ""
   function stateFolderSettled(ok, why) {
     if (root.stateFolderDone) return
     root.stateFolderDone = true
+    var lines = String(why || "").trim().split("\n")
+    var dir = ok ? lines.filter(function(l) { return l.indexOf("dir /") === 0 }).map(function(l) { return l.slice(4) })[0] || "" : ""
+    // Passed but said nothing of where: not trusted.
+    if (ok && dir === "") {
+      ok = false
+      lines = ["its check didn't say where the folder is"]
+    }
     root.statePrivate = ok
+    root.stateDirResolved = dir
     stateFolderWatchdog.stop()
-    root.stateFolderWhy = ok ? "" : (String(why || "").trim().split("\n")[0].slice(0, 300) || "its check didn't finish")
+    root.stateFolderWhy = ok ? "" : (lines[0].slice(0, 300) || "its check didn't finish")
     if (!ok) console.warn("tracery: no backups in " + root.stateDir + ": " + root.stateFolderWhy)
   }
   // The panel opening (where Add is pressed): a folder refused before is
@@ -597,7 +614,13 @@ Item {
   // The look file for the last look Hyprland took: written after an
   // "ok", never before, so the line never reloads a look Hyprland refused.
   property string lastGoodLook: ""
-  function writeLookFile(text) {
+  // What look.lua holds while an earlier release's startup line is in
+  // looknfeel.lua: no look (that line loads without the checks), and why.
+  readonly property string lookForOldLine: "-- Tracery hands no look to an earlier release's startup line, which checks nothing before loading: press Update under Load with Hyprland in Tracery's panel.\n"
+  // lineChanging: the line is being added, updated or removed (an earlier
+  // release's goes either way).
+  function writeLookFile(text, lineChanging) {
+    if (text && !lineChanging && root.startupLineState() === "old") text = root.lookForOldLine
     if (!text || text === root.lookWritten) return
     root.lookWritten = text
     // Its folder checked first (once): until then there's no look.lua for
@@ -645,7 +668,7 @@ Item {
   // it would be clutter a dotfile manager picks up). Written first, before
   // the change, blocking: "" when it's on disk, else why not (and then the
   // change isn't made). Never into a folder that isn't private.
-  readonly property string backupDir: root.stateDir + "/backups"
+  readonly property string backupDir: (root.stateDirResolved || root.stateDir) + "/backups"
   function backup(name, text) {
     if (!root.stateFolderDone) return "Tracery's backup folder isn't made yet; try again in a moment"
     // Refused by the last check: said with its reason, and checked again
@@ -695,7 +718,7 @@ Item {
     if (kept !== "") return "not changed: " + root.looknfeelPath + ": its backup couldn't be made (" + kept + ")"
     // The look file first (the last look Hyprland took), so the line finds
     // it when Hyprland reloads on the save.
-    root.writeLookFile(root.lastGoodLook)
+    root.writeLookFile(root.lastGoodLook, true)
     // Read again just before it's replaced: a save made since the first read
     // (an editor, a dotfiles tool, an Omarchy migration appending to the
     // file) is never overwritten, nor missing from the backup.
@@ -708,7 +731,7 @@ Item {
     // Added: checked at Hyprland's next reload; if Hyprland then lists an
     // error in looknfeel.lua, that's said (lineAddedCheck).
     root.lineAdded = on ? result.text : null
-    return on ? "added" : "removed"
+    return on ? (result.updated ? "updated" : "added") : "removed"
   }
   // The file as Tracery wrote it with the line just added, until a reload
   // shows looknfeel.lua still loads; null otherwise.
@@ -1587,6 +1610,10 @@ Item {
     if (look !== null) root.seenEvents = look.events
     Registry.service = root
     root.markRunning()
+    // An earlier release's startup line, left by an update: said once (it
+    // gets no look until it's updated).
+    if (root.startupLineState() === "old")
+      root.notifyOnce("old-line", "An older Tracery line is in looknfeel.lua", "It loads without this version's checks, so Tracery hands it no look. Open Tracery and press Update under \"Load with Hyprland\" (or run omarchy-shell tracery line add).")
     // The state folder now, private, so a backup or a look's copy of one's
     // own settings never waits on it.
     root.checkStateFolder()
@@ -1647,7 +1674,7 @@ Item {
     }
 
     // The optional startup line in looknfeel.lua: line add, line remove, or
-    // line state ("ours", "theirs", "none").
+    // line state ("ours", "old": an earlier release's, "theirs", "none").
     function line(what: string): string {
       if (what === "add") return root.setStartupLine(true)
       if (what === "remove") return root.setStartupLine(false)

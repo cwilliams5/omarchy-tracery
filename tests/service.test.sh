@@ -659,6 +659,24 @@ check "an empty looknfeel.lua: line add goes, its backup an empty file (round 3)
   "$(ipc line add),$([ -f "$home/xdg-state/tracery/backups/looknfeel.lua" ] && stat -c %s "$home/xdg-state/tracery/backups/looknfeel.lua")" "added,0"
 check "...and line remove leaves it empty again" "$(ipc line remove),$(stat -c %s "$home/.config/hypr/looknfeel.lua")" "removed,0"
 cp "$dir/lnf-keep" "$home/.config/hypr/looknfeel.lua"; ipc line add >/dev/null
+# An earlier release's startup line, left by an update (1.0.1's, exactly):
+# "old", said once at start, handed no look (it loads without the checks);
+# Update puts this version's in its place, Remove takes it out byte for byte
+# (the review's round 3).
+lnf="$home/.config/hypr/looknfeel.lua"; ipc line remove >/dev/null; cp "$lnf" "$dir/lnf-plain"
+printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 0.9
+tt service false >/dev/null; settle 1.2
+node -e 'process.stdout.write(require(process.argv[1]).OLD_BLOCKS[1])' "$repo/src/StartupLine.js" >> "$lnf"; cp "$lnf" "$dir/lnf-old"
+o0=$(grep -c "An older Tracery line is in looknfeel.lua" "$dir/calls.txt"); n=$(evals)
+tt service true >/dev/null; settle 1.5
+check "an earlier release's line at start: recognised, said once, and handed no look (round 3)" \
+  "$(ipc line state),$(( $(grep -c "An older Tracery line is in looknfeel.lua" "$dir/calls.txt") - o0 )),$(grep -c 'hands no look' "$lookfile"),$(grep -c '{ key = "' "$lookfile")" "old,1,1,0"
+check "...the look applied all the same, by eval (an old line counts as no line)" "$([ $(( $(evals) - n )) -ge 1 ] && echo sent),$(st .state)" "sent,applied"
+check "...Update: this version's lines in its place, the file before it backed up, the look handed to the line again" \
+  "$(ipc line add),$(ipc line state),$(cmp -s "$dir/lnf-old" "$home/xdg-state/tracery/backups/looknfeel.lua" && echo backup),$(grep -c 'if h then h:close(); dofile(f) end' "$lnf"),$([ "$(grep -c '{ key = "' "$lookfile")" -ge 1 ] && echo look)" "updated,ours,backup,0,look"
+ipc line remove >/dev/null; cp "$dir/lnf-old" "$lnf"
+check "...or Remove: the file byte for byte as it was before the old lines" "$(ipc line state),$(ipc line remove),$(cmp -s "$dir/lnf-plain" "$lnf" && echo same)" "old,removed,same"
+cp "$dir/lnf-keep" "$lnf"; ipc line add >/dev/null; tt reloaded >/dev/null; settle 0.6
 check "...line state says ours; adding again changes nothing" "$(ipc line state),$(ipc line add)" "ours,already there"
 # With the line in place, a reload it didn't load (Hyprland refused the
 # config, or it failed before the line): with config errors listed, nothing
@@ -732,6 +750,17 @@ check "...and backups/ alone deleted: refused the same way (the token is in it)"
 checked
 check "...then private again, and the next try goes ahead" "$(stat -c %a "$home/xdg-state/tracery/backups"),$(ipc line add)" "700,added"
 ipc line remove >/dev/null
+# 1.0.0 kept look.lua in the state folder, and its startup line loads it:
+# removed at start, a regular file only (a link there is never followed).
+tt service false >/dev/null; settle 1.2
+printf 'stale\n' > "$home/xdg-state/tracery/look.lua"
+tt service true >/dev/null; checked; settle 0.3
+check "1.0.0's look.lua in the state folder is removed at start (round 3)" "$([ -e "$home/xdg-state/tracery/look.lua" ] && echo left || echo gone)" "gone"
+tt service false >/dev/null; settle 1.2
+echo keep > "$dir/elsewhere-look"; ln -s "$dir/elsewhere-look" "$home/xdg-state/tracery/look.lua"
+tt service true >/dev/null; checked; settle 0.3
+check "...a link there is left, and what it points to untouched" "$([ -L "$home/xdg-state/tracery/look.lua" ] && echo link),$(cat "$dir/elsewhere-look")" "link,keep"
+rm -f "$home/xdg-state/tracery/look.lua"
 # The state folder's parent: a setgid one (new folders in it inherit the
 # bit) doesn't make the folder fail its check for good; one others can
 # write to is refused (they could swap the folder); a linked one (a dotfile
@@ -789,7 +818,16 @@ fi
 mv "$home/xdg-state" "$home/xdg-state-real"; ln -s "$home/xdg-state-real" "$home/xdg-state"
 tt service true >/dev/null; settle 1.2
 check "...a linked state parent (a dotfile setup) is followed" "$(ipc line add)" "added"
-ipc line remove >/dev/null; tt service false >/dev/null; settle 1.2
+ipc line remove >/dev/null
+# Everything after the check happens in the folder that was checked, links
+# resolved: re-pointed afterwards, the link isn't followed to its new
+# target (round 3 of the review).
+mkdir -m 700 "$dir/state-other"; ln -sfn "$dir/state-other" "$home/xdg-state"
+rm -f "$home/xdg-state-real/tracery/backups/looknfeel.lua"
+check "...the link re-pointed after the check: the backup goes to the folder checked, nothing made where it points now" \
+  "$(ipc line add),$([ -f "$home/xdg-state-real/tracery/backups/looknfeel.lua" ] && echo checked-folder),$(ls -A "$dir/state-other" | wc -l)" "added,checked-folder,0"
+ipc line remove >/dev/null; ln -sfn "$home/xdg-state-real" "$home/xdg-state"; rmdir "$dir/state-other"
+tt service false >/dev/null; settle 1.2
 rm "$home/xdg-state"; mv "$home/xdg-state-real" "$home/xdg-state"
 # ...but not into a folder others can write to: every folder up the
 # resolved path counts, not only the last (round 3).

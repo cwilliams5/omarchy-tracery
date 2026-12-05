@@ -440,6 +440,13 @@ check "...and the file has it" "$(grep -c 'appearance.tracery' "$home/.config/om
 pt click menu >/dev/null; sleep 0.4
 check "...removed again" "$(st .menu),$(grep -c 'appearance.tracery' "$home/.config/omarchy/extensions/omarchy-menu.jsonc")" "none,0"
 
+# An earlier release's startup line: Update and Remove beside it (round 3).
+mkdir -p "$home/.config/hypr"; { printf 'hl.config({})\n'; node -e 'process.stdout.write(require(process.argv[1]).OLD_BLOCKS[1])' "$repo/src/StartupLine.js"; } > "$home/.config/hypr/looknfeel.lua"
+pt esc >/dev/null; sleep 0.3; pt open >/dev/null; sleep 0.4
+check "an earlier release's startup line: Update and Remove beside it" "$(pt text line),$(pt visible lineRemoveOld)" "Update,lineRemoveOld"
+check "...Update puts this version's lines in its place" "$(pt click line),$(sleep 0.5; pt text line),$(pt visible lineRemoveOld),$(grep -c 'if h then h:close(); dofile(f) end' "$home/.config/hypr/looknfeel.lua")" "ok,Remove,,0"
+pt click line >/dev/null; sleep 0.4; rm -f "$home/.config/hypr/looknfeel.lua"
+
 printf '{ "motion": { "moves": "spring", } }\n' > "$cfg"; sleep 1
 pt click switch:tiled.dim.enabled >/dev/null; sleep 0.3
 check "a broken file: the panel says so and saves nothing" "$(st '.message | test("not saved")'),$(grep -c 'moves' "$cfg")" "true,1"
