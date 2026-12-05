@@ -799,8 +799,8 @@ Item {
               Layout.fillWidth: true
               spacing: root.gap
               Note {
-                text: root.lineState === "ours" ? "Hyprland loads your look itself, before Omarchy's switches: no flash of Omarchy's look after a reload, and Tracery leaves Hyprland's config errors listed across reloads (another plugin that evals after a reload can still empty them). Remove takes the three lines out of looknfeel.lua again."
-                  : root.lineState === "old" ? "looknfeel.lua has the lines an earlier Tracery wrote, which load your look without this version's checks, so Tracery hands them no look" + (root.service && root.service.oldLineWhy !== "" ? " (it couldn't update them: " + root.service.oldLineWhy + ")" : "") + ". Update puts this version's lines in their place; Remove takes them out."
+                text: root.lineState === "ours" ? "Hyprland loads your look itself, before Omarchy's switches: no flash of Omarchy's look after a reload, and Tracery leaves Hyprland's config errors listed across reloads (another plugin that evals after a reload can still empty them). Remove takes the three lines out of looknfeel.lua again." + (root.service && root.service.oldLineWhy !== "" ? " Note: " + root.service.oldLineWhy + "." : "")
+                  : root.lineState === "old" ? "looknfeel.lua has the lines an earlier Tracery wrote, which load your look without this version's checks, so Tracery hands them no look" + (root.service && root.service.oldLineWhy !== "" ? " (it didn't replace them: " + root.service.oldLineWhy + ")" : "") + ". Update puts this version's lines in their place; Remove takes them out."
                   : root.lineState === "theirs" ? "looknfeel.lua has a Tracery block that was changed since; it's left alone."
                   : "Optional: three lines at the end of ~/.config/hypr/looknfeel.lua make Hyprland load your look itself. No flash of Omarchy's look after a reload, and Tracery no longer empties Hyprland's list of config errors after one."
               }

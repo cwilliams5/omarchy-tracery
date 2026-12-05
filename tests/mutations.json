@@ -1792,8 +1792,8 @@
   {
     "name": "r19-update-unsaid",
     "file": "src/Service.qml",
-    "find": "    root.notify(\"Tracery updated its line in looknfeel.lua\",",
-    "replace": "    if (false) root.notify(\"Tracery updated its line in looknfeel.lua\",",
+    "find": "      else root.notify(\"Tracery updated its line in looknfeel.lua\",",
+    "replace": "      else if (false) root.notify(\"Tracery updated its line in looknfeel.lua\",",
     "why": "Tracery changes looknfeel.lua at start without saying so"
   },
   {
@@ -1806,7 +1806,7 @@
   {
     "name": "r19-old-why-unshown",
     "file": "src/Service.qml",
-    "find": "        startupLine: root.oldLineWhy !== \"\" && root.startupLineState() === \"old\" ? \"an earlier release's line, not updated: \" + root.oldLineWhy : \"\",",
+    "find": "        startupLine: root.oldLineWhy,",
     "replace": "        startupLine: \"\",",
     "why": "why an earlier release's line couldn't be updated is said nowhere"
   },
@@ -1820,22 +1820,22 @@
   {
     "name": "r20-update-needs-state-folder",
     "file": "src/Service.qml",
-    "find": "    else if (root.runDirPrivate && root.writeCopy(",
+    "find": "    else if (root.runDirPrivate && root.runDirIntact(\"\") && root.writeCopy(",
     "replace": "    else if (false && root.writeCopy(",
     "why": "with the state folder refused, no copy goes to the private runtime folder"
   },
   {
     "name": "r20-swap-no-compare",
     "file": "src/Service.qml",
-    "find": "\"[ \\\"$(md5sum < \\\"$t\\\" | cut -c1-32)\\\" = \\\"$2\\\" ] && exit 0; \"",
-    "replace": "\"exit 0; \"",
+    "find": "\"[ \\\"$(md5sum < \\\"$t\\\" | cut -c1-32)\\\" = \\\"$2\\\" ] && { rm -f -- \\\"$t\\\"; exit 0; }; \"",
+    "replace": "\"rm -f -- \\\"$t\\\"; exit 0; \"",
     "why": "the swap doesn't check what came out: a save landing between Tracery's read and the swap is lost"
   },
   {
     "name": "r20-swap-no-putback",
     "file": "src/Service.qml",
-    "find": "\"mv --exchange -- \\\"$t\\\" \\\"$f\\\"; exit 5\"",
-    "replace": "\"exit 5\"",
+    "find": "\"mv -T --no-copy --exchange -- \\\"$t\\\" \\\"$f\\\" || exit 6; \"",
+    "replace": "\"exit 6; \"",
     "why": "a save that landed before the swap is detected but not put back: it's lost"
   },
   {
@@ -1853,10 +1853,66 @@
     "why": "a FIFO at 1.0.0's look.lua stays, and 1.0.0's line waits on it forever"
   },
   {
-    "name": "r20-no-fallback",
+    "name": "r21-rollback-unverified",
     "file": "src/Service.qml",
-    "find": "    if (code === 4) {",
-    "replace": "    if (false) {",
-    "why": "on a system without an atomic exchange, an earlier release's line is never replaced"
+    "find": "\"[ \\\"$(md5sum < \\\"$t\\\" | cut -c1-32)\\\" = \\\"$4\\\" ] && { rm -f -- \\\"$t\\\"; exit 5; }; \"",
+    "replace": "\"rm -f -- \\\"$t\\\"; exit 5; \"",
+    "why": "what the swap-back moved out isn't checked: a second save landing then is deleted, and the first said put back"
+  },
+  {
+    "name": "r21-displaced-deleted",
+    "file": "src/Service.qml",
+    "find": "\"keep=1; mv -T --no-copy --exchange -- \\\"$t\\\" \\\"$f\\\" || { rm -f -- \\\"$t\\\"; exit 9; }; \"",
+    "replace": "\"mv -T --no-copy --exchange -- \\\"$t\\\" \\\"$f\\\" || { rm -f -- \\\"$t\\\"; exit 9; }; keep=1; \"",
+    "why": "the clean-up can still delete what the exchange moved out (the script stopped right after it, as timeout's TERM)"
+  },
+  {
+    "name": "r21-no-exchange-replaces",
+    "file": "src/Service.qml",
+    "find": "      : code === 4 ? \"this system's mv has no atomic exchange",
+    "replace": "      : false ? \"this system's mv has no atomic exchange",
+    "why": "without an atomic exchange the update isn't deferred for the right reason (said as a plain failure)"
+  },
+  {
+    "name": "r21-no-copy-proceeds",
+    "file": "src/Service.qml",
+    "find": "    else {\n      root.oldLineFailed(\"no copy of \" + root.looknfeelPath + \" could be kept first (Tracery's folders couldn't be used), so Tracery doesn't change it unasked\")\n      return\n    }",
+    "replace": "    else copied = \"\"",
+    "why": "an earlier release's line is replaced unasked with no copy of the file kept"
+  },
+  {
+    "name": "r21-kept-unsaid",
+    "file": "src/Service.qml",
+    "find": "      if (other) root.notify(\"Tracery updated looknfeel.lua, but another save needs a look\",",
+    "replace": "      if (false) root.notify(\"Tracery updated looknfeel.lua, but another save needs a look\",",
+    "why": "a save that couldn't be put back isn't said"
+  },
+  {
+    "name": "r22-no-precheck",
+    "file": "src/Service.qml",
+    "find": "\"[ \\\"$(md5sum < \\\"$f\\\" | cut -c1-32)\\\" = \\\"$2\\\" ] || exit 8; \"",
+    "replace": "\"\"",
+    "why": "the file isn't checked against what Tracery read before the temp file and the exchange"
+  },
+  {
+    "name": "r22-kept-misread",
+    "file": "src/Service.qml",
+    "find": "      : held === job.text ? \"; the file as it was before is left in \" + tmp",
+    "replace": "      : held === job.text && false ? \"; the file as it was before is left in \" + tmp",
+    "why": "what's left in the temp file is misreported (the file as it was, said to be someone else's save)"
+  },
+  {
+    "name": "r22-bom-unchecked",
+    "file": "src/Service.qml",
+    "find": "    if (!root.roundTrips(looknfeelFile, text))\n      return root.oldLineFailed(",
+    "replace": "    if (false)\n      return root.oldLineFailed(",
+    "why": "a looknfeel.lua with a byte-order mark isn't recognised at start (the reason given is wrong)"
+  },
+  {
+    "name": "r22-panel-bom",
+    "file": "src/Service.qml",
+    "find": "    if (!root.roundTrips(looknfeelFile, text)) return \"not changed: \"",
+    "replace": "    if (false) return \"not changed: \"",
+    "why": "the panel's Update or Remove rewrites a file it can't write back byte for byte (a byte-order mark dropped)"
   }
 ]

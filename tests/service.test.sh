@@ -124,17 +124,34 @@ EOF
 for c in omarchy-notification-send notify-send omarchy-shell; do
   printf '#!/bin/sh\necho "%s $*" >> "%s/calls.txt"\n' "$c" "$dir" > "$dir/bin/$c"
 done
-# mv, the real one, except for an exchange (mv --exchange -- NEW LIVE):
-# logged; with mv-meddle, a save lands in LIVE just before it (another
-# program saving looknfeel.lua at that moment); with mv-noexchange, it
-# fails, as on a system without one.
+# mv, the real one, except:
+# - mv --help with mv-oldhelp: an mv without --exchange; with help-meddle
+#   (holding a path), a save lands in that file first (before the check);
+# - an exchange (mv ... --exchange -- NEW LIVE): logged; with mv-meddle, a
+#   save lands in LIVE just before it (another program saving
+#   looknfeel.lua at that moment); with mv-noexchange, it fails, as on a
+#   filesystem without it; the exchange after a meddled one (the swap-back)
+#   fails with mv-fail-second, or meets a second save with mv-meddle2; with
+#   mv-kill, the script is stopped right after the exchange (as timeout's
+#   TERM would).
 cat > "$dir/bin/mv" <<EOF
 #!/bin/sh
-if [ "\$1" = --exchange ]; then
+if [ "\$1" = --help ]; then
+  if [ -s "$dir/help-meddle" ]; then printf -- '-- saved before\n' >> "\$(cat "$dir/help-meddle")"; rm -f "$dir/help-meddle"; fi
+  [ -e "$dir/mv-oldhelp" ] && { echo "Usage: mv [OPTION]... SOURCE DEST"; exit 0; }
+fi
+case " \$* " in *" --exchange "*)
+  for a; do live=\$a; done
   echo "mv --exchange" >> "$dir/calls.txt"
   [ -e "$dir/mv-noexchange" ] && exit 1
-  if [ -e "$dir/mv-meddle" ]; then rm -f "$dir/mv-meddle"; printf -- '-- saved meanwhile\n' >> "\$4"; fi
-fi
+  if [ -e "$dir/mv-second" ]; then
+    rm -f "$dir/mv-second"
+    [ -e "$dir/mv-fail-second" ] && { rm -f "$dir/mv-fail-second"; exit 1; }
+    [ -e "$dir/mv-meddle2" ] && { rm -f "$dir/mv-meddle2"; printf -- '-- second save\n' >> "\$live"; }
+  elif [ -e "$dir/mv-meddle" ]; then rm -f "$dir/mv-meddle"; printf -- '-- saved meanwhile\n' >> "\$live"; : > "$dir/mv-second"
+  fi
+  if [ -e "$dir/mv-kill" ]; then rm -f "$dir/mv-kill"; /usr/bin/mv "\$@"; kill -TERM \$PPID; exit 0; fi
+;; esac
 exec /usr/bin/mv "\$@"
 EOF
 chmod +x "$dir/bin/"*
@@ -692,8 +709,7 @@ check "...the rest of the file untouched, and the look handed to the new line" \
   "$(head -c "$(stat -c %s "$dir/lnf-plain")" "$lnf" | cmp -s - "$dir/lnf-plain" && echo same),$([ "$(grep -c '{ key = "' "$lookfile")" -ge 1 ] && echo look)" "same,look"
 # With the state folder refused (its parent writable by every account here)
 # the copy goes to the private runtime folder instead, and the swap still
-# happens; with both refused, it happens without a copy (it's Tracery's own
-# earlier text, and leaving the unchecked loader is worse). Round 4.
+# happens (round 4); with both refused, no change unasked (round 5).
 ipc line remove >/dev/null; tt service false >/dev/null; settle 1.2
 cp "$dir/lnf-old" "$lnf"; chmod 777 "$home/xdg-state"; u0=$(grep -c "Tracery updated its line in looknfeel.lua" "$dir/calls.txt")
 tt service true >/dev/null; settle 1.5
@@ -716,14 +732,67 @@ ipc line remove >/dev/null; tt service false >/dev/null; settle 1.2
 cp "$dir/lnf-old" "$lnf"; : > "$dir/mv-meddle"
 tt service true >/dev/null; settle 1.5
 check "...a save landing between Tracery's read and the swap: put back and kept, the old line left with no look, said" \
-  "$(tail -1 "$lnf"),$(grep -c 'if h then h:close(); dofile(f) end' "$lnf"),$(ipc status | jq -r .startupLine | grep -c 'that save was kept'),$(grep -c 'its current startup line' "$lookfile")" "-- saved meanwhile,1,1,1"
+  "$(tail -1 "$lnf"),$(grep -c 'if h then h:close(); dofile(f) end' "$lnf"),$(ipc status | jq -r .startupLine | grep -c 'that save was put back'),$(grep -c 'its current startup line' "$lookfile"),$(ls -A "$(dirname "$lnf")" | grep -c '^.tracery-looknfeel')" "-- saved meanwhile,1,1,1,0"
 check "...and the panel's Update then, keeping that save" "$(ipc line add),$(grep -c -- '-- saved meanwhile' "$lnf")" "updated,1"
-# No atomic exchange on the system: replaced the panel's way instead (read
-# again just before, then an atomic rename).
+# The swap-back itself failing: the displaced save is kept where it lies
+# (never deleted), and that's said with where; the update is in (round 5).
+rm -f "$dir/mv-second"; ipc line remove >/dev/null; tt service false >/dev/null; settle 1.2
+cp "$dir/lnf-old" "$lnf"; : > "$dir/mv-meddle"; : > "$dir/mv-fail-second"; k0=$(grep -c "another save needs a look" "$dir/calls.txt")
+tt service true >/dev/null; settle 1.5
+kept=$(ipc status | jq -r .startupLine | sed -n 's/.* kept, unchanged, in //p')
+check "...the swap-back failing: the other save kept, unchanged, where it's said to be, and said" \
+  "$(ipc line state),$([ -f "$kept" ] && tail -1 "$kept"),$(( $(grep -c "another save needs a look" "$dir/calls.txt") - k0 ))" "ours,-- saved meanwhile,1"
+rm -f "$kept" "$dir/mv-second"
+# A second save landing during the swap-back: the first save is back in the
+# file, and what came out (Tracery's text plus that second save) is kept,
+# never deleted, and said where (the reviewer's round 5, one level on).
 ipc line remove >/dev/null; tt service false >/dev/null; settle 1.2
+cp "$dir/lnf-old" "$lnf"; : > "$dir/mv-meddle"; : > "$dir/mv-meddle2"; k0=$(grep -c "Another save to looknfeel.lua needs a look" "$dir/calls.txt")
+tt service true >/dev/null; settle 1.5
+kept=$(ipc status | jq -r .startupLine | sed -n 's/.* kept, unchanged, in //p')
+check "...a second save during the swap-back: the first back in the file, the second kept where it's said to be, and said" \
+  "$(ipc line state),$(tail -1 "$lnf"),$([ -f "$kept" ] && tail -1 "$kept"),$(( $(grep -c "Another save to looknfeel.lua needs a look" "$dir/calls.txt") - k0 ))" "old,-- saved meanwhile,-- second save,1"
+rm -f "$kept" "$dir/mv-second" "$dir/mv-meddle2"
+# The script stopped right after the exchange (timeout's TERM): the update
+# is in, and what came out is kept (the clean-up never deletes it), the
+# status saying it's the file as it was.
+ipc line remove >/dev/null; tt service false >/dev/null; settle 1.2
+cp "$dir/lnf-old" "$lnf"; : > "$dir/mv-kill"; u0=$(grep -c "Tracery updated its line in looknfeel.lua" "$dir/calls.txt")
+tt service true >/dev/null; settle 1.5
+left=$(ipc status | jq -r .startupLine | sed -n 's/.* the file as it was before is left in //p')
+check "...the script stopped after the exchange: the update in, said, the file before left where the status says" \
+  "$(ipc line state),$(cmp -s "$dir/lnf-old" "$left" && echo kept),$(( $(grep -c "Tracery updated its line in looknfeel.lua" "$dir/calls.txt") - u0 ))" "ours,kept,1"
+rm -f "$left" "$dir/mv-kill"
+# A save landing after Tracery's read, before the script's check: no temp
+# file, no swap, left and said.
+ipc line remove >/dev/null; tt service false >/dev/null; settle 1.2
+cp "$dir/lnf-old" "$lnf"; printf '%s' "$lnf" > "$dir/help-meddle"
+tt service true >/dev/null; settle 1.5; rm -f "$dir/help-meddle"
+check "...a save before the script's check: left, said, no temp file" \
+  "$(ipc line state),$(tail -1 "$lnf"),$(ipc status | jq -r .startupLine | grep -c "isn't byte for byte"),$(ls -A "$(dirname "$lnf")" | grep -c '^.tracery-looknfeel')" "old,-- saved before,1,0"
+# No atomic exchange (an mv without it, or a filesystem refusing it): no
+# change unasked (another program's save could be lost); left, said, no
+# look; the panel's Update can do it.
+ipc line remove >/dev/null; tt service false >/dev/null; settle 1.2
+cp "$dir/lnf-old" "$lnf"; : > "$dir/mv-oldhelp"
+tt service true >/dev/null; settle 1.5; rm -f "$dir/mv-oldhelp"
+check "...an mv without an atomic exchange: left as it is, said, no look handed (round 5)" \
+  "$(ipc line state),$(ipc status | jq -r .startupLine | grep -c 'no atomic exchange'),$(grep -c 'its current startup line' "$lookfile")" "old,1,1"
+tt service false >/dev/null; settle 1.2
 cp "$dir/lnf-old" "$lnf"; : > "$dir/mv-noexchange"
 tt service true >/dev/null; settle 1.5; rm -f "$dir/mv-noexchange"
-check "...no atomic exchange here: replaced the panel's way" "$(ipc line state),$(grep -c 'if h then h:close(); dofile(f) end' "$lnf")" "ours,0"
+check "...a filesystem refusing the exchange: left as it is, said, no temp file" \
+  "$(ipc line state),$(ipc status | jq -r .startupLine | grep -c 'refused the atomic exchange'),$(ls -A "$(dirname "$lnf")" | grep -c '^.tracery-looknfeel')" "old,1,0"
+check "...and the panel's Update does it then" "$(ipc line add)" "updated"
+# A looknfeel.lua starting with a byte-order mark: Qt drops it on reading,
+# so writing the text back would change the file: left at start, and the
+# panel's buttons refuse it (the user edits it by hand).
+ipc line remove >/dev/null; tt service false >/dev/null; settle 1.2
+{ printf '\357\273\277'; cat "$dir/lnf-old"; } > "$lnf"; cp "$lnf" "$dir/lnf-bom"
+tt service true >/dev/null; settle 1.5
+check "...a byte-order mark: left at start, said; the panel's Update refuses, the file unchanged" \
+  "$(ipc status | jq -r .startupLine | grep -c 'byte-order mark'),$(ipc line add | grep -c "can't write back"),$(cmp -s "$dir/lnf-bom" "$lnf" && echo same)" "1,1,same"
+cp "$dir/lnf-old" "$lnf"
 # An earlier release's line that turns up while Tracery runs (no check to
 # update it): the panel's Remove takes it out byte for byte.
 ipc line remove >/dev/null; cp "$dir/lnf-old" "$lnf"
@@ -1001,8 +1070,8 @@ tt service false >/dev/null; settle 1.2; cp "$lnf" "$dir/lnf-around"; chmod 777 
 node -e 'const L=require(process.argv[1]); const fs=require("fs"); const t=fs.readFileSync(process.argv[2],"utf8"); fs.writeFileSync(process.argv[2], (L.state(t)==="ours" ? L.remove(t).text : t) + L.OLD_BLOCKS[1])' "$repo/src/StartupLine.js" "$lnf"
 u0=$(grep -c "Tracery updated its line in looknfeel.lua" "$dir/calls.txt")
 tt service true >/dev/null; settle 1.5
-check "an earlier release's line with both folders refused: updated without a copy, and that's said (round 4)" \
-  "$(grep -c 'if h then h:close(); dofile(f) end' "$lnf"),$(node -e 'const L=require(process.argv[1]); console.log(L.state(require("fs").readFileSync(process.argv[2],"utf8")))' "$repo/src/StartupLine.js" "$lnf"),$(grep "Tracery updated its line" "$dir/calls.txt" | tail -1 | grep -c 'No copy of the file could be kept')" "0,ours,1"
+check "an earlier release's line with both folders refused: no copy can be kept, so it's left, and that's said (round 5)" \
+  "$(grep -c 'if h then h:close(); dofile(f) end' "$lnf"),$(( $(grep -c "Tracery updated its line in looknfeel.lua" "$dir/calls.txt") - u0 )),$(ipc status | jq -r .startupLine | grep -c 'no copy of')" "1,0,1"
 chmod 700 "$home/xdg-state"; cp "$dir/lnf-around" "$lnf"
 tt service false >/dev/null; settle 1.2; chmod 700 "$dir/run"; mv "$dir/state-aside" "$dir/run/tracery/state"
 mv "$dir/run/tracery" "$dir/tracery-real"; chmod 755 "$dir/tracery-real"; ln -s "$dir/tracery-real" "$dir/run/tracery"; n=$(evals)

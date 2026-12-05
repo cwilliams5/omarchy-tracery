@@ -35,7 +35,7 @@ Item {
   property var shell: null
   property var manifest: null
 
-  readonly property string version: "1.0.4"
+  readonly property string version: "1.0.5"
   // Outside the plugin folder on purpose: Omarchy reloads a plugin whenever
   // anything in its folder changes, and an update replaces the folder.
   // An environment folder only when it's an absolute path, as the XDG spec
@@ -195,6 +195,14 @@ Item {
     printErrors: false
     property int readError: -1
     onLoadFailed: function(error) { readError = error }
+  }
+  // Whether the text a view read is the file byte for byte when written
+  // back as UTF-8: Qt drops a byte-order mark and turns bytes that aren't
+  // UTF-8 into U+FFFD, so writing the text back would change them.
+  function roundTrips(view, text) {
+    var bytes = view.data()
+    var n = bytes && bytes.byteLength !== undefined ? bytes.byteLength : -1
+    return n === unescape(encodeURIComponent(text)).length && text.indexOf("\uFFFD") < 0
   }
   function readsBack(path, text) {
     readBack.readError = -1
@@ -545,13 +553,10 @@ Item {
   // have settled. Replace only: exactly one of Tracery's own earlier
   // blocks, swapped for this version's byte for byte; the rest of the file
   // untouched; a block changed by hand is never touched. A copy of the file
-  // first: to the state folder's backups, or failing that the private
-  // runtime folder (cleared at logout); with neither, the swap still goes
-  // (it's Tracery's own earlier text, and Remove takes the new block out
-  // byte for byte), since leaving the unchecked loader is worse. The file
-  // read again just before it's replaced, the write read back; the new
-  // block gets the look only once it's in. A few tries per copy at most
-  // (each later folder check tries again).
+  // first (the state folder's backups, or the private runtime folder,
+  // cleared at logout), or no change unasked. The swap is a compare-and-
+  // swap (lineSwapScript); the new block gets the look only once it's in.
+  // Three tries a copy (each later folder check tries again).
   property int oldLineTries: 0
   // Why an earlier release's line couldn't be replaced, for the status.
   property string oldLineWhy: ""
@@ -563,21 +568,27 @@ Item {
     var text = root.readLooknfeel()
     if (text === undefined || text === null || StartupLine.state(text) !== "old") return
     root.oldLineTries++
+    if (!root.roundTrips(looknfeelFile, text))
+      return root.oldLineFailed(root.looknfeelPath + " holds bytes Tracery can't write back as they were (a byte-order mark, or text that isn't UTF-8), so it's left")
     var result = StartupLine.add(text)
     if (!result.ok || !result.updated) return
+    // A copy of the file first, or no change unasked.
     var copied = ""
     if (root.statePrivate && root.stateFolderIntact() && root.writeCopy(root.backupDir + "/looknfeel.lua", text) === "")
       copied = "A copy of the file before is in Tracery's backups folder."
-    else if (root.runDirPrivate && root.writeCopy(root.runDir + "/looknfeel.lua.before", text) === "")
+    else if (root.runDirPrivate && root.runDirIntact("") && root.writeCopy(root.runDir + "/looknfeel.lua.before", text) === "")
       copied = "A copy of the file before is in Tracery's runtime folder until you log out."
-    else
-      copied = "No copy of the file could be kept (Tracery's folders couldn't be used); the lines replaced were its own earlier ones."
+    else {
+      root.oldLineFailed("no copy of " + root.looknfeelPath + " could be kept first (Tracery's folders couldn't be used), so Tracery doesn't change it unasked")
+      return
+    }
     // look.lua keeps no look until the swap is in (the old line must never
     // get one): the reload the swap sets off goes in by eval, and the new
     // block has the look from the next.
-    root.oldLineJob = { text: text, newText: result.text, copied: copied }
     var bytes = unescape(encodeURIComponent(result.text)).length
-    lineSwap.command = ["timeout", "5", "sh", "-c", root.lineSwapScript, "sh", root.looknfeelPath, Qt.md5(text), String(bytes)]
+    var nonce = "run" + Date.now() + "-" + root.oldLineTries
+    root.oldLineJob = { text: text, newText: result.text, copied: copied, nonce: nonce }
+    lineSwap.command = ["timeout", "5", "sh", "-c", root.lineSwapScript, "sh", root.looknfeelPath, Qt.md5(text), String(bytes), Qt.md5(result.text), nonce]
     lineSwap.pending = result.text
     lineSwap.stdinEnabled = true
     lineSwap.running = true
@@ -589,25 +600,44 @@ Item {
   // folder, links resolved; over stdin, never argv), exchanged with it
   // atomically (mv --exchange: renameat2's RENAME_EXCHANGE), and what came
   // out compared with what Tracery read (md5). A save that landed between
-  // the read and the exchange comes back out: it's exchanged back in, kept,
-  // and the update refused. Exit 0: swapped; 5: changed meanwhile, put
-  // back; 4: no atomic exchange here (an older coreutils, a filesystem
-  // without it): the panel's way instead (read again, then an atomic
-  // rename); 3: anything else (a file that isn't the user's own, regular
-  // and writable among them: a read-only one stays as it is, as the panel's
-  // way would leave it).
+  // the read and the exchange comes back out and is exchanged back in. The
+  // temp file's path is printed first; it's removed only where it holds
+  // Tracery's own text (checked by md5), and kept wherever it might hold
+  // someone's save, a script stopped midway included. The service decides
+  // from the disk (the line's state, whether the temp file is still
+  // there), the exit only adding the reason: 0 swapped; 5 changed
+  // meanwhile, put back; 6 the swap-back failed; 7 put back, but a second
+  // save came out (kept); 8 the file isn't byte for byte what Tracery read;
+  // 4 no atomic exchange in this mv (coreutils 9.5 or later), 9 the
+  // exchange refused (a filesystem without it): no change unasked; 3
+  // anything else (a file that isn't the user's own,
+  // regular and writable: a read-only one stays as it is).
   readonly property string lineSwapScript: "umask 077; f=$(realpath -e -- \"$1\") || exit 3; [ -f \"$f\" ] && [ -O \"$f\" ] && [ -w \"$f\" ] || exit 3; "
-    + "mv --help 2>/dev/null | grep -q -- --exchange || exit 4; "
-    + "t=$(mktemp -p \"$(dirname -- \"$f\")\" .tracery-looknfeel.XXXXXX) || exit 3; trap 'rm -f -- \"$t\"' EXIT; "
-    + "head -c \"$3\" > \"$t\" && [ \"$(stat -c %s -- \"$t\")\" = \"$3\" ] && chmod --reference=\"$f\" -- \"$t\" || exit 3; "
-    + "mv --exchange -- \"$t\" \"$f\" || exit 4; "
-    + "[ \"$(md5sum < \"$t\" | cut -c1-32)\" = \"$2\" ] && exit 0; "
-    + "mv --exchange -- \"$t\" \"$f\"; exit 5"
+    + "h=$(mv --help 2>/dev/null); case \"$h\" in *--exchange*) ;; *) exit 4 ;; esac; case \"$h\" in *--no-copy*) ;; *) exit 4 ;; esac; "
+    // The file byte for byte as Tracery read it, or no change (a save since,
+    // or bytes Tracery can't write back as they were: a byte-order mark,
+    // text that isn't UTF-8).
+    + "[ \"$(md5sum < \"$f\" | cut -c1-32)\" = \"$2\" ] || exit 8; "
+    + "t=$(mktemp -p \"$(dirname -- \"$f\")\" .tracery-looknfeel.XXXXXX) || exit 3; "
+    // Its path first, so the service knows where to look whatever happens.
+    + "printf '%s %s\\n' \"$5\" \"$t\"; keep=; trap '[ -n \"$keep\" ] || rm -f -- \"$t\"' EXIT; "
+    + "head -c \"$3\" > \"$t\" && [ \"$(md5sum < \"$t\" | cut -c1-32)\" = \"$4\" ] && chmod --reference=\"$f\" -- \"$t\" || exit 3; "
+    // From the exchange on, $t may hold someone's save: removed only where
+    // it's known to hold Tracery's own text, never by the clean-up (which
+    // also runs when the script is stopped).
+    + "keep=1; mv -T --no-copy --exchange -- \"$t\" \"$f\" || { rm -f -- \"$t\"; exit 9; }; "
+    + "[ \"$(md5sum < \"$t\" | cut -c1-32)\" = \"$2\" ] && { rm -f -- \"$t\"; exit 0; }; "
+    // A save landed between the check and the exchange: it's in $t. Put
+    // back; $t removed only if what came out is Tracery's own new text.
+    + "mv -T --no-copy --exchange -- \"$t\" \"$f\" || exit 6; "
+    + "[ \"$(md5sum < \"$t\" | cut -c1-32)\" = \"$4\" ] && { rm -f -- \"$t\"; exit 5; }; "
+    + "exit 7"
   property var oldLineJob: null
   Process {
     id: lineSwap
     property string pending: ""
     stdinEnabled: true
+    stdout: StdioCollector { id: lineSwapOut }
     onStarted: {
       lineSwap.write(lineSwap.pending)
       lineSwap.pending = ""
@@ -619,40 +649,57 @@ Item {
   Timer {
     id: lineSwapWatchdog
     interval: 8000
-    onTriggered: root.oldLineSwapped(3)
+    onTriggered: root.oldLineSwapped(124)
   }
   function oldLineSwapped(code) {
     var job = root.oldLineJob
     if (job === null) return
     root.oldLineJob = null
     lineSwapWatchdog.stop()
-    var why = ""
-    if (code === 4) {
-      if (root.readLooknfeel() !== job.text) why = root.looknfeelPath + " changed while Tracery was updating it"
-      else {
-        looknfeelFile.failed = ""
-        looknfeelFile.setText(job.newText)
-        if (looknfeelFile.failed === "") looknfeelFile.failed = root.readsBack(root.looknfeelPath, job.newText)
-        if (looknfeelFile.failed !== "") why = root.looknfeelPath + " couldn't be saved (" + looknfeelFile.failed + ")"
-      }
-    }
-    else if (code === 5) why = root.looknfeelPath + " changed while Tracery was updating it (that save was kept)"
-    else if (code !== 0) why = root.looknfeelPath + " couldn't be replaced (exit " + code + ")"
-    else if (StartupLine.state(root.readLooknfeel()) !== "ours") why = root.looknfeelPath + " doesn't hold this version's line after the swap"
-    var text = job.text, copied = job.copied
-    var result = { text: job.newText }
-    if (why !== "") {
-      root.oldLineWhy = why
-      console.warn("tracery: couldn't replace an earlier release's startup line: " + why)
-      root.notifyOnce("old-line", "An older Tracery line is in looknfeel.lua", "It loads without this version's checks, and Tracery couldn't replace it (Tracery's panel, or omarchy-shell tracery status, says why). Tracery hands it no look; press Update under \"Load with Hyprland\".")
+    if (lineSwap.running) lineSwap.running = false
+    // Decided from the disk, the exit only adding the reason: the line's
+    // state, and the temp file (its path printed first) if it's still there.
+    // Its content says what it is: the file as Tracery read it, Tracery's
+    // own new text, or else a save another program made meanwhile.
+    // This run's line only (named by its nonce), never an earlier run's.
+    var tmp = ""
+    String(lineSwapOut.text || "").split("\n").forEach(function(l) { if (l.indexOf(job.nonce + " /") === 0) tmp = l.slice(job.nonce.length + 1) })
+    var held = tmp.indexOf("/") === 0 && tmp.indexOf("/.tracery-looknfeel.") > 0 ? root.readChecked(tmp) : null
+    var keptNote = held === null ? ""
+      : held === job.text ? "; the file as it was before is left in " + tmp
+      : held === job.newText ? "; Tracery's unused new text is left in " + tmp
+      : "; a save another program made to it meanwhile is kept, unchanged, in " + tmp
+    var other = held !== null && held !== job.text && held !== job.newText
+    var now = root.readLooknfeel()
+    var line = now === undefined || now === null ? "" : StartupLine.state(now)
+    if (line === "ours") {
+      root.oldLineWhy = keptNote === "" ? "" : "Tracery updated its line in " + root.looknfeelPath + keptNote
+      root.lineAdded = job.newText
+      root.lineEdits++
+      root.writeLookFile(root.lastGoodLook, true)
+      if (code === 8 && !other) return  // done already, by another copy of Tracery
+      console.log("tracery: replaced an earlier release's startup line in " + root.looknfeelPath + keptNote)
+      if (other) root.notify("Tracery updated looknfeel.lua, but another save needs a look", "A save another program made at the same moment is kept next to the file. Tracery's panel, or omarchy-shell tracery status, says where.")
+      else root.notify("Tracery updated its line in looknfeel.lua", "The line an earlier Tracery added loaded your look without checks; this version's is in its place. " + job.copied)
       return
     }
-    root.oldLineWhy = ""
-    root.lineAdded = result.text
-    root.lineEdits++
-    root.writeLookFile(root.lastGoodLook, true)
-    console.log("tracery: replaced an earlier release's startup line in " + root.looknfeelPath)
-    root.notify("Tracery updated its line in looknfeel.lua", "The line an earlier Tracery added loaded your look without checks; this version's is in its place. " + copied)
+    var why = now === null ? "there's no " + root.looknfeelPath + " any more"
+      : now === undefined ? root.looknfeelPath + " couldn't be read after the swap"
+      : code === 4 ? "this system's mv has no atomic exchange (coreutils 9.5 or later), so Tracery doesn't change " + root.looknfeelPath + " unasked: another program's save could be lost"
+      : code === 9 ? "the filesystem holding " + root.looknfeelPath + " refused the atomic exchange, so Tracery doesn't change it unasked"
+      : code === 8 ? root.looknfeelPath + " isn't byte for byte what Tracery read (saved again since), so it's left"
+      : code === 5 || code === 7 ? root.looknfeelPath + " changed while Tracery was updating it; that save was put back, and the old line left"
+      : root.looknfeelPath + " couldn't be replaced (exit " + code + ")"
+    root.oldLineFailed(why + keptNote)
+    if (other) root.notify("Another save to looknfeel.lua needs a look", "A save another program made while Tracery tried to update its line is kept next to the file. Tracery's panel, or omarchy-shell tracery status, says where.")
+  }
+  // An earlier release's line left in place: said (once), with the reason
+  // in the status and the panel; it gets no look, and the panel's Update
+  // can do it.
+  function oldLineFailed(why) {
+    root.oldLineWhy = why
+    console.warn("tracery: couldn't replace an earlier release's startup line: " + why)
+    root.notifyOnce("old-line", "An older Tracery line is in looknfeel.lua", "It loads without this version's checks, and Tracery couldn't replace it (Tracery's panel, or omarchy-shell tracery status, says why). Tracery hands it no look; press Update under \"Load with Hyprland\".")
   }
   // The panel opening (where Add is pressed): a folder refused before is
   // checked again, so one put right meanwhile is used at once.
@@ -835,9 +882,11 @@ Item {
     return text === undefined ? "unreadable" : StartupLine.state(text)
   }
   function setStartupLine(on) {
+    if (root.oldLineJob !== null) return "not changed: Tracery is updating its line in " + root.looknfeelPath + " right now; try again in a moment"
     var text = root.readLooknfeel()
     if (text === undefined) return "not changed: " + root.looknfeelPath + " couldn't be read"
     if (text === null) return "not changed: there's no " + root.looknfeelPath
+    if (!root.roundTrips(looknfeelFile, text)) return "not changed: " + root.looknfeelPath + " holds bytes Tracery can't write back as they were (a byte-order mark, or text that isn't UTF-8); add or remove the lines by hand (omarchy-shell tracery line text prints them)"
     var result = on ? StartupLine.add(text) : StartupLine.remove(text)
     if (!result.ok) return "not changed: " + root.looknfeelPath + ": " + result.why
     if (!result.changed) return on ? "already there" : "not there"
@@ -1632,6 +1681,7 @@ Item {
   function setMenuRow(on) {
     var text = root.readMenu()
     if (text === undefined) return "not changed: " + root.menuPath + " couldn't be read"
+    if (text !== null && !root.roundTrips(menuFile, text)) return "not changed: " + root.menuPath + " holds bytes Tracery can't write back as they were (a byte-order mark, or text that isn't UTF-8)"
     var result = on ? MenuRow.add(text) : MenuRow.remove(text)
     if (!result.ok) return "not changed: " + root.menuPath + ": " + result.why
     if (!result.changed) return on ? "already there" : "not there"
@@ -1766,8 +1816,9 @@ Item {
         version: root.version,
         state: root.applyState,
         status: root.statusText,
-        // Set only while an earlier release's startup line couldn't be updated.
-        startupLine: root.oldLineWhy !== "" && root.startupLineState() === "old" ? "an earlier release's line, not updated: " + root.oldLineWhy : "",
+        // What the automatic update of an earlier release's startup line
+        // left to say: why it wasn't replaced, or where a kept file is.
+        startupLine: root.oldLineWhy,
         settingsFile: root.settingsPath,
         settingsProblem: root.settingsProblem,
         notes: root.notes,
