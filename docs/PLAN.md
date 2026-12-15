@@ -95,39 +95,44 @@ Fresh reviewers on everything since 1.0.5 (reports outside the repo:
 `tracery-marketplace-prediction-r6.md`). No critical or high. Confirmed
 against the code and Hyprland's source:
 
-- [ ] R12-1 (Medium) The wobble's "Settle time" isn't how long it wobbles
+- [x] R12-1 (Medium) The wobble's "Settle time" isn't how long it wobbles
   (one swing; Hyprland stops a vertex within 0.25 px: Jelly reads 510 ms
   and wobbles about 2 s, the slider corner about 14 s). Rename it Swing,
   cap swing at 1 s and bounce at 0.8, show how long it wobbles.
-- [ ] R12-2 (Medium) A window that never animates (`no_anim`) still
+- [x] R12-2 (Medium) A window that never animates (`no_anim`) still
   wobbles: Hyprland feeds its jump to the wobble (`AnimationManager.cpp`
   `handleUpdate`, then `onPositionUpdate` for every owner). An app set to
   never animate gets `no_wobble` too. (Sash's instant maximize: told in
   its 4.6 notice.)
-- [ ] R12-3 (Low) "Moving a slider off a preset makes it your own" lived
+- [x] R12-3 (Low) "Moving a slider off a preset makes it your own" lived
   in the panel only: `set wobble.bend` over a preset saved and did
   nothing, and a slider saved after picking Off turned wobble back on.
   One rule in the service, against the file as read before the save.
-- [ ] R12-4 (Low) The CPU-rendered stand-down was broader than Omarchy's
+- [x] R12-4 (Low) The CPU-rendered stand-down was broader than Omarchy's
   (a user's own `animations.enabled = true` wins there), and the panel
   named Animations Off. Only when animations are really off, with its own
   reason.
-- [ ] R12-5 (Low) The scan guard on the eval path could only fail (eval
+- [x] R12-5 (Low) The scan guard on the eval path could only fail (eval
   runs in Hyprland): the look file only.
-- [ ] R12-6 (Low) Saved values reached the journal (app classes): the log
+- [x] R12-6 (Low) Saved values reached the journal (app classes): the log
   names the setting only.
-- [ ] R12-7 (Low) One offscreen launch in the service suite kept the
+- [x] R12-7 (Low) One offscreen launch in the service suite kept the
   desktop's Hyprland signature.
-- [ ] R12-8 Tests that missed mutants: a partial failure in
+- [x] R12-8 Tests that missed mutants: a partial failure in
   `setSettings`, the CPU check on other toggles, the floating `no_wobble`
   rule on 0.56, the comm read's mode, the panel's "Your own", per-app
   Wobbles, a new app's default, the swing slider, schema vs generator
   detail values, slider ranges vs the schema.
-- [ ] R12-9 Docs: the cost sentences (CPU only, a 1080p test desktop,
+- [x] R12-9 Docs: the cost sentences (CPU only, a 1080p test desktop,
   GPU not measured), Omarchy 4.6's timings on 4.5, "per workspace",
   "1.0.6", the Omarchy look keeping wobble and blur, what Animations Off
   stands down, the opening GIF under the wrong bullet, redundant
   `minVersion`, `needs` without `mass`, one look-name rule for both saves.
+- Fixed in 271183c; the round's 25 new and repointed mutants all killed
+  (2026-12-15). (A full four-shard `mutate.js --all` run failed its
+  baselines: the service suite outgrew the runner's 5-minute limit, now
+  25; the older mutants were last confirmed at 1.0.5 and their code still
+  matches.)
 - Accepted: `Hyprland --verify-config` run by hand in the session passes
   the guard and rewrites the record (Omarchy never runs it; a user who
   does gets one stale record until the next apply). Omarchy's own
