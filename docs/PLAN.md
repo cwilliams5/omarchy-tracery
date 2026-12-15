@@ -6,283 +6,86 @@ How Tracery works is in CLAUDE.md. History is in git: the full development
 record (phases A to E, strict-review rounds 1 to 11, the redesign, the
 release review) is this file at 1.0.1, `git show v1.0.1:docs/PLAN.md`.
 
-## Status (2026-12-04)
+## Status (2026-12-14)
 
-1.0.5 (2026-12-05) answers the reviewer's fifth round (on 1.0.4, below),
-under review on the Omarchy plugin marketplace (#16663). Next: the
-reviewer's answer. If round 6 lands on "Load with Hyprland" again, drop
-the feature (Cody, 2026-12-05): take out the line and the menu row, and
-turn the migration into a one-time removal of Tracery's own lines.
+1.0.5 is listed on the Omarchy plugin marketplace (2026-12-05, #16663,
+verified at c1a96e2). Omarchy 4.6.1 arrived on the maintainer's machine
+2026-12-14 with Hyprland 0.57.2 and a newer Quickshell build; the work
+below answers it. The next release is 1.0.6, or 1.1 if Cody keeps wobbly
+windows after trying them (the spike first: Cody, 2026-12-14). Any push to
+main shows "Update unverified" on the listing until a verification
+request: one batched release.
 
 ## Open
 
-### Marketplace review, round 2 (#16663, on 018d1b1, 2026-12-03)
+### Omarchy 4.6.1 / Hyprland 0.57.2 (2026-12-14)
 
-The reviewer confirmed round 1's fixes and found two Mediums more in the
-same area. Cody chose to keep "Load with Hyprland" and harden it (option
-A), and to look for the next findings before resubmitting.
+Found after a false "Part of your look isn't in this Hyprland"
+notification on a theme change. The impact report (kept outside the repo)
+went through every platform fact in CLAUDE.md against both diffs.
 
-- [x] M3 The startup line ran `look.lua` without checking the folder or the
-  file (the service's checks only guard its own writes). Fixed: before
-  loading anything, the line checks `$XDG_RUNTIME_DIR`, its `tracery`
-  folder, the instance folder and `look.lua` with one `stat` (no `-L`):
-  folders, then a regular file, each owned by Hyprland's own uid (from
-  `/proc/self/status`), the folders 0700, the file writable by no one
-  else; `XDG_RUNTIME_DIR` must be plain path characters (it's in that
-  command). The `stat` runs only when `look.lua` exists. Tests: node
-  (0755 folders, a group- or other-writable file, a linked folder or
-  file, a quote in `XDG_RUNTIME_DIR` that would run a command); mutants
-  r14-line-*.
-- [x] M4 Folder setup ran `mkdir`/`chmod` before rejecting links, so a
-  linked folder had its target chmodded. Fixed: one shell function
-  (`privFunction`) for the state folder, its backups and the runtime
-  folders refuses a link or anything not a folder owned by the user
-  before creating or chmodding anything. Tests: service (a linked state
-  or runtime folder: refused, its target's mode untouched); mutant
-  r14-priv-follows-links.
-- [x] Ahead of the reviewer: notifications carry Tracery's own words only
-  (a notification is `notify-send`'s argument, readable by every account;
-  the reviewer marked argument exposure Medium on other plugins): no
-  Hyprland or hyprctl message, no settings value; the details stay in the
-  status. Tests: service (a refused look's message and a bad app class
-  never reach a notification); mutants r14-notify-*. Also: the teardown
-  under one overall deadline (`timeout 60`), its takeover wait capped at
-  30 s; the maps keyed by text (`failedCodes`, the notices) without a
-  prototype.
-- [x] The suites on acdfccf (offscreen all pass, nested 83/83). The new
-  mutants with `--confirm`: judged with round 3's (below).
-- [x] A fresh pre-review as the marketplace reviewer would (acdfccf):
-  `~/Work/tracery-review/tracery-marketplace-prediction-r3.md`. Its findings
-  are round 3 below.
+- [x] Omarchy 4.6's keybindings scan (`omarchy-menu-keybindings`) runs the
+  whole Hyprland config in a plain `lua` with a stand-in `hl` whose
+  `get_config` answers nil, 250 ms after every reload: the startup line
+  and look.lua ran there, and the look file wrote a record saying glow,
+  dim and shadow weren't in this Hyprland, and deleted the shadow record.
+  Fixed: the chunk returns at once unless its process is Hyprland
+  (`/proc/self/comm`, "hyprland" too), the look file and the eval alike;
+  the line's block is unchanged (its own checks only read). Tests: the
+  look file and the eval in a process named `lua` (no record, the shadow
+  record kept, nothing applied) and named `hyprland` (applied); nested:
+  Omarchy's real scan, its Lua taken from the installed script, run over
+  the nested Hyprland's config, leaves both records as they were (it
+  catches the guard taken out). Mutant `r23-scan-guard`.
+- [x] Omarchy 4.6 cut its animation durations by a fifth (windows 3.03,
+  windowsIn 3.28, windowsOut 1.19); Tracery's copies were 4.5's. Fixed,
+  and a test now reads Omarchy's installed looknfeel.lua and compares
+  (fails at the next retune; this was E2a). The playground's copies too.
+  Mutant `r23-omarchy-speed`.
+- [x] A session Omarchy renders on the CPU gets its Animations Off look
+  without the toggle file (`default/hypr/software-rendering.lua`); Tracery
+  checked only the file. Fixed: `no-animations` also counts when Omarchy's
+  own `o.software_rendering_defaults()` says so. Test and mutant
+  `r23-software-rendering`.
+- [x] Omarchy 4.6's `PanelKeyCatcher` signal `activateRequested` takes the
+  key's modifiers; the widget test emitted it bare ("Insufficient
+  arguments"): six widget tests failed, Tracery's own handler was fine.
+  The harness sends 0.
+- [x] Test fixtures: Hyprland's option list from 0.57.2 (407 options: 54
+  new, among them wobble and the blur variants; one gone), the drop-down
+  console's animation lines from 4.6.1 (and a test that compares them
+  with Omarchy's installed file).
+- [x] Nested: a theme-switch pass with the line (two of Omarchy's themes
+  that set decoration, an empty one, the original: each load has the whole
+  look, nothing said missing), and the floating windows' `no_glow` on a
+  real 0.57 (the step had only run against the stand-in).
+- [ ] Wobbly windows (Hyprland 0.57's `decoration.wobble`): the spike
+  (`docs/research/wobble/`): `measure.sh` (nested: cost and shots),
+  `try.sh` (Cody's desktop, the running session only). Measured: about
+  2.4x Hyprland's CPU while windows move (the finest mesh 4x), nothing
+  once they settle; the titlebar and border bend with the window; it rides
+  on every animated move and on drags, never on fullscreen windows; a
+  `no_wobble` rule per window or workspace. Cody tries it, then decides:
+  a feature (1.1) or not (1.0.6).
+- [ ] CLAUDE.md's platform facts brought to Omarchy 4.6.1 / Hyprland 0.57.2.
+- [ ] The release (1.0.6 or 1.1): Cody's go, the privacy scan last, then
+  a verification request on the marketplace.
 
-### Round 3 (from the pre-review; all agreed with Cody, 2026-12-03)
+### Marketplace review (#16663, closed 2026-12-05)
 
-The pre-review (`~/Work/tracery-review/tracery-marketplace-prediction-r3.md`,
-as the reviewer would read acdfccf) found five likely Mediums, Lows and a
-real bug. All fixed; mutants `r15-*`.
-
-- [x] The startup line opens nothing before its checks: `os.rename(f, f)`
-  answers whether look.lua is there (a FIFO or link can't block or
-  redirect it), then one fixed `stat` command, the paths as variables the
-  shell expands, under `timeout 2`, types and permissions from the raw
-  mode (`%f`): `stat -c %F` is translated, so on a system in another
-  language the line never loaded. Permission bits masked (a setgid folder
-  loads, as the service accepts it). Tests: a FIFO (private folder, open
-  folder, through a link) returns at once and loads nothing;
-  `LANGUAGE=de` loads; a hanging `stat` is ended by its deadline and
-  loads nothing; the command is fixed text.
-- [x] The widget's refusal notification in Tracery's own words (the
-  reason, which can quote tracery.json, stays in the panel and the `look`
-  command's answer).
-- [x] No automatic take-back of the startup line (Cody: "notify
-  instead"): an error naming looknfeel.lua after the line went in is said
-  once (notification and status), and the file is left to the user.
-- [x] Verified writes: every write reads back through a blocking view of
-  its own (backups, the line and menu edits, the look's copy, apply.lua
-  before the eval, look.lua, tracery.json). Tested for real: a second
-  sealed shell under `ulimit -f 12` (SIGXFSZ ignored) makes writes of 12
-  to 16 KiB fail exactly at the commit.
-- [x] The teardown: none when the runtime folder never passed its check;
-  the folder checked again at its start (and a linked `lock` or `running`
-  refused, in `markProc` too); a folder that fails is neither read nor
-  written (Hyprland asked instead, as when it's gone).
-- [x] Checked once: the state folder's check leaves a token that each
-  backup reads back; the runtime folder's marker is read before apply.lua
-  or look.lua is written. Missing: checked again (a backup meanwhile
-  refused, "try again"; an apply made after).
-- [x] `priv`: permission bits masked, `chmod -h 00700` (never through a
-  link; clears setgid), the state folder's parent owned and not writable
-  by others (links followed).
-- [x] The leftovers: look.lua and apply.lua removed when no new copy takes
-  over; absolute XDG_*/HOME values only; `putBarWidget` under `timeout
-  10`; `docs/research/playground/hypr-motion` refuses to run (mode 644);
-  `tests/nested.sh` `mkdir -m 700`, and it and `media/make/rig.sh` refuse
-  paths and names with characters they won't put in a command line.
-- [x] The rig test's flake was `rig.sh`'s: under pipefail, `tr < environ |
-  grep -q` skipped a matching process when grep quit before tr's last
-  write (SIGPIPE), so `pids` missed the rig's shell and `stop` would have
-  left it. The environment is read whole now; the test's stand-ins carry
-  a large environment, so the old check failed every run (24 parallel
-  runs clean after).
-- [x] Found on the way, by the nested suite through the read-back: the
-  backup of an empty looknfeel.lua was never written (FileView skips a
-  write of the text a fresh view holds, ""), yet "made" was said. Fixed:
-  one character first, then "".
-- [x] Version 1.0.2 (manifest and `Service.qml`).
-
-### Round 4 (a second pre-review, on 1.0.2's first build, 2026-12-03)
-
-A fresh pre-review as the reviewer would read bef3c1a
-(`~/Work/tracery-review/tracery-marketplace-prediction-r4.md`) confirmed
-round 2's two Mediums answered and round 3's fixes holding, and found
-more beside them. Fixed (mutants `r16-*`):
-
-- [x] Add/Remove (the startup line, the menu row) read the file again just
-  before replacing it, and refuse if it changed since the first read (a
-  save in between was lost, and missing from the backup). The read-back's
-  reason no longer blames only the disk. Not covered by a test: nothing
-  runs between the two reads that a test could hook without code in the
-  plugin for it.
-- [x] The state folder's parent: resolved, and every folder up to `/`
-  owned by root or the user and writable by no one else (sticky ones
-  excepted), before anything is made in it; a missing parent made one
-  level, only under a parent that passes (no `mkdir -p`).
-- [x] The marker written, and read and removed, only under the lock (a
-  lock not had in 2 s: no marker, said at start).
-- [x] A config-errors read that fails is unknown, not empty: the look is
-  applied, and a line just added stays to be checked.
-- [x] The missing-option notification lists Tracery's names only (a failed
-  step's Hyprland message stays in the status).
-- [x] look.lua and apply.lua made 0600 at the folder check (under umask
-  002 Qt made look.lua group-writable, and the line refused it for good).
-- [x] The state token in `backups/` (deleting `backups/` alone went
-  unnoticed); after a check that failed, each refused write runs it again
-  (a folder put right works without a restart).
-- [x] The teardown runs when the folder ever passed its check (one that
-  fails a re-check later gets the teardown's own check).
-- [x] Found by a side review of this round: the look files were removed
-  after a shell restart too (the takeover wait always runs out there), so
-  a next copy that can't read tracery.json left the line nothing (R8-L2).
-  Now removed only when Tracery is turned off in a shell that lives on;
-  tests: a real restart in the service suite (the next copy with a broken
-  file keeps the look) and the nested suite's clean quit.
-- [x] Found by a side review after round 4 (Cody: "poorly designed"):
-  the state parent's check went up to `/` and refused any group write, so
-  with a umask of 002 (or a 775 synced folder) every backup, and the line,
-  the menu row and a look worn over one's own settings with it, was
-  refused for good, while the answer said "try again in a moment" and
-  named no folder. Now: up to the home folder only, group write fine in
-  the user's own private group, the folder and the reason named, "try
-  again in a moment" only where retrying helps, and the panel opening
-  checks a refused folder again. Tests: a 775 parent in the user's
-  private group (fine), in a shared group (refused, named), a
-  group-writable folder above home (not counted), put right then the
-  panel opened (the first press goes). Mutants `r17-*`.
-- Cody to decide (not changed):
-  - The root `CLAUDE.md` ships with the plugin and speaks to coding agents;
-    the reviewer gave that a Medium on two other plugins since 2026-12-03
-    (and passed Kumiko's the same night). Moving it to `docs/` and keeping a
-    local pointer is a choice across all of Cody's listed plugins.
-  - A 1.0.0 or 1.0.1 startup block already in someone's looknfeel.lua
-    keeps loading without the new checks, and 1.0.2 calls it changed by
-    hand. Replacing those two exact blocks (about 25 lines) would reopen
-    "No code for older startup lines".
-- [x] The suites and the mutants on the result: `tests/run` and the nested
-  suite (84) pass at 29dcca6; the full mutation pass (`--all --confirm`,
-  240) killed 239 at 40b4b16, and the one left (an unreadable
-  looknfeel.lua read as empty: its test used a file that couldn't be
-  written either) is killed by round 5's write-only test; round 5's own
-  and the repointed state-folder mutants were run on it and killed. The
-  privacy scan and the marketplace's baseline (run locally) are clean.
-- [x] 1.0.2 out (Cody's go, 2026-12-04): pushed, released, Cody's
-  machine updated (1.0.1 took its own line out before the update, 1.0.2
-  added its own; looknfeel.lua re-added in dotfiles), the issue's
-  maintainer notes edited (re-runs the bot).
-- [x] The reply to round 2: superseded (the reviewer read 0384f56 within
-  a minute of the issue edit and answered with round 3; one reply covers
-  both, below).
-
-### Marketplace review, round 3 (#16663, on 0384f56, 2026-12-04)
-
-The reviewer confirmed round 2 fixed (the new block checks before loading;
-setup rejects links before chmod) and found two Mediums (Cody: fix both):
-
-- [x] An update left an earlier release's startup block in looknfeel.lua,
-  read as changed by hand, so the panel could neither replace nor remove
-  it and Hyprland kept running the unchecked loader. Fixed: 1.0.0's and
-  1.0.1's blocks recognised exactly ("old"); Update puts this version's in
-  place (after the backup), Remove takes it out byte for byte; while one
-  is there, look.lua holds no look (a fixed comment) and the look applies
-  by eval, as without a line; said once at start; 1.0.0's look.lua in the
-  state folder removed (a regular file, never through a link). Tests:
-  node (each block: old, updated in place, removed byte for byte; mixes
-  left alone), service (at start: said, no look handed, applied by eval;
-  Update, Remove; 1.0.0's file gone, a link there left), panel (Update and
-  Remove shown). Mutants `r18-old-*`, `r18-stale-look-*`,
-  `r18-panel-no-remove-old`.
-- [x] The state step checked the resolved parent but made and chmodded
-  through the path as given. Fixed: resolved once, checked, and every
-  later step (making, chmodding, the token, the stale look.lua) in the
-  resolved folder, which the step prints; the backups are written there
-  too. Test: the link re-pointed after the check (the backup goes to the
-  folder checked; nothing made at the new target). Mutants
-  `r18-state-dir-unresolved`, `r18-backup-dir-unresolved`.
-- [x] 1.0.3 out (2026-12-04): pushed, released, Cody's machine (no line
-  swap: 1.0.3's block is 1.0.2's), the issue edited, the reply posted.
-
-### Marketplace review, round 4 (#16663, on a54ba70, 2026-12-04)
-
-The reviewer confirmed round 3 fixed (the resolved folder; the panel
-recognises older blocks and offers Update and Remove) and found one
-Medium: until the user updates, an old block can still load a file
-without checks, when the folder check fails or the legacy file is a link.
-
-- [x] Fixed (Cody chose: Tracery updates its own old block itself): at
-  start, once both folder checks have settled, an old block is replaced
-  by this version's, said. A copy first (the state folder, else the
-  runtime folder, else none, said). The swap is a compare-and-swap (`mv
-  --exchange`, then what came out compared with what was read; a save in
-  between is put back and kept), with the panel's way as a fallback
-  where there's no atomic exchange. Three tries a copy. A linked or FIFO
-  1.0.0 look.lua is removed too (never through the link). look.lua holds
-  the look only for this version's block exactly (an old or hand-changed
-  block gets a fixed comment). Tests: service (updated at start by a
-  compare-and-swap, copied, said; the state folder refused: the copy in
-  the runtime folder; both refused: no copy, said; the save failing: no
-  look, said, the reason shown; a save landing mid-swap: put back and
-  kept; no exchange: the fallback; Remove; a hand-changed block gets no
-  look; the link and the FIFO removed). Mutants `r19-*`, `r20-*`.
-- [x] A fresh pre-review of everything since 1.0.2
-  (`~/Work/tracery-review/tracery-marketplace-prediction-r5.md`): its
-  findings are in the item above (the state-folder dependency, the
-  startup race, the docs' "only on a button", CRLF blocks, FIFOs, the
-  stub after a failed swap, the panel refresh, the loop bound).
-- [x] 1.0.4 out (Cody's go), the issue edited, and one reply.
-
-### Marketplace review, round 5 (#16663, on 1ee3168, 2026-12-05)
-
-The reviewer confirmed the migration handles the normal path and removes
-linked legacy files, and found one Medium in the compare-and-swap's edges:
-a failed swap-back deleted the displaced save while saying it was kept;
-the fallback could still overwrite a save; the migration could run with
-no copy.
-
-- [x] Fixed, with a focused review of the swap after the first fix
-  (its notes kept outside the repo): the
-  file is checked against what Tracery read before anything is made; the
-  temp file is kept from the exchange on (the clean-up, which also runs
-  when `timeout` stops the script, never deletes it) and removed only
-  where its md5 shows Tracery's own text, on either side of the swap-back;
-  its path is printed first, tagged with the run's nonce. The service
-  decides from the disk (the line's state; what the temp file holds:
-  the file as it was, Tracery's text, or someone's save, kept and said
-  where), the exit only giving the reason; a copy of Tracery that finds
-  the line already replaced says nothing. No atomic exchange (`mv` without
-  `--exchange`/`--no-copy`, or a filesystem refusing it), no copy of the
-  file possible, or a file that doesn't round-trip through Qt (a
-  byte-order mark, text that isn't UTF-8): no change unasked, said; the
-  panel's Update and Remove refuse a file that doesn't round-trip, and
-  refuse while the automatic update runs. Tests (service): a save
-  mid-swap (put back, no file left); the swap-back failing (the save kept
-  where it's said to be, said); a second save during the swap-back (the
-  first back in, the second kept, said); the script stopped right after
-  the exchange (update in, the file before left where the status says);
-  a save before the check (left, no temp file); an mv without exchange;
-  a filesystem refusing it; a byte-order mark (left; the panel refuses);
-  both folders refused. Mutants `r21-*`, `r22-*`.
-- [ ] 1.0.5 out on Cody's go, the issue edited, and one reply.
+Five rounds, 1.0.1 to 1.0.5, all answered and listed. The full record of
+each round (findings, fixes, tests, mutants) is this file at 1.0.5
+(`git show v1.0.5:docs/PLAN.md`); what was accepted on purpose is below.
 
 ### Later
 
 - [ ] C2: tune the shipped looks' values with Cody (shot as they are for
   1.0.0).
-- [ ] E2a: at each Omarchy update, compare Omarchy's animation speeds and
-  curve with the ones Tracery writes in (`Generator.js`: 3.79/4.1/1.49,
-  easeOutQuint); Omarchy's `main` retunes every duration.
-- [ ] E2: re-check on Hyprland 0.57 when Omarchy moves to it (option names,
-  the per-window `no_glow` behind the floating-glow switch, the glow's
-  geometry) and at each Omarchy release (the toggles, floating mode and
-  its tag, the menu file, the `pip` and other `BORDERLESS_TAGS`).
+- [ ] At each Omarchy release: run every suite first (the speeds and the
+  console fixture are now checked against Omarchy's installed files by
+  tests), then re-read the platform facts (the toggles, floating mode and
+  its tag, the menu file, the `pip` and other `BORDERLESS_TAGS`, the UI
+  kit's signals). Done for 4.6.1 on 2026-12-14.
 - Ideas, not planned: layer animations; translations.
 
 ## Decisions not to reopen
@@ -320,6 +123,9 @@ no copy.
   and 4: an old block loads whatever its folder holds). A changed one is
   still someone's own. (Reverses 2026-12-03's "no code for older startup
   lines".)
+- **Springs keep `dampening`** (Hyprland 0.57 calls the field `damping`
+  and still accepts the old name; 0.56, which Omarchy 4.5 ships, knows only
+  `dampening`).
 - **Floating dimming** goes by workspace one way and by the window the
   other; the panel and README say so rather than change it (Cody,
   2026-12-02).

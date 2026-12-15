@@ -1914,5 +1914,26 @@
     "find": "    if (!root.roundTrips(looknfeelFile, text)) return \"not changed: \"",
     "replace": "    if (false) return \"not changed: \"",
     "why": "the panel's Update or Remove rewrites a file it can't write back byte for byte (a byte-order mark dropped)"
+  },
+  {
+    "name": "r23-scan-guard",
+    "file": "src/Generator.js",
+    "find": "  \"    if comm:lower() ~= \\\"hyprland\\\" then return end\",",
+    "replace": "  \"    if false then return end\",",
+    "why": "the chunk runs outside Hyprland (Omarchy 4.6's keybindings scan) and writes a record of the stand-in's answers"
+  },
+  {
+    "name": "r23-software-rendering",
+    "file": "src/Generator.js",
+    "find": "  \"      if ok and yes == true then return true end\",",
+    "replace": "  \"      if false then return true end\",",
+    "why": "in a session Omarchy renders on the CPU (its Animations Off look, no toggle file) Tracery doesn't stand down"
+  },
+  {
+    "name": "r23-omarchy-speed",
+    "file": "src/Generator.js",
+    "find": "  windowsIn: { speed: 3.28, curve: \"ease\" },",
+    "replace": "  windowsIn: { speed: 4.1, curve: \"ease\" },",
+    "why": "a style changed without the spring doesn't keep Omarchy's own timing (4.5's speed after Omarchy 4.6 retuned it)"
   }
 ]

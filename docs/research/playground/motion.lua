@@ -67,7 +67,7 @@ local function timing(anim)
     anim.speed = speed * 10
   else
     anim.bezier = "easeOutQuint"
-    anim.speed = 3.79
+    anim.speed = 3.03  -- Omarchy 4.6's windows speed (4.5: 3.79)
   end
   return anim
 end
@@ -92,8 +92,8 @@ end
 if open == "springpop" then
   hl.animation({ leaf = "windowsIn", enabled = true, spring = "motionSpring", speed = speed * 10, style = "popin 87%" })
 elseif open ~= "popin" then
-  hl.animation({ leaf = "windowsIn", enabled = true, speed = 4.1, bezier = "easeOutQuint", style = open_styles[open] })
-  hl.animation({ leaf = "windowsOut", enabled = true, speed = 1.49, bezier = "linear", style = open_styles[open] })
+  hl.animation({ leaf = "windowsIn", enabled = true, speed = 3.28, bezier = "easeOutQuint", style = open_styles[open] })  -- Omarchy 4.6 (4.5: 4.1)
+  hl.animation({ leaf = "windowsOut", enabled = true, speed = 1.19, bezier = "linear", style = open_styles[open] })  -- Omarchy 4.6 (4.5: 1.49)
 end
 
 -- Focus glow: a soft glow just inside the focused window's edge, in the

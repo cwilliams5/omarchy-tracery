@@ -415,6 +415,34 @@ test("each Hyprland keeps its own folder: the line reads only its own marker, an
   assert.strictEqual(fs.existsSync(path.join(rt, "tracery/" + SIG_A + "/state.tmp")), false)
 })
 
+test("outside Hyprland (Omarchy 4.6's keybindings scan, a plain lua) the look file and the eval do nothing: no record, the shadow record kept", () => {
+  // The scan runs the whole config after every reload with a stand-in hl
+  // whose get_config answers nil: run there, the look file once wrote a
+  // record saying glow, dim and shadow weren't in this Hyprland, and the
+  // service told the user so (2026-12-14).
+  const SIG = "b2a6a1d4c9e3f0e1a2b3c4d5e6f7a8b9c0d1e2f3_1796266003_123456789"
+  const rt = path.join(scratch, "scan" + (n++))
+  const dir = path.join(rt, "tracery/" + SIG)
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(path.join(dir, "running"), "1795762669320-715677086 " + shell.pid + "\n")
+  fs.writeFileSync(path.join(dir, "state"), "before\n")
+  fs.writeFileSync(path.join(dir, "shadow"), "before\n")
+  const env = { HOME: home(), XDG_RUNTIME_DIR: rt, HYPRLAND_INSTANCE_SIGNATURE: SIG, TRACERY_TEST_COMM: "lua" }
+  const look = run(["dofile:" + OMARCHY_LOOK, "dofile:" + lookFile(LOOK)], env)
+  const evaled = run(["dofile:" + OMARCHY_LOOK, "eval:" + writeChunk(chunk(LOOK))], env)
+  for (const r of [look, evaled]) {
+    assert.strictEqual(r.tracery, undefined, "no tracery global")
+    assert.notStrictEqual(r.tree.windowsMove.curve && r.tree.windowsMove.curve.type, "spring", "nothing applied")
+  }
+  assert.strictEqual(evaled.replies[0], "ok")
+  assert.strictEqual(fs.readFileSync(path.join(dir, "state"), "utf8"), "before\n", "the record untouched")
+  assert.strictEqual(fs.readFileSync(path.join(dir, "shadow"), "utf8"), "before\n", "the shadow record kept")
+  // The same files in Hyprland (a binary started as "hyprland" too) do run.
+  const real = run(["dofile:" + OMARCHY_LOOK, "dofile:" + lookFile(LOOK)], Object.assign({}, env, { TRACERY_TEST_COMM: "hyprland" }))
+  assert.strictEqual(real.tracery.loaded_by, "line")
+  assert.match(fs.readFileSync(path.join(dir, "state"), "utf8"), /^line /)
+})
+
 test("the record is never rewritten in place: every writer writes a temporary file and renames it (R10-F4)", () => {
   // A read in the middle of an in-place rewrite finds an empty file, and a
   // reload event read that way leaves the count one ahead for good.

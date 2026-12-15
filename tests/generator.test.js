@@ -175,6 +175,27 @@ test("Cody's playground picks, exactly (spring, quick, light, slide, pop-in, bol
   assert.strictEqual(got.tree.specialWorkspaceIn.from, "specialWorkspaceIn", "the drop-down terminal keeps Omarchy's slide")
 })
 
+test("a style changed without the spring keeps Omarchy's own timing, read from Omarchy's installed looknfeel.lua (fails when Omarchy retunes it)", () => {
+  // Lua can't read an animation leaf back, so Tracery writes Omarchy's
+  // speeds and curves in (Generator.js OMARCHY); Omarchy 4.6 cut every
+  // duration by a fifth, and the copies were 4.5's until this test.
+  const omarchy = run(["dofile:" + OMARCHY_LOOK], { HOME: home() }).tree
+  const s = settings({ open: "slide", workspaces: "slide" })
+  const got = run(["dofile:" + OMARCHY_LOOK, "eval:" + writeChunk(chunk(s))], { HOME: home() }).tree
+  for (const [leaf, from] of [["windowsIn", "windowsIn"], ["windowsOut", "windowsOut"], ["workspaces", "windows"]]) {
+    assert.strictEqual(got[leaf].speed, omarchy[from].speed, leaf + "'s speed is Omarchy's " + from)
+    assert.deepStrictEqual(got[leaf].curve, omarchy[from].curve, leaf + "'s curve is Omarchy's " + from)
+  }
+})
+
+test("the drop-down console's fixture is Omarchy's installed qconsole.lua, animation lines exactly (fails when Omarchy changes them)", () => {
+  const fs = require("node:fs")
+  const want = fs.readFileSync("/usr/share/omarchy/default/hypr/qconsole.lua", "utf8").split("\n").filter((l) => /^hl\.animation\(/.test(l))
+  const got = fs.readFileSync(QCONSOLE, "utf8").split("\n").filter((l) => /^hl\.animation\(/.test(l))
+  assert.ok(want.length > 0, "Omarchy's qconsole.lua still sets animations")
+  assert.deepStrictEqual(got, want)
+})
+
 test("no theme border: the glow is white at its alpha", () => {
   const r = run(["eval:" + writeChunk(chunk(settings({}, { enabled: true })))], { HOME: home() })
   assert.deepStrictEqual(r.config["decoration.glow.color"].colors, ["0xccffffff"])
@@ -229,6 +250,20 @@ test("Animations Off: motion and the glow stand down, and the status says why", 
   assert.match(r.tracery.status, /^applied 0, stood down: anim:windowsMove \(no-animations\)/)
   assert.strictEqual(r.config["decoration.glow.enabled"], undefined, "never set")
   assert.strictEqual(r.tree.windowsMove.from, "windows", "Omarchy's own timing")
+})
+
+test("a session Omarchy renders on the CPU (its Animations Off look, no toggle file): motion and the glow stand down too (Omarchy 4.6)", () => {
+  // default/hypr/software-rendering.lua loads Animations Off when
+  // o.software_rendering_defaults() says so, and writes no toggle file.
+  const cpu = writeChunk("o = { software_rendering_defaults = function() return true end }")
+  const gpu = writeChunk("o = { software_rendering_defaults = function() return false end }")
+  const s = settings({ moves: "spring", workspaces: "slide", open: "bigpop" }, { enabled: true })
+  const r = run(["dofile:" + OMARCHY_LOOK, "dofile:" + cpu, "eval:" + writeChunk(chunk(s))], { HOME: home() })
+  assert.deepStrictEqual(r.tracery.keys, [])
+  assert.match(r.tracery.status, /^applied 0, stood down: anim:windowsMove \(no-animations\)/)
+  assert.strictEqual(r.config["decoration.glow.enabled"], undefined, "never set")
+  const g = run(["dofile:" + OMARCHY_LOOK, "dofile:" + gpu, "eval:" + writeChunk(chunk(s))], { HOME: home() })
+  assert.ok(g.tracery.keys.includes("anim:windowsMove") && g.tracery.keys.includes("opt:decoration.glow"), "on the GPU, applied")
 })
 
 test("other toggles don't make anything stand down", () => {

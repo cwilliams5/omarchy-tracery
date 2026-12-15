@@ -13,6 +13,17 @@
 local here = arg[0]:match("^(.*)/[^/]*$") or "."
 local stub = dofile(here .. "/hl_stub.lua")
 _G.hl = stub.hl
+-- The chunk runs only in a process named Hyprland (/proc/self/comm): here
+-- this runner is Hyprland, unless a test says otherwise (TRACERY_TEST_COMM,
+-- "lua" as in Omarchy's keybindings scan).
+local real_open = io.open
+local comm = os.getenv("TRACERY_TEST_COMM") or "Hyprland"
+io.open = function(p, m)
+  if p == "/proc/self/comm" then
+    return { read = function() return comm end, close = function() return true end }
+  end
+  return real_open(p, m)
+end
 -- Hyprland's print goes to its log (LuaBindingsRegistration.cpp hlPrint),
 -- not to stdout, which carries this runner's JSON.
 _G.print = function(...)

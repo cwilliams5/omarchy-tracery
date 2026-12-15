@@ -138,10 +138,11 @@ ShellRoot {
     // The dropdown's key catcher (Omarchy's PanelKeyCatcher turns keys
     // into these signals; what Tracery does with them is tested here).
     function keyMove(dx: int, dy: int): string { var c = find(w, "keys"); if (!c) return "none"; c.moveRequested(dx, dy); return String(w.cursor) }
-    function keyActivate(): string { var c = find(w, "keys"); if (!c) return "none"; c.activateRequested(); return "ok" }
+    function keyActivate(): string { var c = find(w, "keys"); if (!c) return "none"; c.activateRequested(0); return "ok" }
     // Enter, as Omarchy's PanelKeyCatcher sends it (Ui/PanelKeyCatcher.qml):
-    // returnRequested, then activateRequested.
-    function keyEnter(): string { var c = find(w, "keys"); if (!c) return "none"; c.returnRequested(); c.activateRequested(); return "ok" }
+    // returnRequested, then activateRequested (with the key's modifiers
+    // since Omarchy 4.6; none here).
+    function keyEnter(): string { var c = find(w, "keys"); if (!c) return "none"; c.returnRequested(); c.activateRequested(0); return "ok" }
     function keyTab(): string { var c = find(w, "keys"); if (!c) return "none"; c.tabRequested(1); return String(fakeBar.panelSwitches) }
     function keyClose(): string { var c = find(w, "keys"); if (!c) return "none"; c.closeRequested(); return String(w.opened) }
     function click(name: string): string { var c = find(w, name); if (!c) return "none"; c.clicked(); return "ok" }

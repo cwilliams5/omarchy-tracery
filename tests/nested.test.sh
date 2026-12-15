@@ -234,6 +234,20 @@ check "...shadows on only through Omarchy's scoping (no_shadow on everything els
 floaty=$(h clients -j | jq -r '.[] | select(.title == "floaty") | .address')
 check "...the floating window has Omarchy's tag" "$(h clients -j | jq -r '.[] | select(.title == "floaty") | .tags | index("omarchy-floating-workspace") != null')" "true"
 check "...and Tracery's floating border: 1 px" "$(h getprop "address:$floaty" border_size 2>/dev/null | tr -d '\n')" "1"
+# No glow on floating windows alone: Hyprland 0.57's no_glow rule (the step
+# waited for 0.57; this is its first run on a real one, Omarchy 4.6). The
+# tiled glow on (off again after: the suite has it off here); the floating
+# window gets no_glow, and loses it again.
+n0=$(applied)
+jq '.tiled.glow.enabled = true | .floating.glow = {"same": false}' "$cfgfile" > "$dir/t.json" && cat "$dir/t.json" > "$cfgfile"
+noglow() { [ "$(h getprop "address:$floaty" no_glow 2>/dev/null | tr -d '\n')" = "$1" ]; }
+wait_for 6 noglow true
+check "no glow on floating windows (0.57's no_glow): the floating window has it, the glow itself still on" \
+  "$(h getprop "address:$floaty" no_glow 2>/dev/null | tr -d '\n'),$(opt decoration:glow:enabled .bool)" "true,true"
+jq '.tiled.glow.enabled = false | .floating.glow = {"same": true}' "$cfgfile" > "$dir/t.json" && cat "$dir/t.json" > "$cfgfile"
+wait_for 6 noglow false
+wait_for 6 is_applied "$n0"
+check "...the same glow again: the rule gone" "$(h getprop "address:$floaty" no_glow 2>/dev/null | tr -d '\n'),$(applied)" "false,$n0"
 # A window another rule keeps borderless (Omarchy's PiP rule, registered
 # before Tracery's) stays so: in Hyprland the last rule wins.
 "$nested" window pippy 1 >/dev/null; sleep 0.3
@@ -357,6 +371,31 @@ p = sys.argv[1]; s = open(p).read().replace('local broken = (((\n', ''); open(p,
 PY
 h reload >/dev/null; wait_for 5 by_line
 check "...fixed: the next reload's line loads the look again" "$(loaded_by),$(applied),$(ipc status | jq -r .state)" "line,14,applied"
+# Theme switches with the line (a theme's hyprland.lua runs before
+# looknfeel.lua): every load has the whole look, nothing "not in this
+# Hyprland". Two of Omarchy's themes that set decoration, one with nothing.
+tdir="$home/.local/state/omarchy/current/theme"; cp "$tdir/hyprland.lua" "$dir/theme-keep.lua"
+themes=""
+for t in /usr/share/omarchy/themes/lumon/hyprland.lua /usr/share/omarchy/themes/solitude/hyprland.lua /dev/null "$dir/theme-keep.lua"; do
+  cp "$t" "$tdir/hyprland.lua"; h reload >/dev/null; sleep 0.6; wait_for 5 by_line
+  themes="$themes$(applied)$(ipc status | jq -r .status | grep -q 'not in this Hyprland' && echo '!'),"
+done
+check "theme switches with the line: each load has the whole look, nothing said missing (Omarchy 4.6)" "$themes" "14,14,14,14,"
+# Omarchy 4.6's keybindings scan runs the whole config, the line and its
+# look file included, in a plain lua with a stand-in hl (get_config always
+# nil) after every reload. Run here for real (its Lua from the installed
+# omarchy-menu-keybindings, over this Hyprland's config), it leaves
+# Tracery's record and shadow record as they were (a false "part of your
+# look isn't in this Hyprland" reached Cody, 2026-12-14).
+awk '/timeout 10 lua -E - <<.LUA./{f=1; next} /^LUA$/{f=0} f' /usr/share/omarchy/bin/omarchy-menu-keybindings > "$dir/scan.lua"
+rec="$XDG_RUNTIME_DIR/tracery/$HYPRLAND_INSTANCE_SIGNATURE"
+cp "$NESTED_HOST_RUNTIME/${TRACERY_NESTED:-tracery-nested}/hyprland.lua" "$home/.config/hypr/hyprland.lua"
+before="$(md5sum < "$rec/state")$( [ -e "$rec/shadow" ] && md5sum < "$rec/shadow")"
+timeout 10 lua -E "$dir/scan.lua" >/dev/null 2>&1
+after="$(md5sum < "$rec/state")$( [ -e "$rec/shadow" ] && md5sum < "$rec/shadow")"
+rm -f "$home/.config/hypr/hyprland.lua"
+check "Omarchy's keybindings scan (found, its stand-in hl in it) leaves Tracery's records as they were" \
+  "$(grep -c 'get_config = function()' "$dir/scan.lua"),$([ "$before" = "$after" ] && echo same || echo changed)" "1,same"
 # With the line, taking something away still applies (R3-H1): workspace
 # switches back to Omarchy's, then nothing set at all, then the whole look
 # back. (After each apply, a moment for the line's file to be written.)

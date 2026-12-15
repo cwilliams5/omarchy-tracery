@@ -37,12 +37,13 @@ var BEZIERS = {
   traceryLinear: [[0, 0], [1, 1]]
 }
 
-// Omarchy's timings (default/hypr/looknfeel.lua), used where Tracery changes
-// a style but not the timing.
+// Omarchy's timings (default/hypr/looknfeel.lua, Omarchy 4.6: every
+// duration a fifth shorter than 4.5's 3.79/4.1/1.49), used where Tracery
+// changes a style but not the timing (Lua can't read a leaf back).
 var OMARCHY = {
-  windows: { speed: 3.79, curve: "ease" },
-  windowsIn: { speed: 4.1, curve: "ease" },
-  windowsOut: { speed: 1.49, curve: "linear" }
+  windows: { speed: 3.03, curve: "ease" },
+  windowsIn: { speed: 3.28, curve: "ease" },
+  windowsOut: { speed: 1.19, curve: "linear" }
 }
 
 var WORKSPACE_STYLES = {
@@ -489,6 +490,13 @@ var PRELUDE = [
   "  local function toggled(name)",
   "    local file = io.open(state_home .. \"/omarchy/toggles/hypr/\" .. name .. \".lua\", \"r\")",
   "    if file then file:close() return true end",
+  // Omarchy 4.6 gives a session that renders on the CPU the Animations Off
+  // look without the toggle file (default/hypr/software-rendering.lua);
+  // its own helper says when, so Tracery stands down with it.
+  "    if name == \"no-animations\" and type(o) == \"table\" and type(o.software_rendering_defaults) == \"function\" then",
+  "      local ok, yes = pcall(o.software_rendering_defaults)",
+  "      if ok and yes == true then return true end",
+  "    end",
   "    return false",
   "  end",
   "  local function has(option)",
@@ -620,12 +628,27 @@ var READ_EVENTS = [
 // failures go to the record).
 // meta.version: Tracery's version; meta.leaves: the animation leaves this
 // Hyprland has (null: assume all).
+// Returns at once unless this process is Hyprland itself (its name, from
+// /proc/self/comm; "hyprland" too, for a binary started by that name).
+var IN_HYPRLAND = [
+  "  do",
+  "    local f = io.open(\"/proc/self/comm\", \"r\")",
+  "    local comm = f and f:read(\"l\") or \"\"",
+  "    if f then f:close() end",
+  "    if comm:lower() ~= \"hyprland\" then return end",
+  "  end"
+].join("\n")
 function chunk(settings, meta) {
   var p = plan(settings, { leaves: meta && meta.leaves })
   var version = meta && typeof meta.version === "string" ? meta.version : "0"
   var line = !!meta && meta.loadedBy === "line"
   var lines = []
   lines.push(line ? "local ok_tracery, err_tracery = pcall(function()" : "(function()")
+  // Only inside Hyprland. Omarchy 4.6's keybindings scan runs the whole
+  // config, the startup line and this file included, in a plain `lua` with
+  // a stand-in hl (get_config always nil), after every reload: run there,
+  // this chunk would write its record of what that stand-in answered.
+  lines.push(IN_HYPRLAND)
   lines.push("  local version = " + luaString(version))
   lines.push("  local look = " + luaString(lookSig(settings, meta)))
   lines.push(PRELUDE)

@@ -10,13 +10,15 @@ The reasons below matter as much as the rules.
 This file becomes public with the repo: no personal details, nothing about
 Cody's work setup.
 
-## Status (2026-12-04)
+## Status (2026-12-14)
 
 Public since 2026-12-02 (1.0.0); 1.0.1 (2026-12-03) carries the
 marketplace review's fixes and sealed tests; 1.0.2 (2026-12-04) its
 second round and three pre-reviews' worth more, 1.0.3 (2026-12-04) its
 third round, 1.0.4 and 1.0.5 (2026-12-05) its fourth and fifth (PLAN,
-"Open"), still under review (#16663). Built and tested, and
+"Open"), listed on the marketplace 2026-12-05 (#16663, verified at
+c1a96e2). Omarchy 4.6.1 / Hyprland 0.57.2 arrived 2026-12-14 (PLAN, "Open":
+the fixes for it, and the wobbly-windows spike). Built and tested, and
 installed on the maintainer's machine: phase A (its last step, A8, the first deploy, with Cody on
 2026-12-02), phase B's engine (border, glow
 colours, dim, floating overrides, shadow style, per-app rules, missing
@@ -85,7 +87,7 @@ more" is built from it.
 2. **Tiled and floating styled apart,** using Omarchy's floating-workspace
    tag (`omarchy-floating-workspace`): for example a glow on tiled windows
    and a border on floating ones (turning the glow off on floating windows
-   alone waits for Hyprland 0.57's per-window `no_glow`). Nobody else
+   alone uses Hyprland 0.57's per-window `no_glow`). Nobody else
    offers it.
 3. **Built on top of Omarchy, never over it.** Only the settings the user
    changed are written. Omarchy's toggles win: Appearance > Animations Off
@@ -325,8 +327,8 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
    Hyprland: every shipped look costs Hyprland nothing while idle; the
    loop costs about 4% of a core nonstop: the E3 cost check.)
 7. **Check an option exists before using it,** and skip a missing one with
-   one notification (Sash rule 2). Hyprland 0.57 is already out and renames
-   things; Omarchy will move to it.
+   one notification (Sash rule 2). Omarchy 4.6 moved to Hyprland 0.57; the
+   next will rename things too.
 8. **Out of scope means not exposed.** No render, debug or performance
    options (`new_render_scheduling` froze a machine), no input or gestures.
 9. **QML:** `import qs.Commons as Commons`, never a bare `Color.` (Qt 6.12's
@@ -499,7 +501,10 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   another language the line never loaded): three folders with permission
   bits 0700, then a regular file no one else can write, each owned by
   Hyprland's own uid (from `/proc/self/status`). The look file is the same
-  chunk, run in `pcall` (an error at config load
+  chunk, and like the eval it does nothing outside Hyprland: Omarchy 4.6's
+  keybindings scan runs the whole config in a plain `lua` after every
+  reload (platform facts), so the chunk first checks its process is
+  Hyprland (`/proc/self/comm`). It runs in `pcall` (an error at config load
   would stop the rest of looknfeel.lua and be listed: Hyprland 0.56.2's
   own `require` catches a module's error), only while Tracery's running marker
   exists and names a live process called `quickshell` or `qs` (a crash
@@ -638,10 +643,10 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   design). The panel says so; `nextLook` from settings of one's own starts
   at Spring, not at Omarchy's look.
 - **Omarchy's timings are written in:** when Tracery sets a workspace or
-  open style without the spring, it uses Omarchy 4.5's speeds and curve
-  (`Generator.js`: 3.79/4.1/1.49, easeOutQuint), since Lua can't read an
-  animation leaf back. Omarchy's `main` retunes every duration: re-check at
-  each Omarchy update (PLAN, E2a).
+  open style without the spring, it uses Omarchy 4.6's speeds and curve
+  (`Generator.js`: 3.03/3.28/1.19, easeOutQuint), since Lua can't read an
+  animation leaf back. A test compares them with Omarchy's installed
+  looknfeel.lua, so a retune fails it.
 - **Every file Tracery writes goes through a FileView pointed at it
   afresh** (`freshPath`; the settings file re-attached after a failed
   save): a FileView keeps the text of a write that failed and skips the
@@ -729,11 +734,16 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
 
 ## Platform facts this depends on (re-check after updates)
 
-Checked on Omarchy 4.5.0-3, Hyprland 0.56.2 (Lua config), Quickshell 0.3.2,
-Qt 6.12, 2026-11-24.
+Checked on Omarchy 4.6.1, Hyprland 0.57.2 (Omarchy's own build: its
+patches add `misc.startup_hold_layer`, `misc.startup_hold_timeout` and
+`cursor.hide_at_startup`), Quickshell 0.3.2.r7 (a snapshot past 0.3.2) and
+Qt 6.12.1, 2026-12-14; first written for Omarchy 4.5.0-3 and Hyprland
+0.56.2 (2026-11-24).
 
 - **Curves:** `hl.curve(name, { type = "spring", mass, stiffness, dampening })`
-  (stiffness and dampening at least 0.5) or
+  (stiffness and dampening at least 0.5; 0.57 calls the field `damping`
+  and still takes `dampening`, the only name 0.56 knows, so Tracery keeps
+  it) or
   `{ type = "bezier", points = {{x1,y1},{x2,y2}} }`
   (`src/config/lua/bindings/LuaBindingsConfigRules.cpp`). An animation uses
   one with `hl.animation({ leaf, enabled, speed, spring = name | bezier =
@@ -761,22 +771,38 @@ Qt 6.12, 2026-11-24.
   are vertical).
 - **Omarchy's defaults** (`/usr/share/omarchy/default/hypr/looknfeel.lua`):
   bezier curves `easeOutQuint`, `easeInOutCubic`, `linear`, `almostLinear`,
-  `quick`; `windows` 3.79 easeOutQuint, `windowsIn` popin 87%, `workspaces`
-  **disabled** (switches are instant). `qconsole.lua` sets
-  `specialWorkspaceIn`/`Out` (the drop-down terminal and scratchpad slide).
-  The user's `looknfeel.lua` loads before `default.hypr.toggles`; the
-  `no-animations` toggle sets `animations.enabled = false`.
+  `quick`; `windows` 3.03 easeOutQuint, `windowsIn` 3.28 popin 87%,
+  `windowsOut` 1.19 linear (4.6 cut every duration by a fifth: 4.5 had
+  3.79/4.1/1.49), `workspaces` **disabled** (switches are instant),
+  `monitorAdded` off. `qconsole.lua` sets `specialWorkspaceIn`/`Out` (the
+  drop-down terminal and scratchpad slide; both easeOutQuint in 4.6). The
+  user's `looknfeel.lua` loads before `default.hypr.toggles`; the
+  `no-animations` toggle sets `animations.enabled = false`. Since 4.6 a
+  session that renders on the CPU gets the same look without the toggle
+  file (`default/hypr/software-rendering.lua`, when
+  `o.software_rendering_defaults()` says so), and Tracery stands down
+  there too. Tests compare Tracery's copies of these speeds and the
+  console's lines with Omarchy's installed files.
 - **Decoration options:** `decoration.glow` (`enabled`, `range`,
   `render_power`, `color` and `color_inactive` as gradients),
   `decoration.shadow` (`enabled`, `range`, `render_power`, `sharp`, `color`,
   `color_inactive`, `offset`, `scale`), `decoration.dim_inactive` and
   `dim_strength`, `general.border_size` and `col.active_border`/
-  `col.inactive_border` (gradients with an angle). A per-window `no_glow`
-  rule arrives in Hyprland 0.57 (PR #15863).
+  `col.inactive_border` (gradients with an angle). Hyprland 0.57 has a
+  per-window `no_glow` rule (#15863; the floating windows' no-glow step,
+  checked on a real 0.57 by the nested suite), and adds
+  `decoration.wobble.*` (wobbly windows: a spring deformation on every
+  move, dragged or animated, never fullscreen; `no_wobble` per window or
+  workspace) and blur variants. `border_color` rules became focus-aware; a
+  single gradient still sets only the active colour.
 - **The glow skips titlebars and the groupbar:** it's drawn around the main
   surface, while the border wraps a titlebar that takes precedence over it,
   and the shadow wraps both (`docs/research/README.md`). Hyprland also
-  ignores rounding for the glow (open issue #16883).
+  ignores rounding for the glow (open issue #16883). Since Omarchy 4.6
+  every floating window has a titlebar, on any workspace (tag
+  `omarchy-titlebar`; none for Chromium-type browsers, `pip`, the webcam
+  overlay, Hermes's HUD), so this shows on dialogs and floated windows
+  too.
 - **Theme colours at load time:** the theme's `hyprland.lua`
   (`~/.local/state/omarchy/current/theme/hyprland.lua`) runs inside
   `default.hypr.omarchy`, before user files, and
@@ -797,7 +823,9 @@ Qt 6.12, 2026-11-24.
   (`handlePluginLoads`), before the first load's event, and a plugin may
   ask for another reload (`HyprlandAPI::reloadConfig`, run later): one
   `hyprctl reload` that loads Omarchy's titlebars posts four events, one
-  that unloads them two. A refused config (a syntax error in
+  that unloads them two (measured on 4.5; Omarchy 4.6 loads the titlebars
+  on every load, so after a session's first load a reload should post one,
+  inferred from the code; the count works either way). A refused config (a syntax error in
   hyprland.lua) keeps the Lua state and its `hl.on` handlers, and still
   fires both.
 - **Omarchy's reload guard** (`omarchy-hyprland-reload-guard`, run by a
@@ -813,14 +841,10 @@ Qt 6.12, 2026-11-24.
   (`HyprCtl.cpp` stops at any read shorter than its buffer; unverified).
   Tracery's requests are short (a `dofile` of its look file), so it can't
   happen to them.
-- **Hyprland reads a hyprctl request in 1023-byte reads** on a blocking
-  socket and reads again after a full one (`HyprCtl.cpp`), so a request of
-  exactly k * 1023 bytes blocks Hyprland's main loop until the client gives
-  up (hyprctl's own read timeout is 5 s). Tracery's request is a `dofile`
-  of about 100 bytes, far from it (before 1.0.0 the chunk itself was the
-  request, padded with a space when it would land there). Sash, Transom,
-  Latch and Kumiko send variable-length Lua. Cody may want to report it
-  upstream (in his own words).
+- **Hyprland 0.56 read a hyprctl request in 1023-byte reads** on a
+  blocking socket, so a request of exactly k * 1023 bytes blocked its main
+  loop until the client gave up. 0.57 rewrote the socket and it no longer
+  blocks. Tracery's request is a `dofile` of about 100 bytes either way.
 - **Any `eval` or `repl` empties `hyprctl configerrors`**
   (`ConfigManager::eval` clears `m_errors`; verified in nested Hyprland
   2026-11-25). The red error bar is drawn once at load and stays, but a
@@ -857,7 +881,9 @@ Qt 6.12, 2026-11-24.
 - **A sweep turns the border's or glow's gradient:** on a single colour
   nothing shows, though the angle still animates (the theme's border is
   often two colours; the panel's colour choices are single colours).
-- **Drawing text can freeze Hyprland 0.56.2 for good** (found
+- **Drawing text could freeze Hyprland 0.56.2 for good** (hyprgraphics
+  0.7.0, which fixes it, came with Omarchy 4.6; the nested config still
+  turns the error bar off) (found
   2026-11-27, in the nested tests). Every `renderText` (the red config
   error bar, Hyprland's own notifications) queues the text with
   hyprgraphics 0.5.1's resource gatherer and waits for it; when the
@@ -869,7 +895,8 @@ Qt 6.12, 2026-11-24.
   lost wakeups", 2026-11-23); Arch has 0.5.1. Not Tracery's, but its
   tests show the error bar many times, so the nested config turns it off.
   The same could freeze a desktop showing a config error under load.
-- **Quickshell 0.3.2's FileView** reports `saved` after an atomic commit
+- **Quickshell 0.3.2's FileView** (on the r7 snapshot too: the service
+  suite's real commit failures still read back as failed) reports `saved` after an atomic commit
   that failed (`fileview.cpp` only prints "Atomic commit failed"); Qt
   buffers 16 KiB, so a smaller file's full disk shows only at the commit.
   `setText` skips a write of the text the view holds (a view pointed
@@ -882,8 +909,22 @@ Qt 6.12, 2026-11-24.
   edits, which answer at once, use a re-read and QSaveFile's rename.
 - **`stat -c %F` is translated** (`LANGUAGE=de` prints "Verzeichnis"):
   file types come from the raw mode (`%f`).
-- **Hyprland 0.57.0** was released 2026-10-28; Omarchy 4.5 is still on
-  0.56.2 (Arch `hyprland 0.56.2-4`).
+- **Omarchy 4.6's keybindings scan** (`omarchy-menu-keybindings`) runs
+  the whole Hyprland config in a plain `lua` (`lua -E`, under `timeout
+  10`) with a stand-in `hl`: `get_config` answers nil, every other call is
+  a no-op, `io` and `os` are real and the session's environment is
+  inherited. The Omarchy menu runs it 1 s after the shell starts, 250 ms
+  after every `configreloaded` and `activelayout`, and when it opens (its
+  cache key hashes `hyprctl binds`, which lists Lua binds as `function:
+  0x...`, new with each Lua state). The startup line runs there too; the
+  look file returns at once unless its process is Hyprland
+  (`/proc/self/comm`). (Before 1.0.6 it wrote a record saying glow, dim
+  and shadow were missing, and the service said so.)
+- **Omarchy 4.6's `PanelKeyCatcher`** emits `activateRequested(modifiers)`
+  (4.5: no argument); a handler that ignores it is fine, a test that emits
+  it must pass one.
+- **Omarchy 4.6 ships Hyprland 0.57.2** (`hyprland 0.57.2-12.1` from
+  Omarchy's own repository, ahead of Arch's).
 - **The Omarchy menu** reads `~/.config/omarchy/extensions/omarchy-menu.jsonc`
   (hot-reloads on save). Rows have `when:` (hide on an explicit false) and
   `checked:` (a ✓), both bash expressions run in one batched background
@@ -892,10 +933,9 @@ Qt 6.12, 2026-11-24.
   and the previous answers show until the new ones land. `action:` runs as
   a shell command. A row's parent is its dotted id (`appearance.tracery`
   sits under Appearance).
-- **No Omarchy update has changed this area yet:** the next point release
-  (branch `v4-5-1`) touches only bar widgets; `main` (`quattro`) retunes the
-  default animation speeds (every duration cut by a fifth) and rewrites the
-  bar, but adds no glow, spring or motion settings. Open upstream PRs that
+- **Omarchy 4.6 changed this area only as above** (the speeds, the
+  CPU-rendered look, titlebars on every floating window, the scan): no
+  glow, spring or motion settings of its own. Open upstream PRs that
   would overlap: themes setting rounding and shadow in `colors.toml`
   (#8210), dimming instead of borders (#15936), and the never-themed glow
   colour (#9737). Treat theme values as the baseline and override only the

@@ -252,7 +252,9 @@ sleep 0.3
 check "opened, the keyboard is the panel's (Esc works at once)" "$(pt focused)" "keys"
 pt key esc >/dev/null; sleep 0.2
 check "Esc, pressed as a key, closes it" "$(st .opened),$(st .hides)" "false,1"
-pt open >/dev/null; sleep 0.3
+# (Built again, asynchronously: waited for, up to 5 s, as at the first
+# open; a fixed 0.3 s found no switches once, 2026-12-14.)
+pt open >/dev/null; for _ in $(seq 1 50); do [ -n "$(pt visible switch:tiled)" ] && break; sleep 0.1; done
 check "the tiled tab shows glow, border and dim switches, no sub-settings yet" "$(pt visible switch:tiled)" "switch:tiled.glow.enabled switch:tiled.border.enabled switch:tiled.dim.enabled"
 
 pt click switch:motion.moves >/dev/null; sleep 0.4
