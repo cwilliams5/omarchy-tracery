@@ -472,7 +472,7 @@ Item {
             PanelSectionHeader { text: "Looks"; foreground: root.fg; Layout.fillWidth: true }
             Note {
               objectName: "looks-note"
-              text: "A look replaces your motion and decoration settings below (your own are copied to " + root.backupsShown + "/tracery.json first, the last ones only); Omarchy puts Omarchy's own back."
+              text: "A look replaces your motion and decoration settings below, all but wobble and motion blur (your own are copied to " + root.backupsShown + "/tracery.json first, the last ones only); Omarchy puts Omarchy's own back."
             }
             RowLayout {
               Layout.fillWidth: true

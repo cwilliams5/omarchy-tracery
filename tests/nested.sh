@@ -111,6 +111,9 @@ hl.config({
   ecosystem = { no_update_news = true, no_donation_nag = true },
   input = { follow_mouse = 0 },
 })
+-- Hyprland 0.57 warns on screen when started without start-hyprland (a test
+-- desktop is): off, where the option exists (0.56 would list it as an error).
+if hl.get_config("misc.disable_watchdog_warning") ~= nil then hl.config({ misc = { disable_watchdog_warning = true } }) end
 hl.monitor({ output = "WAYLAND-1", disabled = true })
 hl.monitor({ output = "TEST-A", mode = "$NESTED_MODE", position = "0x0", scale = $NESTED_SCALE })
 EOF

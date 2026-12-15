@@ -236,10 +236,109 @@ hero() { # the floating workspace's halos with the panel open on its Floating ta
   $R run omarchy-shell shell toggle io.github.cwilliams5.tracery >/dev/null 2>&1 || true
 }
 
+# The wobble's spring K times slower too, after slowmo: stiffness / K^2,
+# damping and the settle threshold / K. Hyprland's mesh adds each move to
+# its points' displacement and its spring pulls them back, so a move and a
+# spring both K times slower bend exactly as at real speed, stretched in
+# time (the same bend, the same bounce).
+slowmo_wobble() {
+  local k=$1 r
+  r=$($R run hyprctl eval "if hl.get_config(\"decoration.wobble.enabled\") then hl.config({ decoration = { wobble = { stiffness = hl.get_config(\"decoration.wobble.stiffness\") / ($k * $k), damping = hl.get_config(\"decoration.wobble.damping\") / $k, velocity_epsilon = hl.get_config(\"decoration.wobble.velocity_epsilon\") / $k } } }) end" || true)
+  [[ $r == ok ]] || echo "slowmo_wobble: $r" >&2
+}
+# A window moved or resized by an offset (logical pixels), animated.
+nudge() { $R run hyprctl dispatch "hl.dsp.window.$1({ x = $3, y = $4, relative = true, window = \"address:$2\" })" >/dev/null; }
+
+wobble() { # Jelly at the finest detail: the Omarchy logo's window on the floating workspace, moved across and back, then grown
+  local k=6 d g n P=$M/place-window.sh
+  # Omarchy's own move curve (no look): its fast start is what bends a
+  # window most, as a quick drag does (a drag can't be scripted here).
+  $R tracery look omarchy >/dev/null
+  set_ wobble.style '"jelly"'; set_ wobble.detail '"finest"'; settle 2
+  ws 2; settle 0.5
+  g=$(addr 2 com.mitchellh.ghostty); n=$(addr 2 nvim)
+  # The other window out of the way (workspace 5) for the scene, back after.
+  [[ -n $n ]] && $R run hyprctl dispatch "hl.dsp.window.move({ workspace = \"5\", follow = false, window = \"address:$n\" })" >/dev/null
+  $R run bash "$P" "$g" 40 150 660 420 >/dev/null; focus 2 com.mitchellh.ghostty; settle 1.5
+  local step; step=$(awk -v k=$k 'BEGIN { print 0.9 * k }')
+  normal; slowmo $k; slowmo_wobble $k
+  d=$O/wobble-move; rm -rf "$d"; mkdir -p "$d"
+  ( sleep 0.4; nudge move "$g" 500 100; sleep "$step"; nudge move "$g" -500 -100; sleep "$step"; nudge resize "$g" 180 140; sleep "$step"; nudge resize "$g" -180 -140 ) &
+  burst "$d" $(awk -v s="$step" 'BEGIN { print int((0.4 + 4 * s) * 1000) }')
+  wait
+  normal
+  frames "$d" $k "Wobbly windows: Jelly"
+  "$M/gif.py" "$O/wobble.gif" 720 100 $k "$d"
+  set_ wobble.style '"off"'
+  [[ -n $n ]] && $R run hyprctl dispatch "hl.dsp.window.move({ workspace = \"2\", follow = false, window = \"address:$n\" })" >/dev/null
+}
+
+# The frame of a fling burst furthest from both resting places (the first
+# frame, at the left, and the one 0.85 s in, at the right): taken mid-move.
+moving() { # moving DIR -> that frame's path
+  local d=$1 n i best="" bestv=-1 l r v1 v2 v t0 tr
+  n=$(ls "$d"/*.png | wc -l); l=$d/000.png
+  t0=$(head -1 "$d/times"); i=0; tr=0
+  while read -r t; do (( (t - t0) / 1000000 >= 850 )) && { tr=$i; break; }; i=$((i + 1)); done < "$d/times"
+  r=$(printf '%s/%03d.png' "$d" "$tr")
+  for ((i = 1; i < n; i++)); do
+    local f; f=$(printf '%s/%03d.png' "$d" $i)
+    [[ $f == "$r" ]] && continue
+    # (compare exits 1 when the images differ, as they do here: not an error.)
+    v1=$(magick compare -metric AE -fuzz 4% "$l" "$f" null: 2>&1 | cut -d' ' -f1 | cut -d. -f1) || true
+    v2=$(magick compare -metric AE -fuzz 4% "$r" "$f" null: 2>&1 | cut -d' ' -f1 | cut -d. -f1) || true
+    v=$(( v1 < v2 ? v1 : v2 ))
+    (( v > bestv )) && { bestv=$v; best=$f; }
+  done
+  echo "$best"
+}
+
+blur() { # motion blur at the finest detail: the logo's window flung across the floating workspace, frozen mid-move, off and on
+  local d g n P=$M/place-window.sh setting
+  $R tracery look lively >/dev/null; set_ floating.shadow.enabled false
+  set_ motion.duration 0.25; set_ motion.bounce 0.05; set_ motion_blur.detail '"finest"'
+  ws 2; settle 0.5
+  g=$(addr 2 com.mitchellh.ghostty); n=$(addr 2 nvim)
+  [[ -n $n ]] && $R run hyprctl dispatch "hl.dsp.window.move({ workspace = \"5\", follow = false, window = \"address:$n\" })" >/dev/null
+  $R run bash "$P" "$g" 40 170 660 420 >/dev/null; focus 2 com.mitchellh.ghostty; settle 1.5
+  for setting in off on; do
+    set_ motion_blur.enabled "$([[ $setting == on ]] && echo true || echo false)"; settle 1.5
+    local best="" bestv=-1 try
+    # Captures come every 40 to 150 ms and a fling lasts about 0.2 s: fling
+    # a few times and keep the capture that caught the window furthest
+    # from where it rests.
+    for try in $(seq 16); do
+      d=$O/blur-$setting-$try; rm -rf "$d"; mkdir -p "$d"
+      ( sleep 0.3; nudge move "$g" 560 0; sleep 0.9; nudge move "$g" -560 0 ) &
+      burst "$d" 1700
+      wait
+      for f in "$d"/*.jpg; do magick "$f" -resize 1280x "${f%.jpg}.png" && rm -f "$f"; done
+      local m; m=$(moving "$d")
+      local v; v=$(magick compare -metric AE -fuzz 4% "$d/000.png" "$m" null: 2>&1 | cut -d' ' -f1 | cut -d. -f1) || true
+      (( v > bestv )) && { bestv=$v; best=$m; }
+    done
+    cp "$best" "$O/blur-$setting.png"
+    "$CAP" "$O/blur-$setting.png" "$O/blur-$setting.png" "Motion blur $setting: a window mid-move" 20 tl
+  done
+  # The window's band at near full size, off above on (a smear is a few
+  # pixels: shrunk to a README's width it would vanish), and a GIF that
+  # switches between the two whole frames.
+  local b
+  b=$(for s in off on; do
+    magick "$O/blur-$s.png" -crop 1280x360+0+0 +repage "$O/band-$s.png"
+    echo "$O/band-$s.png"
+  done)
+  magick $b -append "$O/motion-blur.png"
+  magick -delay 140 "$O/blur-off.png" -delay 140 "$O/blur-on.png" -resize 720x -colors 128 -layers OptimizePlus -loop 0 "$O/motion-blur.gif"
+  echo "$O/motion-blur.png $O/motion-blur.gif"
+  set_ motion_blur.enabled false; set_ motion.duration 0.29; set_ motion.bounce 0.15
+  [[ -n $n ]] && $R run hyprctl dispatch "hl.dsp.window.move({ workspace = \"2\", follow = false, window = \"address:$n\" })" >/dev/null
+}
+
 case ${1:-} in
-  stage|workspaces|opening|decoration|themes|hero) "$1" ;;
+  stage|workspaces|opening|decoration|themes|hero|wobble|blur) "$1" ;;
   gif) shift; gif "$@" ;;
   slowmo) slowmo "${2:-8}" ;;
   normal) normal ;;
-  *) echo "usage: shoot.sh stage | workspaces | slowmo K | normal" >&2; exit 2 ;;
+  *) echo "usage: shoot.sh stage | workspaces | opening | decoration | themes | hero | wobble | blur | slowmo K | normal" >&2; exit 2 ;;
 esac
