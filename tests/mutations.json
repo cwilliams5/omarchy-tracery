@@ -1998,5 +1998,33 @@
     "find": "      if (/^wobble\\.(settle|bounce|bend)$/.test(path)) wobble.push([path, waiting[path]])",
     "replace": "      if (false) wobble.push([path, waiting[path]])",
     "why": "a wobble slider saves only its own number, so a preset stays a preset and the move is lost"
+  },
+  {
+    "name": "r25-blur-standdown",
+    "file": "src/Generator.js",
+    "find": "      key: \"opt:decoration.motion_blur\",\n      unless: [TOGGLES.animationsOff],",
+    "replace": "      key: \"opt:decoration.motion_blur\",\n      unless: [],",
+    "why": "motion blur doesn't stand down under Animations Off"
+  },
+  {
+    "name": "r25-blur-detail",
+    "file": "src/Generator.js",
+    "find": "        samples: own(BLUR_DETAIL, motionBlur.detail) ? BLUR_DETAIL[motionBlur.detail] : 7",
+    "replace": "        samples: 7",
+    "why": "motion blur's detail does nothing"
+  },
+  {
+    "name": "r25-blur-needs",
+    "file": "src/Generator.js",
+    "find": "      needs: [\"decoration.motion_blur.enabled\", \"decoration.motion_blur.samples\"],",
+    "replace": "      needs: [],",
+    "why": "motion blur is set on a Hyprland without it"
+  },
+  {
+    "name": "r25-panel-blur-detail",
+    "file": "src/Panel.qml",
+    "find": "              visible: root.motionBlurOn\n              Layout.fillWidth: true",
+    "replace": "              visible: false\n              Layout.fillWidth: true",
+    "why": "the motion blur's detail never shows in the panel"
   }
 ]

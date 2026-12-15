@@ -12,7 +12,7 @@ release review) is this file at 1.0.1, `git show v1.0.1:docs/PLAN.md`.
 verified at c1a96e2). Omarchy 4.6.1 arrived on the maintainer's machine
 2026-12-14 with Hyprland 0.57.2 and a newer Quickshell build; the work
 below answers it. The next release is 1.1: Cody tried wobbly windows and
-kept them (2026-12-14); motion blur is being tried. Any push to
+kept them, and motion blur (2026-12-14). Any push to
 main shows "Update unverified" on the listing until a verification
 request: one batched release.
 
@@ -72,10 +72,14 @@ went through every platform fact in CLAUDE.md against both diffs.
   numbers in a real 0.57, the tiled window's `no_wobble`, a window
   floating on a tiled workspace still wobbling, taken away). Mutants
   `r24-*`.
-- [ ] Motion blur (`decoration.motion_blur`, Hyprland 0.56 and later; all
-  windows or none, no per-window rule): spiked (`try.sh blur [N]`; costs
-  Hyprland no measurable CPU, its work is the GPU's; a faint smear along
-  the path, mid-move shots). Cody tries it, then decides: in 1.1 or not.
+- [x] Motion blur (`decoration.motion_blur`, Hyprland 0.56 and later; all
+  windows or none, no per-window rule): spiked (`try.sh blur [N]`; no
+  measurable CPU, its work is the GPU's), tried live by Cody and kept for
+  1.1 (2026-12-14: "Tracery's whole thing is exposing Hyprland's cool
+  built-in visuals that Omarchy doesn't"). A switch and a detail (7/16/32
+  copies), its own section. Tests: `tests/motionblur.test.js`, the panel
+  suite, nested (16 copies in a real Hyprland, and off again). Mutants
+  `r25-*`.
 - [ ] The media rig and screenshots: Hyprland 0.57 shows "Hyprland was
   started without start-hyprland" on the nested desktop (top right, in
   every shot); suppress it before shooting the README again (wobble needs

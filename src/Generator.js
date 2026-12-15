@@ -60,6 +60,9 @@ var WOBBLE_PRESETS = {
 // The mesh: points along each edge (Hyprland's default 12; 32 cost about
 // 4x Hyprland's CPU while windows move, against 2.4x, measured nested).
 var WOBBLE_DETAIL = { standard: 12, smooth: 20, finest: 32 }
+// Motion blur's copies of a moving window (Hyprland's samples, 2 to 64;
+// its own default 7).
+var BLUR_DETAIL = { standard: 7, smooth: 16, finest: 32 }
 
 var WORKSPACE_STYLES = {
   slide: "slide",
@@ -280,6 +283,21 @@ function plan(settings, env) {
     if (wobble.floating === false)
       steps.push({ key: "rule:wobble-floating", unless: [TOGGLES.animationsOff], kind: "rule", minVersion: [0, 57, 0],
         args: { name: "tracery-wobble-floating", match: { float: true }, no_wobble: true } })
+  }
+
+  // Motion blur: one switch for every window (Hyprland has no rule for it).
+  var motionBlur = s.motion_blur || {}
+  if (motionBlur.enabled === true) {
+    steps.push({
+      key: "opt:decoration.motion_blur",
+      unless: [TOGGLES.animationsOff],
+      kind: "config",
+      needs: ["decoration.motion_blur.enabled", "decoration.motion_blur.samples"],
+      table: { decoration: { motion_blur: {
+        enabled: true,
+        samples: own(BLUR_DETAIL, motionBlur.detail) ? BLUR_DETAIL[motionBlur.detail] : 7
+      } } }
+    })
   }
 
   // --- decoration ---
@@ -913,6 +931,7 @@ if (typeof module !== "undefined") {
     FLOATING_TAG: FLOATING_TAG,
     WOBBLE_PRESETS: WOBBLE_PRESETS,
     WOBBLE_DETAIL: WOBBLE_DETAIL,
+    BLUR_DETAIL: BLUR_DETAIL,
     spring: spring,
     classPattern: classPattern,
     plan: plan,

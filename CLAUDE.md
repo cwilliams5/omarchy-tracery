@@ -60,7 +60,7 @@ corners, window opacity, animations on or off). Tracery adds:
   workspace switches and for windows opening and closing (slide,
   slide-fade, fade, pop-in, grow...), on Omarchy's curves or the spring.
   Wobbly windows (Hyprland 0.57): presets or a settle time, bounce and
-  bend of one's own, tiled and floating windows apart. No curve editor
+  bend of one's own, tiled and floating windows apart; motion blur. No curve editor
   beyond that, and no layer animations (yet).
 - **Decoration:** the border, the inner glow on the focused window, a
   coloured shadow or halo, and dimming of unfocused windows, in theme
@@ -195,7 +195,7 @@ src/Looks.js         the shipped looks, wear and next (pure)
 src/MenuRow.js       the Omarchy menu row: add/remove byte for byte (pure)
 tests/run            every test that needs no Hyprland (node + offscreen QML)
 tests/*.test.js      node tests (the Lua runs in lua5.5 against tests/lua/):
-                     settings, generator, decoration, wobble, looks, panelmodel,
+                     settings, generator, decoration, wobble, motionblur, looks, panelmodel,
                      menurow, startupline, static (rule 9 over the QML),
                      rig (media/make/rig.sh ends only its own processes)
 tests/lua/           a stand-in for Hyprland's `hl` API (its options list is
@@ -646,8 +646,15 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   (`PanelModel.wobbleChanges`, the service's `setSettings`). Measured in
   a nested Hyprland (`docs/research/wobble/measure.sh`): about 2.4x
   Hyprland's CPU while windows move (the finest mesh 4x), nothing at rest.
+- **Motion blur** (`motion_blur`, its own section too): one
+  `decoration.motion_blur` for every window (Hyprland has no per-window
+  rule, so no tiled/floating split and no app of its own), its samples
+  from the detail (7/16/32; Hyprland's own 7). In Hyprland since 0.56, so
+  no version check beyond the option's; stands down with Animations Off.
+  Its cost is the GPU's (no measurable CPU, measured nested).
 - **Looks:** a shipped look (`Looks.js`) replaces the motion, tiled and
-  floating sections and keeps the apps, the wobble and everything else; "omarchy"
+  floating sections and keeps the apps, the wobble, the motion blur and
+  everything else; "omarchy"
   empties them (Omarchy's own look). Any change to motion, tiled or
   floating drops the worn look's name, and a name is shown (and cycled
   from) only while the settings match it.

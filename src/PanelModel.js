@@ -49,6 +49,9 @@ var WOBBLE_DETAIL = [
   { value: "finest", label: "Finest (more work while windows move)" }
 ]
 
+// Motion blur's detail: the same three steps.
+var BLUR_DETAIL = WOBBLE_DETAIL
+
 // What a wobble slider shows: the preset's number while a preset is on,
 // the settings' own otherwise.
 function wobbleShown(wobble, key) {
@@ -192,7 +195,7 @@ function openApps(classes, apps) {
 if (typeof module !== "undefined") {
   module.exports = {
     openApps: openApps,
-    WOBBLE: WOBBLE, WOBBLE_PRESETS: WOBBLE_PRESETS, WOBBLE_DETAIL: WOBBLE_DETAIL, wobbleShown: wobbleShown, wobbleChanges: wobbleChanges,
+    WOBBLE: WOBBLE, WOBBLE_PRESETS: WOBBLE_PRESETS, WOBBLE_DETAIL: WOBBLE_DETAIL, BLUR_DETAIL: BLUR_DETAIL, wobbleShown: wobbleShown, wobbleChanges: wobbleChanges,
     WORKSPACES: WORKSPACES, OPEN: OPEN, APP_OPEN: APP_OPEN, COLORS: COLORS, SWEEPS: SWEEPS, BORDER_SWEEPS: BORDER_SWEEPS,
     colorValue: colorValue, colorOptions: colorOptions, ms: ms, percent: percent, springPoints: springPoints, peak: peak,
     overshoot: overshoot, overshootLabel: overshootLabel

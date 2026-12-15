@@ -157,6 +157,16 @@ var SCHEMA = {
     tiled: { type: "boolean", value: true },
     floating: { type: "boolean", value: true }
   },
+  // Motion blur (Hyprland's decoration.motion_blur, 0.56 and later): a
+  // moving window is drawn smeared along its path between frames. Every
+  // window alike (Hyprland has no per-window switch); never fullscreen
+  // ones. Its own section, so a look keeps it. "detail": the copies drawn
+  // (7, 16 or 32; more is smoother and more work for the graphics card
+  // while windows move).
+  motion_blur: {
+    enabled: { type: "boolean", value: false },
+    detail: { type: "choice", values: ["standard", "smooth", "finest"], value: "standard" }
+  },
   // Tracery's icon on the top bar (the optional widget). false: hidden, but
   // still on the bar, invisible and zero-sized, so an `omarchy plugin add
   // --enable` install (which lists Tracery only through the widget) keeps

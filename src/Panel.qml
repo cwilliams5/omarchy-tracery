@@ -58,6 +58,7 @@ Item {
   }
   readonly property bool springUsed: !!root.s && (root.s.motion.moves === "spring" || root.s.motion.open === "springpop")
   readonly property bool wobbleOn: !!root.s && root.s.wobble.style !== "off"
+  readonly property bool motionBlurOn: !!root.s && root.s.motion_blur.enabled
 
   function open(payloadJson) {
     root.opened = true
@@ -630,6 +631,24 @@ Item {
                 label: "Floating windows wobble"
                 description: "Dragged or moved. Fullscreen windows never wobble."
                 on: !root.s || root.s.wobble.floating
+              }
+            }
+            SwitchRow { panel: root;
+              path: "motion_blur.enabled"
+              label: "Motion blur"
+              description: "Moving windows leave a faint smear along their path, every window alike. Fullscreen windows never blur."
+              on: root.motionBlurOn
+            }
+            ColumnLayout {
+              visible: root.motionBlurOn
+              Layout.fillWidth: true
+              Layout.leftMargin: root.gap
+              spacing: root.gap
+              ChoiceRow { panel: root;
+                label: "Detail"
+                path: "motion_blur.detail"
+                current: root.s ? root.s.motion_blur.detail : "standard"
+                options: Model.BLUR_DETAIL
               }
             }
 

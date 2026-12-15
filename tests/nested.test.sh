@@ -269,6 +269,15 @@ wait_for 6 is_applied "$n0"
 check "...taken away: Hyprland's own (off), the rule gone" "$(opt decoration:wobble:enabled .bool),$(h getprop "address:$tiley" no_wobble 2>/dev/null | tr -d '\n'),$(applied)" "false,false,$n0"
 h dispatch "hl.dsp.window.close({ window = \"address:$tiley\" })" >/dev/null
 h dispatch "hl.dsp.window.close({ window = \"address:$floatz\" })" >/dev/null; sleep 0.3
+# Motion blur on a real Hyprland: on with its copies, and off again.
+jq '.motion_blur = {"enabled": true, "detail": "smooth"}' "$cfgfile" > "$dir/t.json" && cat "$dir/t.json" > "$cfgfile"
+blur_is() { [ "$(opt decoration:motion_blur:enabled .bool)" = "$1" ]; }
+wait_for 6 blur_is true
+check "motion blur on a real Hyprland: on, 16 copies" "$(opt decoration:motion_blur:enabled .bool),$(opt decoration:motion_blur:samples .int)" "true,16"
+jq 'del(.motion_blur)' "$cfgfile" > "$dir/t.json" && cat "$dir/t.json" > "$cfgfile"
+wait_for 6 blur_is false
+wait_for 6 is_applied "$n0"
+check "...taken away: Hyprland's own (off)" "$(opt decoration:motion_blur:enabled .bool),$(applied)" "false,$n0"
 # A window another rule keeps borderless (Omarchy's PiP rule, registered
 # before Tracery's) stays so: in Hyprland the last rule wins.
 "$nested" window pippy 1 >/dev/null; sleep 0.3

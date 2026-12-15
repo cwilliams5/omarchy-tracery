@@ -295,6 +295,14 @@ pt click switch:wobble.tiled >/dev/null; sleep 0.3
 check "...tiled windows off: saved" "$(file .wobble.tiled)" "false"
 pt pick choice:wobble.style off >/dev/null; sleep 0.4
 check "...off: the sliders and switches go" "$(pt visible slider:wobble)$(pt visible switch:wobble)" ""
+# Motion blur: one switch, its detail under it.
+check "motion blur off: no detail" "$(pt visible choice:motion_blur)" ""
+pt click switch:motion_blur.enabled >/dev/null; sleep 0.4
+check "motion blur on: saved, its detail shows" "$(file .motion_blur.enabled),$(pt visible choice:motion_blur)" "true,choice:motion_blur.detail"
+pt pick choice:motion_blur.detail finest >/dev/null; sleep 0.4
+check "...its detail saved" "$(file .motion_blur.detail)" '"finest"'
+pt click switch:motion_blur.enabled >/dev/null; sleep 0.4
+check "...off again: the detail goes" "$(file .motion_blur.enabled),$(pt visible choice:motion_blur)" "false,"
 
 pt click switch:tiled.glow.enabled >/dev/null; sleep 0.4
 check "the glow on: saved, and its settings appear" "$(file .tiled.glow.enabled),$(pt visible slider:tiled.glow | wc -w)" "true,4"
