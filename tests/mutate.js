@@ -66,7 +66,7 @@ function runSuite(dir, at) {
     const [command, commandArgs] = commands[i]
     const before = failures.length
     const run = spawnSync(command, commandArgs, {
-      cwd: dir, encoding: "utf8", timeout: 300000,
+      cwd: dir, encoding: "utf8", timeout: 1500000,  // the service suite alone takes about 12 minutes
       env: Object.assign({}, process.env, { TRACERY_NESTED: process.env.TRACERY_NESTED || "tracery-nested-mutant" })
     })
     const out = (run.stdout || "") + (run.stderr || "")
