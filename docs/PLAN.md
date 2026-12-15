@@ -11,8 +11,8 @@ release review) is this file at 1.0.1, `git show v1.0.1:docs/PLAN.md`.
 1.0.5 is listed on the Omarchy plugin marketplace (2026-12-05, #16663,
 verified at c1a96e2). Omarchy 4.6.1 arrived on the maintainer's machine
 2026-12-14 with Hyprland 0.57.2 and a newer Quickshell build; the work
-below answers it. The next release is 1.0.6, or 1.1 if Cody keeps wobbly
-windows after trying them (the spike first: Cody, 2026-12-14). Any push to
+below answers it. The next release is 1.1: Cody tried wobbly windows and
+kept them (2026-12-14); motion blur is being tried. Any push to
 main shows "Update unverified" on the listing until a verification
 request: one batched release.
 
@@ -59,16 +59,29 @@ went through every platform fact in CLAUDE.md against both diffs.
   that set decoration, an empty one, the original: each load has the whole
   look, nothing said missing), and the floating windows' `no_glow` on a
   real 0.57 (the step had only run against the stand-in).
-- [ ] Wobbly windows (Hyprland 0.57's `decoration.wobble`): the spike
-  (`docs/research/wobble/`): `measure.sh` (nested: cost and shots),
-  `try.sh` (Cody's desktop, the running session only). Measured: about
-  2.4x Hyprland's CPU while windows move (the finest mesh 4x), nothing
-  once they settle; the titlebar and border bend with the window; it rides
-  on every animated move and on drags, never on fullscreen windows; a
-  `no_wobble` rule per window or workspace. Cody tries it, then decides:
-  a feature (1.1) or not (1.0.6).
+- [x] Wobbly windows (Hyprland 0.57's `decoration.wobble`): spiked
+  (`docs/research/wobble/`; about 2.4x Hyprland's CPU while windows move,
+  the finest mesh 4x, nothing at rest; the titlebar and border bend with
+  the window; never fullscreen), tried live by Cody (Jelly) and kept: the
+  release is 1.1 (Cody, 2026-12-14). Built as he chose: presets (Subtle,
+  Wobbly, Jelly) plus sliders in Tracery's terms (settle time, bounce,
+  bend), a detail setting, tiled and floating apart, an app kept out.
+  Tests: `tests/wobble.test.js` (presets, own numbers, detail, the rules,
+  stand-down, 0.56, looks keep it, the panel's saves), the panel suite (a
+  preset's sliders, one save off a preset, the switches), nested (Jelly's
+  numbers in a real 0.57, the tiled window's `no_wobble`, a window
+  floating on a tiled workspace still wobbling, taken away). Mutants
+  `r24-*`.
+- [ ] Motion blur (`decoration.motion_blur`, Hyprland 0.56 and later; all
+  windows or none, no per-window rule): spiked (`try.sh blur [N]`; costs
+  Hyprland no measurable CPU, its work is the GPU's; a faint smear along
+  the path, mid-move shots). Cody tries it, then decides: in 1.1 or not.
+- [ ] The media rig and screenshots: Hyprland 0.57 shows "Hyprland was
+  started without start-hyprland" on the nested desktop (top right, in
+  every shot); suppress it before shooting the README again (wobble needs
+  a shot or GIF).
 - [ ] CLAUDE.md's platform facts brought to Omarchy 4.6.1 / Hyprland 0.57.2.
-- [ ] The release (1.0.6 or 1.1): Cody's go, the privacy scan last, then
+- [ ] The release (1.1): Cody's go, the privacy scan last, then
   a verification request on the marketplace.
 
 ### Marketplace review (#16663, closed 2026-12-05)

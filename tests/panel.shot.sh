@@ -70,8 +70,8 @@ ShellRoot {
 }
 EOF
 
-# Cody's playground look, plus a floating border and a styled shadow, so the
-# panel has something to show.
+# Cody's playground look, plus a floating border, a styled shadow and Jelly
+# wobble, so the panel has something to show.
 cat > "$home/.config/omarchy/tracery.json" <<'EOF'
 {
   "version": 1,
@@ -79,6 +79,7 @@ cat > "$home/.config/omarchy/tracery.json" <<'EOF'
   "motion": { "moves": "spring", "duration": 0.29, "bounce": 0.15, "workspaces": "slide", "open": "omarchy" },
   "tiled": { "glow": { "enabled": true, "range": 8, "power": 2, "opacity": 0.8 } },
   "floating": { "border": { "same": false, "width": 2, "colors": ["accent"] }, "shadow": { "enabled": true, "range": 24 } },
+  "wobble": { "style": "jelly" },
   "apps": [{ "class": "mpv", "dim": false }]
 }
 EOF
@@ -105,6 +106,8 @@ for _ in $(seq 40); do shot tab tiled && break; sleep 0.25; done
 sleep 1
 shot open; sleep 1.2
 "$nested" shot "$out/panel-top.png"
+shot scroll 260; sleep 0.5
+"$nested" shot "$out/panel-motion.png"
 shot scroll 520; sleep 0.5
 "$nested" shot "$out/panel-tiled.png"
 shot tab floating; sleep 0.3; shot scroll 520; sleep 0.5

@@ -29,6 +29,53 @@ var APP_OPEN = [{ value: "same", label: "Like other windows" }].concat(OPEN.filt
   .map(function(o) { return o.value === "omarchy" ? { value: "omarchy", label: "Omarchy's pop in" } : o }))
 
 // One colour per choice here; tracery.json takes up to three for a gradient.
+// Wobbly windows: off, the presets (their numbers: a copy of
+// Generator.js WOBBLE_PRESETS, checked by a test), or your own numbers.
+var WOBBLE = [
+  { value: "off", label: "Off" },
+  { value: "subtle", label: "Subtle" },
+  { value: "wobbly", label: "Wobbly" },
+  { value: "jelly", label: "Jelly" },
+  { value: "own", label: "Your own" }
+]
+var WOBBLE_PRESETS = {
+  subtle: { settle: 0.36, bounce: 0.36, bend: 0.12 },
+  wobbly: { settle: 0.44, bounce: 0.58, bend: 0.2 },
+  jelly: { settle: 0.51, bounce: 0.76, bend: 0.35 }
+}
+var WOBBLE_DETAIL = [
+  { value: "standard", label: "Standard" },
+  { value: "smooth", label: "Smoother" },
+  { value: "finest", label: "Finest (more work while windows move)" }
+]
+
+// What a wobble slider shows: the preset's number while a preset is on,
+// the settings' own otherwise.
+function wobbleShown(wobble, key) {
+  var w = wobble || {}
+  if (Object.prototype.hasOwnProperty.call(WOBBLE_PRESETS, w.style)) return WOBBLE_PRESETS[w.style][key]
+  return w[key]
+}
+
+// The settings a wobble change saves (one save): the wobble becomes your
+// own, from the preset's numbers when a preset was on, with the moved ones
+// changed. `changes`: [[path, value], ...] of wobble.settle, wobble.bounce,
+// wobble.bend; none for "Your own" picked from the list.
+function wobbleChanges(wobble, changes) {
+  var w = wobble || {}
+  var moved = {}
+  for (var i = 0; i < changes.length; i++) moved[changes[i][0]] = changes[i][1]
+  var base = Object.prototype.hasOwnProperty.call(WOBBLE_PRESETS, w.style) ? WOBBLE_PRESETS[w.style] : {}
+  var out = [["wobble.style", "own"]]
+  var keys = ["settle", "bounce", "bend"]
+  for (var k = 0; k < keys.length; k++) {
+    var path = "wobble." + keys[k]
+    if (Object.prototype.hasOwnProperty.call(moved, path)) out.push([path, moved[path]])
+    else if (Object.prototype.hasOwnProperty.call(base, keys[k])) out.push([path, base[keys[k]]])
+  }
+  return out
+}
+
 var COLORS = [
   { value: "theme", label: "The theme's border" },
   { value: "accent", label: "Accent" },
@@ -145,6 +192,7 @@ function openApps(classes, apps) {
 if (typeof module !== "undefined") {
   module.exports = {
     openApps: openApps,
+    WOBBLE: WOBBLE, WOBBLE_PRESETS: WOBBLE_PRESETS, WOBBLE_DETAIL: WOBBLE_DETAIL, wobbleShown: wobbleShown, wobbleChanges: wobbleChanges,
     WORKSPACES: WORKSPACES, OPEN: OPEN, APP_OPEN: APP_OPEN, COLORS: COLORS, SWEEPS: SWEEPS, BORDER_SWEEPS: BORDER_SWEEPS,
     colorValue: colorValue, colorOptions: colorOptions, ms: ms, percent: percent, springPoints: springPoints, peak: peak,
     overshoot: overshoot, overshootLabel: overshootLabel

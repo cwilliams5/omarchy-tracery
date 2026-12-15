@@ -280,6 +280,22 @@ check "a dropdown pick is saved" "$(pt pick choice:motion.workspaces slidefade),
 printf '%s\n' "$(jq '.motion.workspaces = "fade"' "$cfg")" > "$cfg"; sleep 0.8
 check "...and a change from elsewhere shows in it afterwards" "$(pt value choice:motion.workspaces)" "fade"
 
+# Wobbly windows: a preset shows its sliders with its own numbers; moving
+# one makes it your own, from the preset's numbers, in one save.
+check "wobble off: no wobble sliders" "$(pt visible slider:wobble)" ""
+pt pick choice:wobble.style jelly >/dev/null; sleep 0.4
+check "a wobble preset: saved, its sliders show the preset's numbers" \
+  "$(file .wobble.style),$(pt visible slider:wobble),$(pt value slider:wobble.bounce)" '"jelly",slider:wobble.settle slider:wobble.bounce slider:wobble.bend,0.76'
+sets0=$(grep -c 'tracery: set ' "$dir/log.txt")
+pt slide slider:wobble.bend 0.5 >/dev/null; sleep 0.6
+check "...a slider moved off it: your own, the preset's other numbers kept, in one save" \
+  "$(file '.wobble | [.style, .settle, .bounce, .bend]'),$(( $(grep -c 'tracery: set ' "$dir/log.txt") - sets0 ))" '["own",0.51,0.76,0.5],1'
+check "...the tiled and floating switches and the detail show" "$(pt visible switch:wobble),$(pt visible choice:wobble.detail)" "switch:wobble.tiled switch:wobble.floating,choice:wobble.detail"
+pt click switch:wobble.tiled >/dev/null; sleep 0.3
+check "...tiled windows off: saved" "$(file .wobble.tiled)" "false"
+pt pick choice:wobble.style off >/dev/null; sleep 0.4
+check "...off: the sliders and switches go" "$(pt visible slider:wobble)$(pt visible switch:wobble)" ""
+
 pt click switch:tiled.glow.enabled >/dev/null; sleep 0.4
 check "the glow on: saved, and its settings appear" "$(file .tiled.glow.enabled),$(pt visible slider:tiled.glow | wc -w)" "true,4"
 pt pick choice:tiled.glow.colors accent >/dev/null; sleep 0.3

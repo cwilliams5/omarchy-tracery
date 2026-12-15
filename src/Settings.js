@@ -137,6 +137,26 @@ var SCHEMA = {
       }
     }
   },
+  // Wobbly windows (Hyprland 0.57's decoration.wobble): windows bend as
+  // they move, dragged or animated (tiles making room, swaps, a floating
+  // window moved), and spring back; fullscreen windows never do. Its own
+  // section, so wearing a look (which replaces motion, tiled and floating)
+  // keeps it. "style": off, a preset (Generator.js WOBBLE_PRESETS; its
+  // numbers, not the ones below), or "own" (the numbers below: the
+  // settle time and bounce as the move spring's, "bend" Hyprland's
+  // intensity). "detail": the mesh (12, 20 or 32 points a side; finer is
+  // smoother and costs more while windows move). "tiled"/"floating": by the
+  // window's own state, so a floating dialog on a tiled workspace counts as
+  // floating. It costs Hyprland CPU only while windows move.
+  wobble: {
+    style: { type: "choice", values: ["off", "subtle", "wobbly", "jelly", "own"], value: "off" },
+    settle: { type: "number", min: 0.2, max: 1.5, digits: 2, value: 0.44 },
+    bounce: { type: "number", min: 0, max: 0.9, digits: 2, value: 0.58 },
+    bend: { type: "number", min: 0.05, max: 1, digits: 2, value: 0.2 },
+    detail: { type: "choice", values: ["standard", "smooth", "finest"], value: "standard" },
+    tiled: { type: "boolean", value: true },
+    floating: { type: "boolean", value: true }
+  },
   // Tracery's icon on the top bar (the optional widget). false: hidden, but
   // still on the bar, invisible and zero-sized, so an `omarchy plugin add
   // --enable` install (which lists Tracery only through the widget) keeps
@@ -158,7 +178,9 @@ var SCHEMA = {
       // false: no animations at all for it (moves, opening, closing).
       animate: { type: "boolean", value: true },
       // false: it never dims (a video player).
-      dim: { type: "boolean", value: true }
+      dim: { type: "boolean", value: true },
+      // false: it never wobbles (with wobbly windows on).
+      wobble: { type: "boolean", value: true }
     }
   }
 }

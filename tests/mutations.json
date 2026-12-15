@@ -1935,5 +1935,68 @@
     "find": "  windowsIn: { speed: 3.28, curve: \"ease\" },",
     "replace": "  windowsIn: { speed: 4.1, curve: \"ease\" },",
     "why": "a style changed without the spring doesn't keep Omarchy's own timing (4.5's speed after Omarchy 4.6 retuned it)"
+  },
+  {
+    "name": "r24-wobble-preset-numbers",
+    "file": "src/Generator.js",
+    "find": "    var wp = own(WOBBLE_PRESETS, wobble.style) ? WOBBLE_PRESETS[wobble.style] : wobble",
+    "replace": "    var wp = wobble",
+    "why": "a preset uses the file's numbers instead of its own"
+  },
+  {
+    "name": "r24-wobble-tiled-rule",
+    "file": "src/Generator.js",
+    "find": "    if (wobble.tiled === false)\n",
+    "replace": "    if (false)\n",
+    "why": "tiled windows switched off still wobble"
+  },
+  {
+    "name": "r24-wobble-floating-rule",
+    "file": "src/Generator.js",
+    "find": "    if (wobble.floating === false)\n",
+    "replace": "    if (false)\n",
+    "why": "floating windows switched off still wobble"
+  },
+  {
+    "name": "r24-wobble-app-only-on",
+    "file": "src/Generator.js",
+    "find": "    if (wobbleOn && app.wobble === false)",
+    "replace": "    if (app.wobble === false)",
+    "why": "an app's no-wobble rule is sent while wobble is off"
+  },
+  {
+    "name": "r24-wobble-standdown",
+    "file": "src/Generator.js",
+    "find": "      key: \"opt:decoration.wobble\",\n      unless: [TOGGLES.animationsOff],",
+    "replace": "      key: \"opt:decoration.wobble\",\n      unless: [],",
+    "why": "wobble doesn't stand down under Animations Off"
+  },
+  {
+    "name": "r24-wobble-rule-version",
+    "file": "src/Generator.js",
+    "find": "      steps.push({ key: \"rule:wobble-tiled\", unless: [TOGGLES.animationsOff], kind: \"rule\", minVersion: [0, 57, 0],",
+    "replace": "      steps.push({ key: \"rule:wobble-tiled\", unless: [TOGGLES.animationsOff], kind: \"rule\",",
+    "why": "the no_wobble rule is sent to a Hyprland 0.56 that doesn't know it"
+  },
+  {
+    "name": "r24-wobble-detail",
+    "file": "src/Generator.js",
+    "find": "        mesh: own(WOBBLE_DETAIL, wobble.detail) ? WOBBLE_DETAIL[wobble.detail] : 12,",
+    "replace": "        mesh: 12,",
+    "why": "the detail setting does nothing"
+  },
+  {
+    "name": "r24-panel-wobble-base",
+    "file": "src/PanelModel.js",
+    "find": "    else if (Object.prototype.hasOwnProperty.call(base, keys[k])) out.push([path, base[keys[k]]])",
+    "replace": "",
+    "why": "moving a slider off a preset loses the preset's other numbers"
+  },
+  {
+    "name": "r24-panel-flush",
+    "file": "src/Panel.qml",
+    "find": "      if (/^wobble\\.(settle|bounce|bend)$/.test(path)) wobble.push([path, waiting[path]])",
+    "replace": "      if (false) wobble.push([path, waiting[path]])",
+    "why": "a wobble slider saves only its own number, so a preset stays a preset and the move is lost"
   }
 ]

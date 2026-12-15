@@ -23,7 +23,11 @@ for _, name in ipairs({ "float", "tile", "fullscreen", "maximize", "fullscreen_s
   "immediate", "xray", "render_unfocused", "no_screen_share", "no_vrr", "no_auto_hdr", "tonemap", "scroll_mouse",
   "scroll_touchpad", "stay_focused", "confine_pointer" }) do rule_effects[name] = true end
 M.version = os.getenv("STUB_HYPRLAND_VERSION") or "0.56.2"
-if M.version >= "0.57" then rule_effects.no_glow = true end
+if M.version >= "0.57" then rule_effects.no_glow = true; rule_effects.no_wobble = true end
+-- Wobble (decoration.wobble.*) is new in 0.57 too: an older stand-in lacks it.
+if M.version < "0.57" then
+  for option in pairs(M.options) do if option:match("^decoration%.wobble%.") then M.options[option] = nil end end
+end
 
 local parents = {
   global = false,

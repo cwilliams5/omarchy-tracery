@@ -46,6 +46,21 @@ var OMARCHY = {
   windowsOut: { speed: 1.19, curve: "linear" }
 }
 
+// Wobbly windows' presets (Hyprland 0.57's decoration.wobble) in Tracery's
+// terms: the settle time and bounce of the move spring's formula (spring()),
+// and how far windows bend (Hyprland's intensity). "wobbly" is Hyprland's
+// own default (stiffness 200, damping 12, intensity 0.2); the others were
+// tried on a real desktop first (docs/research/wobble/). PanelModel.js
+// keeps a copy (a test checks they match).
+var WOBBLE_PRESETS = {
+  subtle: { settle: 0.36, bounce: 0.36, bend: 0.12 },
+  wobbly: { settle: 0.44, bounce: 0.58, bend: 0.2 },
+  jelly: { settle: 0.51, bounce: 0.76, bend: 0.35 }
+}
+// The mesh: points along each edge (Hyprland's default 12; 32 cost about
+// 4x Hyprland's CPU while windows move, against 2.4x, measured nested).
+var WOBBLE_DETAIL = { standard: 12, smooth: 20, finest: 32 }
+
 var WORKSPACE_STYLES = {
   slide: "slide",
   slidevert: "slidevert",
@@ -235,6 +250,38 @@ function plan(settings, env) {
     animation({ leaf: "windowsOut", enabled: true, speed: OMARCHY.windowsOut.speed, bezier: CURVES.linear, style: style })
   }
 
+  // Wobbly windows (Hyprland 0.57): one wobble for every window, and rules
+  // that keep tiled or floating ones (by the window's own state) or an
+  // app's from it. Missing on 0.56: said, nothing set.
+  var wobble = s.wobble || {}
+  var wobbleOn = own(WOBBLE_PRESETS, wobble.style) || wobble.style === "own"
+  if (wobbleOn) {
+    var wp = own(WOBBLE_PRESETS, wobble.style) ? WOBBLE_PRESETS[wobble.style] : wobble
+    var wt = clamp(wp.settle, 0.2, 1.5, 0.44)
+    var wb = clamp(wp.bounce, 0, 0.9, 0.58)
+    steps.push({
+      key: "opt:decoration.wobble",
+      unless: [TOGGLES.animationsOff],
+      kind: "config",
+      needs: ["decoration.wobble.enabled", "decoration.wobble.stiffness", "decoration.wobble.damping", "decoration.wobble.intensity", "decoration.wobble.mesh"],
+      minVersion: [0, 57, 0],
+      table: { decoration: { wobble: {
+        enabled: true,
+        mesh: own(WOBBLE_DETAIL, wobble.detail) ? WOBBLE_DETAIL[wobble.detail] : 12,
+        mass: 1,
+        stiffness: Math.pow(2 * Math.PI / wt, 2),
+        damping: 4 * Math.PI * (1 - wb) / wt,
+        intensity: clamp(wp.bend, 0.05, 1, 0.2)
+      } } }
+    })
+    if (wobble.tiled === false)
+      steps.push({ key: "rule:wobble-tiled", unless: [TOGGLES.animationsOff], kind: "rule", minVersion: [0, 57, 0],
+        args: { name: "tracery-wobble-tiled", match: { float: false }, no_wobble: true } })
+    if (wobble.floating === false)
+      steps.push({ key: "rule:wobble-floating", unless: [TOGGLES.animationsOff], kind: "rule", minVersion: [0, 57, 0],
+        args: { name: "tracery-wobble-floating", match: { float: true }, no_wobble: true } })
+  }
+
   // --- decoration ---
 
   // The glow on the focused window (and, faintly, on the others), and its
@@ -384,6 +431,11 @@ function plan(settings, env) {
     else if (typeof app.open === "string" && own(OPEN_STYLES, app.open)) { args.animation = OPEN_STYLES[app.open]; effects++ }
     if (app.dim === false) { args.no_dim = true; effects++ }
     if (effects > 0) steps.push({ key: "rule:app-" + n, unless: [], kind: "rule", args: args })
+    // A rule of its own: Hyprland 0.56 doesn't know no_wobble, and would
+    // refuse the app's whole rule.
+    if (wobbleOn && app.wobble === false)
+      steps.push({ key: "rule:app-wobble-" + n, unless: [TOGGLES.animationsOff], kind: "rule", minVersion: [0, 57, 0],
+        args: { name: "tracery-app-wobble-" + n, match: { class: pattern }, no_wobble: true } })
   }
 
   if (used.spring) curves.push({ name: CURVES.spring, spec: springSpec })
@@ -859,6 +911,8 @@ if (typeof module !== "undefined") {
     TOGGLES: TOGGLES,
     PALETTE: PALETTE,
     FLOATING_TAG: FLOATING_TAG,
+    WOBBLE_PRESETS: WOBBLE_PRESETS,
+    WOBBLE_DETAIL: WOBBLE_DETAIL,
     spring: spring,
     classPattern: classPattern,
     plan: plan,

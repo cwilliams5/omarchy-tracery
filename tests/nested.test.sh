@@ -248,6 +248,27 @@ jq '.tiled.glow.enabled = false | .floating.glow = {"same": true}' "$cfgfile" > 
 wait_for 6 noglow false
 wait_for 6 is_applied "$n0"
 check "...the same glow again: the rule gone" "$(h getprop "address:$floaty" no_glow 2>/dev/null | tr -d '\n'),$(applied)" "false,$n0"
+# Wobbly windows on a real 0.57: Jelly's numbers in Hyprland, tiled windows
+# kept from it by no_wobble (the window's own state: a window floating on a
+# tiled workspace still wobbles), floating ones not; taken away, Hyprland's
+# own off again.
+"$nested" window tiley 2 >/dev/null
+"$nested" window floatz 2 floating >/dev/null
+tiley=$(h clients -j | jq -r '.[] | select(.title == "tiley") | .address')
+floatz=$(h clients -j | jq -r '.[] | select(.title == "floatz") | .address')
+jq '.wobble = {"style": "jelly", "tiled": false}' "$cfgfile" > "$dir/t.json" && cat "$dir/t.json" > "$cfgfile"
+nowobble() { [ "$(h getprop "address:$tiley" no_wobble 2>/dev/null | tr -d '\n')" = "$1" ]; }
+wait_for 6 nowobble true
+check "wobbly windows (Jelly, tiled off) on a real 0.57: Hyprland has its numbers; the tiled window no_wobble, the floating one not" \
+  "$(opt decoration:wobble:enabled .bool),$(h getoption decoration:wobble:stiffness -j | jq -r '.float | floor'),$(h getoption decoration:wobble:intensity -j | jq -r '.float * 100 | round'),$(h getprop "address:$tiley" no_wobble 2>/dev/null | tr -d '\n'),$(h clients -j | jq -r --arg a "$floatz" '.[] | select(.address == $a) | .floating'),$(h getprop "address:$floatz" no_wobble 2>/dev/null | tr -d '\n')" \
+  "true,151,35,true,true,false"
+jq 'del(.wobble)' "$cfgfile" > "$dir/t.json" && cat "$dir/t.json" > "$cfgfile"
+wobble_off() { [ "$(opt decoration:wobble:enabled .bool)" = false ]; }
+wait_for 6 wobble_off
+wait_for 6 is_applied "$n0"
+check "...taken away: Hyprland's own (off), the rule gone" "$(opt decoration:wobble:enabled .bool),$(h getprop "address:$tiley" no_wobble 2>/dev/null | tr -d '\n'),$(applied)" "false,false,$n0"
+h dispatch "hl.dsp.window.close({ window = \"address:$tiley\" })" >/dev/null
+h dispatch "hl.dsp.window.close({ window = \"address:$floatz\" })" >/dev/null; sleep 0.3
 # A window another rule keeps borderless (Omarchy's PiP rule, registered
 # before Tracery's) stays so: in Hyprland the last rule wins.
 "$nested" window pippy 1 >/dev/null; sleep 0.3

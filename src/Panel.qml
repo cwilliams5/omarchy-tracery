@@ -57,6 +57,7 @@ Item {
     return home !== "" && dir.indexOf(home + "/") === 0 ? "~" + dir.slice(home.length) : dir
   }
   readonly property bool springUsed: !!root.s && (root.s.motion.moves === "spring" || root.s.motion.open === "springpop")
+  readonly property bool wobbleOn: !!root.s && root.s.wobble.style !== "off"
 
   function open(payloadJson) {
     root.opened = true
@@ -92,6 +93,13 @@ Item {
     root.message = result.indexOf("not saved") === 0 ? result : ""
   }
 
+  // Several settings, in one save (a wobble slider moved off a preset).
+  function setMany(changes) {
+    if (!root.service) return
+    var result = root.service.setSettings(changes)
+    root.message = result.indexOf("not saved") === 0 ? result : ""
+  }
+
   // A slider's setting, once the slider has stopped.
   property var pending: ({})
   function setSoon(path, value) {
@@ -105,7 +113,12 @@ Item {
     saveSoon.stop()
     var waiting = root.pending
     root.pending = ({})
-    for (var path in waiting) root.set(path, waiting[path])
+    var wobble = []
+    for (var path in waiting) {
+      if (/^wobble\.(settle|bounce|bend)$/.test(path)) wobble.push([path, waiting[path]])
+      else root.set(path, waiting[path])
+    }
+    if (wobble.length > 0) root.setMany(Model.wobbleChanges(root.s ? root.s.wobble : null, wobble))
   }
   Timer {
     id: saveSoon
@@ -153,7 +166,7 @@ Item {
   function addApp(windowClass) {
     var list = root.appsCopy()
     for (var i = 0; i < list.length; i++) if (list[i].class === windowClass) return
-    list.push({ class: windowClass, open: "same", animate: true, dim: true })
+    list.push({ class: windowClass, open: "same", animate: true, dim: true, wobble: true })
     root.setApps(list)
   }
   function changeApp(index, key, value) {
@@ -557,6 +570,68 @@ Item {
               current: root.s ? root.s.motion.open : "omarchy"
               options: Model.OPEN
             }
+            // Wobbly windows (Hyprland 0.57): a preset fills the sliders;
+            // moving one, or picking "Your own", makes it your own.
+            ChoiceRow { panel: root;
+              label: "Wobbly windows"
+              path: "wobble.style"
+              current: root.s ? root.s.wobble.style : "off"
+              options: Model.WOBBLE
+              save: function(v) {
+                if (v === "own") root.setMany(Model.wobbleChanges(root.s ? root.s.wobble : null, []))
+                else root.set("wobble.style", v)
+              }
+            }
+            // Its settings, indented under it as the glow's are (the move
+            // spring above has a settle time and bounce too).
+            ColumnLayout {
+              visible: root.wobbleOn
+              Layout.fillWidth: true
+              Layout.leftMargin: root.gap
+              spacing: root.gap
+              Note {
+                text: "Windows bend as they move, dragged or when tiles make room, and spring back. Needs Hyprland 0.57."
+              }
+              SliderRow { panel: root;
+                label: "Settle time"
+                path: "wobble.settle"
+                value: root.s ? Model.wobbleShown(root.s.wobble, "settle") : 0.44
+                minimum: 0.2; maximum: 1.5; step: 0.01
+                format: function(v) { return Model.ms(v) }
+              }
+              SliderRow { panel: root;
+                label: "Bounce"
+                path: "wobble.bounce"
+                value: root.s ? Model.wobbleShown(root.s.wobble, "bounce") : 0.58
+                minimum: 0; maximum: 0.9; step: 0.01
+                format: function(v) { return Model.percent(v) }
+              }
+              SliderRow { panel: root;
+                label: "Bend"
+                path: "wobble.bend"
+                value: root.s ? Model.wobbleShown(root.s.wobble, "bend") : 0.2
+                minimum: 0.05; maximum: 1; step: 0.01
+                format: function(v) { return Model.percent(v) }
+              }
+              ChoiceRow { panel: root;
+                label: "Detail"
+                path: "wobble.detail"
+                current: root.s ? root.s.wobble.detail : "standard"
+                options: Model.WOBBLE_DETAIL
+              }
+              SwitchRow { panel: root;
+                path: "wobble.tiled"
+                label: "Tiled windows wobble"
+                description: "When tiles make room, swap or resize."
+                on: !root.s || root.s.wobble.tiled
+              }
+              SwitchRow { panel: root;
+                path: "wobble.floating"
+                label: "Floating windows wobble"
+                description: "Dragged or moved. Fullscreen windows never wobble."
+                on: !root.s || root.s.wobble.floating
+              }
+            }
 
             // --- decoration ---
             PanelSectionHeader { text: "Decoration"; foreground: root.fg; Layout.fillWidth: true }
@@ -699,7 +774,7 @@ Item {
 
             // --- apps ---
             PanelSectionHeader { text: "Apps"; foreground: root.fg; Layout.fillWidth: true }
-            Note { text: "Apps that open their own way, never animate, or never dim (a video player)." }
+            Note { text: "Apps that open their own way, never animate, never dim (a video player), or never wobble." }
             // A count, not the array: a new array (every save makes one)
             // would remake every row and lose the focus in it.
             Repeater {
@@ -743,6 +818,15 @@ Item {
                   label: "Dims when unfocused"
                   checked: appRow.app.dim
                   onClicked: root.changeApp(appRow.index, "dim", !appRow.app.dim)
+                }
+                Toggle {
+                  objectName: "app-wobble:" + appRow.index
+                  visible: root.wobbleOn
+                  foreground: root.fg
+                  Layout.fillWidth: true
+                  label: "Wobbles"
+                  checked: appRow.app.wobble
+                  onClicked: root.changeApp(appRow.index, "wobble", !appRow.app.wobble)
                 }
               }
             }

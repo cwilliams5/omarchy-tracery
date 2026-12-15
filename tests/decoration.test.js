@@ -326,7 +326,7 @@ test("the apps list in tracery.json: bad entries left out and said, withChange r
   assert.strictEqual(r.problems.length, 3)
   assert.strictEqual(S.read('{"apps": {"class": "mpv"}}').problems.length, 1)
   assert.strictEqual(S.read(JSON.stringify({ apps: Array.from({ length: 60 }, (_, i) => ({ class: "a" + i })) })).settings.apps.length, 50)
-  assert.deepStrictEqual(S.withChange({}, "apps", [{ class: "mpv", dim: false }]).data.apps, [{ class: "mpv", open: "same", animate: true, dim: false }])
+  assert.deepStrictEqual(S.withChange({}, "apps", [{ class: "mpv", dim: false }]).data.apps, [{ class: "mpv", open: "same", animate: true, dim: false, wobble: true }])
   assert.strictEqual(S.withChange({}, "apps", [{ class: "a\rb" }]).ok, false)
 })
 

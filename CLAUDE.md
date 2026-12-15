@@ -59,7 +59,9 @@ corners, window opacity, animations on or off). Tracery adds:
   moves and resizes (or Omarchy's own curve), and Hyprland's styles for
   workspace switches and for windows opening and closing (slide,
   slide-fade, fade, pop-in, grow...), on Omarchy's curves or the spring.
-  No curve editor beyond that, and no layer animations (yet).
+  Wobbly windows (Hyprland 0.57): presets or a settle time, bounce and
+  bend of one's own, tiled and floating windows apart. No curve editor
+  beyond that, and no layer animations (yet).
 - **Decoration:** the border, the inner glow on the focused window, a
   coloured shadow or halo, and dimming of unfocused windows, in theme
   colours.
@@ -193,7 +195,7 @@ src/Looks.js         the shipped looks, wear and next (pure)
 src/MenuRow.js       the Omarchy menu row: add/remove byte for byte (pure)
 tests/run            every test that needs no Hyprland (node + offscreen QML)
 tests/*.test.js      node tests (the Lua runs in lua5.5 against tests/lua/):
-                     settings, generator, decoration, looks, panelmodel,
+                     settings, generator, decoration, wobble, looks, panelmodel,
                      menurow, startupline, static (rule 9 over the QML),
                      rig (media/make/rig.sh ends only its own processes)
 tests/lua/           a stand-in for Hyprland's `hl` API (its options list is
@@ -223,7 +225,9 @@ media/               the README's images; media/make/ the hidden Omarchy
 branding/            logo kit: picked mark in framed/, alternatives/
 docs/PLAN.md         what's open, decisions not to reopen, accepted findings
 docs/research/       the prototype (playground/), the glow
-                     and titlebar findings, the nested screenshot script
+                     and titlebar findings, the nested screenshot script,
+                     wobble/ (the wobble and motion-blur spike: measure.sh in
+                     a nested Hyprland, try.sh on the running session)
 ```
 
 ## Omarchy plugin design
@@ -625,8 +629,25 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   library`, one per shell), not in the service: Omarchy remakes every
   plugin's service whenever any plugin folder changes, and a notice kept
   per copy was said again each time.
+- **Wobbly windows** (`wobble` in tracery.json, its own section, so a
+  look leaves it): one `decoration.wobble` for every window (Hyprland has
+  one set of numbers), from a preset (`Generator.js` `WOBBLE_PRESETS`;
+  `wobbly` is Hyprland's own default, `jelly` the one tried live) or the
+  file's own numbers (`own`): stiffness and damping from the settle time
+  and bounce by the move spring's formula, the bend as Hyprland's
+  intensity, the detail as its mesh (12/20/32). Tiled or floating windows
+  kept from it by a `no_wobble` rule on the window's own state
+  (`float = false`/`true`: a window floating on a tiled workspace counts
+  as floating), an app by a rule of its own (Hyprland 0.56 refuses an
+  unknown effect, and would drop the app's other rule with it). All of it
+  needs 0.57 (`minVersion`, said missing on 0.56) and stands down with
+  Animations Off. The panel: a preset fills the sliders; moving one, or
+  picking "Your own", saves the preset's numbers as one's own in one save
+  (`PanelModel.wobbleChanges`, the service's `setSettings`). Measured in
+  a nested Hyprland (`docs/research/wobble/measure.sh`): about 2.4x
+  Hyprland's CPU while windows move (the finest mesh 4x), nothing at rest.
 - **Looks:** a shipped look (`Looks.js`) replaces the motion, tiled and
-  floating sections and keeps the apps and everything else; "omarchy"
+  floating sections and keeps the apps, the wobble and everything else; "omarchy"
   empties them (Omarchy's own look). Any change to motion, tiled or
   floating drops the worn look's name, and a name is shown (and cycled
   from) only while the settings match it.

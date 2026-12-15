@@ -320,6 +320,19 @@ Item {
     }, "set " + path + " = " + JSON.stringify(value))
   }
 
+  // Several settings in one save, checked one by one (the panel's wobble
+  // sliders: moving one off a preset makes it your own, the preset's other
+  // numbers with it). `changes`: [[path, value], ...].
+  function setSettings(changes) {
+    var list = Array.isArray(changes) ? changes : []
+    return root.change(function(data) {
+      var r = { ok: true, data: data }
+      for (var i = 0; i < list.length && r.ok; i++) r = Settings.withChange(r.data, list[i][0], list[i][1])
+      if (r.ok && list.some(function(c) { return /^(motion|tiled|floating)\./.test(String(c[0])) })) delete r.data.look
+      return r
+    }, "set " + list.map(function(c) { return c[0] + " = " + JSON.stringify(c[1]) }).join(", "))
+  }
+
   // The look the settings really are (a name in the file that doesn't match
   // them shows as none).
   readonly property string wornLook: Looks.wornLook(root.settingsData)
