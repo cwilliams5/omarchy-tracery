@@ -9,6 +9,7 @@ import qs.Commons as Commons
 import qs.Ui
 import "PanelModel.js" as Model
 import "Looks.js" as Looks
+import "Generator.js" as Generator
 
 // Tracery's panel: a card at the right of the screen (nothing dimmed, so the
 // windows being styled stay in sight), in Omarchy's own kit.
@@ -87,9 +88,11 @@ Item {
     else root.close()
   }
 
-  // One setting, now.
+  // One setting, now (a slider still waiting is saved first, so the two
+  // land in the order they were made).
   function set(path, value) {
     if (!root.service) return
+    if (saveSoon.running) root.flush()
     var result = root.service.setSetting(path, value)
     root.message = result.indexOf("not saved") === 0 ? result : ""
   }
@@ -97,6 +100,7 @@ Item {
   // Several settings, in one save (a wobble slider moved off a preset).
   function setMany(changes) {
     if (!root.service) return
+    if (saveSoon.running) root.flush()
     var result = root.service.setSettings(changes)
     root.message = result.indexOf("not saved") === 0 ? result : ""
   }
@@ -114,12 +118,11 @@ Item {
     saveSoon.stop()
     var waiting = root.pending
     root.pending = ({})
-    var wobble = []
-    for (var path in waiting) {
-      if (/^wobble\.(settle|bounce|bend)$/.test(path)) wobble.push([path, waiting[path]])
-      else root.set(path, waiting[path])
-    }
-    if (wobble.length > 0) root.setMany(Model.wobbleChanges(root.s ? root.s.wobble : null, wobble))
+    var list = []
+    for (var path in waiting) list.push([path, waiting[path]])
+    if (list.length === 0 || !root.service) return
+    var result = root.service.setSettings(list)
+    root.message = result.indexOf("not saved") === 0 ? result : ""
   }
   Timer {
     id: saveSoon
@@ -228,7 +231,7 @@ Item {
     var status = root.service.statusText || ""
     if (root.service.applyState === "error") return "Not applied"
     if (root.service.applyState === "waiting") return "Waiting for a reload"
-    if (status.indexOf("no-animations") >= 0) return "Animations off"
+    if (status.indexOf("no-animations") >= 0 || status.indexOf("software-rendering") >= 0) return "Animations off"
     if (status.indexOf("window-no-gaps") >= 0) return "No Gaps on"
     var id = root.service ? root.service.wornLook : ""
     var worn = id ? Looks.byId(id) : null
@@ -238,7 +241,8 @@ Item {
     if (!root.service) return "Tracery's service isn't running."
     var status = root.service.statusText || ""
     if (root.service.applyState === "error" || root.service.applyState === "waiting") return status
-    if (status.indexOf("no-animations") >= 0) return "Appearance > Animations Off is on: motion and the glow stand down."
+    if (status.indexOf("no-animations") >= 0) return "Appearance > Animations Off is on: motion, wobble, motion blur and the glow stand down."
+    if (status.indexOf("software-rendering") >= 0) return "Omarchy turned animations off (this session draws without a graphics card): motion, wobble, motion blur and the glow stand down."
     if (status.indexOf("window-no-gaps") >= 0) return "No Gaps is on: the border stands down."
     return ""
   }
@@ -578,10 +582,7 @@ Item {
               path: "wobble.style"
               current: root.s ? root.s.wobble.style : "off"
               options: Model.WOBBLE
-              save: function(v) {
-                if (v === "own") root.setMany(Model.wobbleChanges(root.s ? root.s.wobble : null, []))
-                else root.set("wobble.style", v)
-              }
+              save: function(v) { root.set("wobble.style", v) }
             }
             // Its settings, indented under it as the glow's are (the move
             // spring above has a settle time and bounce too).
@@ -594,23 +595,26 @@ Item {
                 text: "Windows bend as they move, dragged or when tiles make room, and spring back. Needs Hyprland 0.57."
               }
               SliderRow { panel: root;
-                label: "Settle time"
-                path: "wobble.settle"
-                value: root.s ? Model.wobbleShown(root.s.wobble, "settle") : 0.44
-                minimum: 0.2; maximum: 1.5; step: 0.01
+                id: wobbleSwing
+                // One swing: how long the window takes to bend back once.
+                label: "Swing"
+                path: "wobble.swing"
+                value: root.s ? Generator.wobbleShown(root.s.wobble, "swing") : 0.44
+                minimum: 0.2; maximum: 1; step: 0.01
                 format: function(v) { return Model.ms(v) }
               }
               SliderRow { panel: root;
                 label: "Bounce"
                 path: "wobble.bounce"
-                value: root.s ? Model.wobbleShown(root.s.wobble, "bounce") : 0.58
-                minimum: 0; maximum: 0.9; step: 0.01
-                format: function(v) { return Model.percent(v) }
+                value: root.s ? Generator.wobbleShown(root.s.wobble, "bounce") : 0.58
+                minimum: 0; maximum: 0.8; step: 0.01
+                // What the eye sees: how long a window keeps wobbling.
+                format: function(v) { return Model.lasts(Generator.wobbleLasts(wobbleSwing.live, v)) }
               }
               SliderRow { panel: root;
                 label: "Bend"
                 path: "wobble.bend"
-                value: root.s ? Model.wobbleShown(root.s.wobble, "bend") : 0.2
+                value: root.s ? Generator.wobbleShown(root.s.wobble, "bend") : 0.2
                 minimum: 0.05; maximum: 1; step: 0.01
                 format: function(v) { return Model.percent(v) }
               }
@@ -840,7 +844,8 @@ Item {
                 }
                 Toggle {
                   objectName: "app-wobble:" + appRow.index
-                  visible: root.wobbleOn
+                  // An app that never animates never wobbles either.
+                  visible: root.wobbleOn && appRow.app.animate
                   foreground: root.fg
                   Layout.fillWidth: true
                   label: "Wobbles"

@@ -9,8 +9,8 @@
   {
     "name": "toggles-ignored",
     "file": "src/Generator.js",
-    "find": "      if off[name] and not skip then skip = name end",
-    "replace": "",
+    "find": "      if off[name] and not skip then skip = type(off[name]) == \\\"string\\\" and off[name] or name end",
+    "replace": "      if false and not skip then skip = name end",
     "why": "Animations Off no longer wins (rule 4)"
   },
   {
@@ -446,8 +446,8 @@
   {
     "name": "r2-look-name-kept",
     "file": "src/Service.qml",
-    "find": "      if (r.ok && /^(motion|tiled|floating)\\./.test(String(path))) delete r.data.look\n",
-    "replace": "      if (false) delete r.data.look\n",
+    "find": "      if (r.ok && list.some(function(c) { return /^(motion|tiled|floating)\\./.test(String(c[0])) })) delete r.data.look",
+    "replace": "      if (false) delete r.data.look",
     "why": "an edited look still wears its name (R2-G5)"
   },
   {
@@ -1925,8 +1925,8 @@
   {
     "name": "r23-software-rendering",
     "file": "src/Generator.js",
-    "find": "  \"      if ok and yes == true then return true end\",",
-    "replace": "  \"      if false then return true end\",",
+    "find": "  \"      if ok and yes == true and ok_on and on == false then return \\\"software-rendering\\\" end\",",
+    "replace": "  \"      if false then return \\\"software-rendering\\\" end\",",
     "why": "in a session Omarchy renders on the CPU (its Animations Off look, no toggle file) Tracery doesn't stand down"
   },
   {
@@ -1960,8 +1960,8 @@
   {
     "name": "r24-wobble-app-only-on",
     "file": "src/Generator.js",
-    "find": "    if (wobbleOn && app.wobble === false)",
-    "replace": "    if (app.wobble === false)",
+    "find": "    if (wobbleOn && (app.wobble === false || app.animate === false))",
+    "replace": "    if (app.wobble === false || app.animate === false)",
     "why": "an app's no-wobble rule is sent while wobble is off"
   },
   {
@@ -1987,17 +1987,17 @@
   },
   {
     "name": "r24-panel-wobble-base",
-    "file": "src/PanelModel.js",
-    "find": "    else if (Object.prototype.hasOwnProperty.call(base, keys[k])) out.push([path, base[keys[k]]])",
-    "replace": "",
-    "why": "moving a slider off a preset loses the preset's other numbers"
+    "file": "src/Generator.js",
+    "find": "    out.push([\"wobble.\" + n, own(numbers, n) ? numbers[n] : p[n]])",
+    "replace": "    if (own(numbers, n)) out.push([\"wobble.\" + n, numbers[n]])",
+    "why": "a number set off a preset loses the preset's other numbers"
   },
   {
     "name": "r24-panel-flush",
     "file": "src/Panel.qml",
-    "find": "      if (/^wobble\\.(settle|bounce|bend)$/.test(path)) wobble.push([path, waiting[path]])",
-    "replace": "      if (false) wobble.push([path, waiting[path]])",
-    "why": "a wobble slider saves only its own number, so a preset stays a preset and the move is lost"
+    "find": "    if (saveSoon.running) root.flush()\n    var result = root.service.setSetting(path, value)",
+    "replace": "    var result = root.service.setSetting(path, value)",
+    "why": "a slider still waiting is saved after a pick made later (a pick of Off, then the slider, turns wobble back on)"
   },
   {
     "name": "r25-blur-standdown",
@@ -2026,5 +2026,54 @@
     "find": "              visible: root.motionBlurOn\n              Layout.fillWidth: true",
     "replace": "              visible: false\n              Layout.fillWidth: true",
     "why": "the motion blur's detail never shows in the panel"
+  },
+  {
+    "name": "r26-animate-no-wobble",
+    "file": "src/Generator.js",
+    "find": "    if (wobbleOn && (app.wobble === false || app.animate === false))",
+    "replace": "    if (wobbleOn && (app.wobble === false))",
+    "why": "an app that never animates still wobbles (Hyprland feeds its jump to the wobble)"
+  },
+  {
+    "name": "r26-edits-in-service",
+    "file": "src/Service.qml",
+    "find": "      var list = Generator.wobbleEdits(data && data.wobble, given)",
+    "replace": "      var list = given",
+    "why": "a wobble number set from the command line over a preset saves and does nothing"
+  },
+  {
+    "name": "r26-cpu-real-off",
+    "file": "src/Generator.js",
+    "find": "  \"      if ok and yes == true and ok_on and on == false then return \\\"software-rendering\\\" end\",",
+    "replace": "  \"      if ok and yes == true then return \\\"software-rendering\\\" end\",",
+    "why": "a CPU-rendered session where the user turned animations back on still stands down"
+  },
+  {
+    "name": "r26-partial-save",
+    "file": "src/Service.qml",
+    "find": "      for (var i = 0; i < list.length && r.ok; i++) r = Settings.withChange(r.data, list[i][0], list[i][1])",
+    "replace": "      for (var i = 0; i < list.length; i++) { var t = Settings.withChange(r.data, list[i][0], list[i][1]); if (t.ok) r = t }",
+    "why": "a save of several settings with one refused saves the others"
+  },
+  {
+    "name": "r26-log-values",
+    "file": "src/Service.qml",
+    "find": "    }, \"set \" + given.map(function(c) { return String(c[0]) }).join(\", \"))",
+    "replace": "    }, \"set \" + given.map(function(c) { return String(c[0]) + \" = \" + JSON.stringify(c[1]) }).join(\", \"))",
+    "why": "saved values (an app's class) reach the journal"
+  },
+  {
+    "name": "r26-swing-cap",
+    "file": "src/Generator.js",
+    "find": "    var wt = clamp(wp.swing, 0.2, 1, 0.44)",
+    "replace": "    var wt = clamp(wp.swing, 0.2, 1.5, 0.44)",
+    "why": "a swing over 1 s reaches Hyprland (a wobble lasting many seconds)"
+  },
+  {
+    "name": "r26-wobble-mass-needs",
+    "file": "src/Generator.js",
+    "find": "\"decoration.wobble.mesh\", \"decoration.wobble.mass\", \"decoration.wobble.stiffness\"",
+    "replace": "\"decoration.wobble.mesh\", \"decoration.wobble.stiffness\"",
+    "why": "mass is set without checking Hyprland has it"
   }
 ]

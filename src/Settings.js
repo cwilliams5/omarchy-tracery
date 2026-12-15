@@ -142,16 +142,18 @@ var SCHEMA = {
   // window moved), and spring back; fullscreen windows never do. Its own
   // section, so wearing a look (which replaces motion, tiled and floating)
   // keeps it. "style": off, a preset (Generator.js WOBBLE_PRESETS; its
-  // numbers, not the ones below), or "own" (the numbers below: the
-  // settle time and bounce as the move spring's, "bend" Hyprland's
-  // intensity). "detail": the mesh (12, 20 or 32 points a side; finer is
+  // numbers, not the ones below), or "own" (the numbers below: "swing"
+  // the time of one swing and "bounce" by the move spring's formula, so
+  // more bounce wobbles longer; "bend" Hyprland's intensity). Setting a
+  // number while a preset is on makes it your own, from the preset's
+  // numbers (Generator.js wobbleEdits). "detail": the mesh (12, 20 or 32 points a side; finer is
   // smoother and costs more while windows move). "tiled"/"floating": by the
   // window's own state, so a floating dialog on a tiled workspace counts as
   // floating. It costs Hyprland CPU only while windows move.
   wobble: {
     style: { type: "choice", values: ["off", "subtle", "wobbly", "jelly", "own"], value: "off" },
-    settle: { type: "number", min: 0.2, max: 1.5, digits: 2, value: 0.44 },
-    bounce: { type: "number", min: 0, max: 0.9, digits: 2, value: 0.58 },
+    swing: { type: "number", min: 0.2, max: 1, digits: 2, value: 0.44 },
+    bounce: { type: "number", min: 0, max: 0.8, digits: 2, value: 0.58 },
     bend: { type: "number", min: 0.05, max: 1, digits: 2, value: 0.2 },
     detail: { type: "choice", values: ["standard", "smooth", "finest"], value: "standard" },
     tiled: { type: "boolean", value: true },
@@ -185,7 +187,8 @@ var SCHEMA = {
       class: { type: "text", max: 128, value: "" },
       // How its windows open and close ("same": as everything else).
       open: { type: "choice", values: ["same", "omarchy", "fade", "slide", "bigpop", "grow"], value: "same" },
-      // false: no animations at all for it (moves, opening, closing).
+      // false: no animations at all for it (moves, opening, closing), and
+      // no wobble.
       animate: { type: "boolean", value: true },
       // false: it never dims (a video player).
       dim: { type: "boolean", value: true },

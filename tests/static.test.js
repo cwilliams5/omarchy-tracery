@@ -49,3 +49,21 @@ test("every Text shows plain text (an app's class or a message is someone else's
     }
   }
 })
+
+test("every slider in the panel moves over its setting's range exactly (Settings.js), no further", () => {
+  const S = require(path.join(root, "Settings.js"))
+  const panel = fs.readFileSync(path.join(root, "Panel.qml"), "utf8")
+  const sliders = panel.split("SliderRow {").slice(1).map((p) => p.slice(0, 700))
+  let n = 0
+  for (const body of sliders) {
+    const p = body.match(/path:\s*"([^"]+)"/), lo = body.match(/minimum:\s*([0-9.]+)/), hi = body.match(/maximum:\s*([0-9.]+)/)
+    if (!p) continue
+    const field = S.fieldAt(p[1])
+    assert.ok(field, p[1] + " is a setting")
+    assert.ok(lo && hi, p[1] + ": its range is written out")
+    assert.strictEqual(Number(lo[1]), field.min, p[1] + " minimum")
+    assert.strictEqual(Number(hi[1]), field.max, p[1] + " maximum")
+    n++
+  }
+  assert.ok(n >= 15, "found the panel's sliders (" + n + ")")
+})

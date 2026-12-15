@@ -12,7 +12,7 @@ var LOOKS = [
   {
     id: "omarchy",
     name: "Omarchy",
-    description: "Omarchy's own: its curves, instant workspace switches, no glow.",
+    description: "Omarchy's own motion and decoration: its curves, instant workspace switches, no glow (wobble and motion blur stay as you set them).",
     settings: {}
   },
   {

@@ -252,16 +252,21 @@ test("Animations Off: motion and the glow stand down, and the status says why", 
   assert.strictEqual(r.tree.windowsMove.from, "windows", "Omarchy's own timing")
 })
 
-test("a session Omarchy renders on the CPU (its Animations Off look, no toggle file): motion and the glow stand down too (Omarchy 4.6)", () => {
+test("a session Omarchy renders on the CPU (its Animations Off look, no toggle file): motion and the glow stand down, said as Omarchy's (Omarchy 4.6)", () => {
   // default/hypr/software-rendering.lua loads Animations Off when
-  // o.software_rendering_defaults() says so, and writes no toggle file.
-  const cpu = writeChunk("o = { software_rendering_defaults = function() return true end }")
+  // o.software_rendering_defaults() says so, and writes no toggle file;
+  // the user's own looknfeel.lua, after it, can turn animations back on.
+  const cpu = writeChunk("o = { software_rendering_defaults = function() return true end }; hl.config({ animations = { enabled = false } })")
+  const cpuOn = writeChunk("o = { software_rendering_defaults = function() return true end }; hl.config({ animations = { enabled = true } })")
   const gpu = writeChunk("o = { software_rendering_defaults = function() return false end }")
   const s = settings({ moves: "spring", workspaces: "slide", open: "bigpop" }, { enabled: true })
+  s.tiled.border.enabled = true
   const r = run(["dofile:" + OMARCHY_LOOK, "dofile:" + cpu, "eval:" + writeChunk(chunk(s))], { HOME: home() })
-  assert.deepStrictEqual(r.tracery.keys, [])
-  assert.match(r.tracery.status, /^applied 0, stood down: anim:windowsMove \(no-animations\)/)
+  assert.deepStrictEqual(r.tracery.keys, ["opt:general.border"], "the border isn't an animation: it stays (only Animations Off is Omarchy's here)")
+  assert.match(r.tracery.status, /^applied 1, stood down: anim:windowsMove \(software-rendering\)/)
   assert.strictEqual(r.config["decoration.glow.enabled"], undefined, "never set")
+  const own = run(["dofile:" + OMARCHY_LOOK, "dofile:" + cpuOn, "eval:" + writeChunk(chunk(s))], { HOME: home() })
+  assert.ok(own.tracery.keys.includes("anim:windowsMove"), "animations turned back on by the user: applied")
   const g = run(["dofile:" + OMARCHY_LOOK, "dofile:" + gpu, "eval:" + writeChunk(chunk(s))], { HOME: home() })
   assert.ok(g.tracery.keys.includes("anim:windowsMove") && g.tracery.keys.includes("opt:decoration.glow"), "on the GPU, applied")
 })

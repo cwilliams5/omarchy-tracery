@@ -415,7 +415,7 @@ test("each Hyprland keeps its own folder: the line reads only its own marker, an
   assert.strictEqual(fs.existsSync(path.join(rt, "tracery/" + SIG_A + "/state.tmp")), false)
 })
 
-test("outside Hyprland (Omarchy 4.6's keybindings scan, a plain lua) the look file and the eval do nothing: no record, the shadow record kept", () => {
+test("outside Hyprland (Omarchy 4.6's keybindings scan, a plain lua) the look file does nothing: no record, the shadow record kept; the eval (always in Hyprland) isn't guarded", () => {
   // The scan runs the whole config after every reload with a stand-in hl
   // whose get_config answers nil: run there, the look file once wrote a
   // record saying glow, dim and shadow weren't in this Hyprland, and the
@@ -429,14 +429,16 @@ test("outside Hyprland (Omarchy 4.6's keybindings scan, a plain lua) the look fi
   fs.writeFileSync(path.join(dir, "shadow"), "before\n")
   const env = { HOME: home(), XDG_RUNTIME_DIR: rt, HYPRLAND_INSTANCE_SIGNATURE: SIG, TRACERY_TEST_COMM: "lua" }
   const look = run(["dofile:" + OMARCHY_LOOK, "dofile:" + lookFile(LOOK)], env)
-  const evaled = run(["dofile:" + OMARCHY_LOOK, "eval:" + writeChunk(chunk(LOOK))], env)
-  for (const r of [look, evaled]) {
-    assert.strictEqual(r.tracery, undefined, "no tracery global")
-    assert.notStrictEqual(r.tree.windowsMove.curve && r.tree.windowsMove.curve.type, "spring", "nothing applied")
-  }
-  assert.strictEqual(evaled.replies[0], "ok")
+  assert.strictEqual(look.tracery, undefined, "no tracery global")
+  assert.notStrictEqual(look.tree.windowsMove.curve && look.tree.windowsMove.curve.type, "spring", "nothing applied")
   assert.strictEqual(fs.readFileSync(path.join(dir, "state"), "utf8"), "before\n", "the record untouched")
   assert.strictEqual(fs.readFileSync(path.join(dir, "shadow"), "utf8"), "before\n", "the shadow record kept")
+  // The eval runs only inside Hyprland, so no guard: a Hyprland under
+  // another name still takes the look.
+  assert.ok(!chunk(LOOK).includes("/proc/self/comm"), "no guard in the eval")
+  const evaled = run(["dofile:" + OMARCHY_LOOK, "eval:" + writeChunk(chunk(LOOK))], env)
+  assert.strictEqual(evaled.replies[0], "ok")
+  assert.strictEqual(evaled.tree.windowsMove.curve.type, "spring")
   // The same files in Hyprland (a binary started as "hyprland" too) do run.
   const real = run(["dofile:" + OMARCHY_LOOK, "dofile:" + lookFile(LOOK)], Object.assign({}, env, { TRACERY_TEST_COMM: "hyprland" }))
   assert.strictEqual(real.tracery.loaded_by, "line")

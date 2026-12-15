@@ -313,24 +313,25 @@ Item {
   // the look itself (motion, tiled, floating) means it's no longer the look
   // it was worn as: its name goes.
   function setSetting(path, value) {
-    return root.change(function(data) {
-      var r = Settings.withChange(data, path, value)
-      if (r.ok && /^(motion|tiled|floating)\./.test(String(path))) delete r.data.look
-      return r
-    }, "set " + path + " = " + JSON.stringify(value))
+    return root.setSettings([[path, value]])
   }
 
-  // Several settings in one save, checked one by one (the panel's wobble
-  // sliders: moving one off a preset makes it your own, the preset's other
-  // numbers with it). `changes`: [[path, value], ...].
+  // One or several settings in one save, each checked; any refused, none
+  // saved. Worked out against the file as read just before the save: a
+  // wobble number set (or "own" picked) while a preset is on makes it your
+  // own, from the preset's numbers (Generator.wobbleEdits). A change to
+  // motion, tiled or floating drops the worn look's name. The journal gets
+  // the settings' names only, never their values (an app's class can name
+  // a site). `changes`: [[path, value], ...].
   function setSettings(changes) {
-    var list = Array.isArray(changes) ? changes : []
+    var given = Array.isArray(changes) ? changes : []
     return root.change(function(data) {
+      var list = Generator.wobbleEdits(data && data.wobble, given)
       var r = { ok: true, data: data }
       for (var i = 0; i < list.length && r.ok; i++) r = Settings.withChange(r.data, list[i][0], list[i][1])
       if (r.ok && list.some(function(c) { return /^(motion|tiled|floating)\./.test(String(c[0])) })) delete r.data.look
       return r
-    }, "set " + list.map(function(c) { return c[0] + " = " + JSON.stringify(c[1]) }).join(", "))
+    }, "set " + given.map(function(c) { return String(c[0]) }).join(", "))
   }
 
   // The look the settings really are (a name in the file that doesn't match

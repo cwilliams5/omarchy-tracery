@@ -47,15 +47,60 @@ var OMARCHY = {
 }
 
 // Wobbly windows' presets (Hyprland 0.57's decoration.wobble) in Tracery's
-// terms: the settle time and bounce of the move spring's formula (spring()),
-// and how far windows bend (Hyprland's intensity). "wobbly" is Hyprland's
-// own default (stiffness 200, damping 12, intensity 0.2); the others were
-// tried on a real desktop first (docs/research/wobble/). PanelModel.js
-// keeps a copy (a test checks they match).
+// terms: the time of one swing and the bounce, by the move spring's
+// formula (spring()), and how far windows bend (Hyprland's intensity).
+// "wobbly" is close to Hyprland's own default (stiffness 200, damping 12,
+// intensity 0.2); the others were tried on a real desktop first
+// (docs/research/wobble/). The panel reads them from here.
 var WOBBLE_PRESETS = {
-  subtle: { settle: 0.36, bounce: 0.36, bend: 0.12 },
-  wobbly: { settle: 0.44, bounce: 0.58, bend: 0.2 },
-  jelly: { settle: 0.51, bounce: 0.76, bend: 0.35 }
+  subtle: { swing: 0.36, bounce: 0.36, bend: 0.12 },
+  wobbly: { swing: 0.44, bounce: 0.58, bend: 0.2 },
+  jelly: { swing: 0.51, bounce: 0.76, bend: 0.35 }
+}
+var WOBBLE_NUMBERS = ["swing", "bounce", "bend"]
+
+// What a wobble number shows: the preset's while a preset is on, the
+// settings' own otherwise.
+function wobbleShown(wobble, key) {
+  var w = wobble || {}
+  return own(WOBBLE_PRESETS, w.style) ? WOBBLE_PRESETS[w.style][key] : w[key]
+}
+
+// About how long a window wobbles after a move, in seconds: Hyprland stops
+// a mesh point once it's within 0.25 px, and a spring with this damping
+// (4*pi*(1-bounce)/swing, mass 1) decays as e^(-t*2*pi*(1-bounce)/swing):
+// from a 100 px bend, ln(400) of those time constants.
+function wobbleLasts(swing, bounce) {
+  var t = clamp(swing, 0.2, 1, 0.44), b = clamp(bounce, 0, 0.8, 0.58)
+  return Math.log(400) * t / (2 * Math.PI * (1 - b))
+}
+
+// The settings a wobble change saves, worked out against `wobble` as the
+// file has it just before the save: a number set, or "own" picked, while a
+// preset is on makes the wobble your own from the preset's numbers, the
+// ones set changed. Anything else as it is. `changes`: [[path, value], ...].
+function wobbleEdits(wobble, changes) {
+  var w = wobble && typeof wobble === "object" ? wobble : {}
+  var list = Array.isArray(changes) ? changes : []
+  var numbers = {}, others = [], toOwn = false
+  for (var i = 0; i < list.length; i++) {
+    var path = String(list[i][0]), key = path.replace(/^wobble\./, "")
+    if (path.indexOf("wobble.") === 0 && WOBBLE_NUMBERS.indexOf(key) >= 0) numbers[key] = list[i][1]
+    else {
+      if (path === "wobble.style" && list[i][1] === "own") toOwn = true
+      others.push(list[i])
+    }
+  }
+  var moved = Object.keys(numbers).length > 0
+  if (!own(WOBBLE_PRESETS, w.style) || (!moved && !toOwn)) return list
+  var p = WOBBLE_PRESETS[w.style]
+  var out = others.filter(function(c) { return c[0] !== "wobble.style" })
+  out.push(["wobble.style", "own"])
+  for (var k = 0; k < WOBBLE_NUMBERS.length; k++) {
+    var n = WOBBLE_NUMBERS[k]
+    out.push(["wobble." + n, own(numbers, n) ? numbers[n] : p[n]])
+  }
+  return out
 }
 // The mesh: points along each edge (Hyprland's default 12; 32 cost about
 // 4x Hyprland's CPU while windows move, against 2.4x, measured nested).
@@ -260,14 +305,14 @@ function plan(settings, env) {
   var wobbleOn = own(WOBBLE_PRESETS, wobble.style) || wobble.style === "own"
   if (wobbleOn) {
     var wp = own(WOBBLE_PRESETS, wobble.style) ? WOBBLE_PRESETS[wobble.style] : wobble
-    var wt = clamp(wp.settle, 0.2, 1.5, 0.44)
-    var wb = clamp(wp.bounce, 0, 0.9, 0.58)
+    var wt = clamp(wp.swing, 0.2, 1, 0.44)
+    var wb = clamp(wp.bounce, 0, 0.8, 0.58)
+    // (Its options are new in 0.57: their check is the version check.)
     steps.push({
       key: "opt:decoration.wobble",
       unless: [TOGGLES.animationsOff],
       kind: "config",
-      needs: ["decoration.wobble.enabled", "decoration.wobble.stiffness", "decoration.wobble.damping", "decoration.wobble.intensity", "decoration.wobble.mesh"],
-      minVersion: [0, 57, 0],
+      needs: ["decoration.wobble.enabled", "decoration.wobble.mesh", "decoration.wobble.mass", "decoration.wobble.stiffness", "decoration.wobble.damping", "decoration.wobble.intensity"],
       table: { decoration: { wobble: {
         enabled: true,
         mesh: own(WOBBLE_DETAIL, wobble.detail) ? WOBBLE_DETAIL[wobble.detail] : 12,
@@ -450,8 +495,10 @@ function plan(settings, env) {
     if (app.dim === false) { args.no_dim = true; effects++ }
     if (effects > 0) steps.push({ key: "rule:app-" + n, unless: [], kind: "rule", args: args })
     // A rule of its own: Hyprland 0.56 doesn't know no_wobble, and would
-    // refuse the app's whole rule.
-    if (wobbleOn && app.wobble === false)
+    // refuse the app's whole rule. An app that never animates doesn't
+    // wobble either: Hyprland moves it in one jump, and feeds the jump to
+    // the wobble all the same.
+    if (wobbleOn && (app.wobble === false || app.animate === false))
       steps.push({ key: "rule:app-wobble-" + n, unless: [TOGGLES.animationsOff], kind: "rule", minVersion: [0, 57, 0],
         args: { name: "tracery-app-wobble-" + n, match: { class: pattern }, no_wobble: true } })
   }
@@ -563,9 +610,12 @@ var PRELUDE = [
   // Omarchy 4.6 gives a session that renders on the CPU the Animations Off
   // look without the toggle file (default/hypr/software-rendering.lua);
   // its own helper says when, so Tracery stands down with it.
+  // Only when animations really are off then: the user's own looknfeel.lua
+  // has the last word there, as Omarchy's own check says.
   "    if name == \"no-animations\" and type(o) == \"table\" and type(o.software_rendering_defaults) == \"function\" then",
   "      local ok, yes = pcall(o.software_rendering_defaults)",
-  "      if ok and yes == true then return true end",
+  "      local ok_on, on = pcall(hl.get_config, \"animations.enabled\")",
+  "      if ok and yes == true and ok_on and on == false then return \"software-rendering\" end",
   "    end",
   "    return false",
   "  end",
@@ -714,11 +764,12 @@ function chunk(settings, meta) {
   var line = !!meta && meta.loadedBy === "line"
   var lines = []
   lines.push(line ? "local ok_tracery, err_tracery = pcall(function()" : "(function()")
-  // Only inside Hyprland. Omarchy 4.6's keybindings scan runs the whole
-  // config, the startup line and this file included, in a plain `lua` with
-  // a stand-in hl (get_config always nil), after every reload: run there,
-  // this chunk would write its record of what that stand-in answered.
-  lines.push(IN_HYPRLAND)
+  // The look file only inside Hyprland. Omarchy 4.6's keybindings scan runs
+  // the whole config, the startup line and this file included, in a plain
+  // `lua` with a stand-in hl (get_config always nil), after every reload:
+  // run there, it would write its record of what that stand-in answered.
+  // (An eval always runs inside Hyprland.)
+  if (line) lines.push(IN_HYPRLAND)
   lines.push("  local version = " + luaString(version))
   lines.push("  local look = " + luaString(lookSig(settings, meta)))
   lines.push(PRELUDE)
@@ -745,7 +796,7 @@ function chunk(settings, meta) {
   lines.push("    local skip = nil")
   lines.push("    for _, name in ipairs(step.unless) do")
   lines.push("      if off[name] == nil then off[name] = toggled(name) end")
-  lines.push("      if off[name] and not skip then skip = name end")
+  lines.push("      if off[name] and not skip then skip = type(off[name]) == \"string\" and off[name] or name end")
   lines.push("    end")
   lines.push("    local lacks = nil")
   lines.push("    for _, option in ipairs(step.needs or {}) do")
@@ -930,6 +981,9 @@ if (typeof module !== "undefined") {
     PALETTE: PALETTE,
     FLOATING_TAG: FLOATING_TAG,
     WOBBLE_PRESETS: WOBBLE_PRESETS,
+    wobbleShown: wobbleShown,
+    wobbleLasts: wobbleLasts,
+    wobbleEdits: wobbleEdits,
     WOBBLE_DETAIL: WOBBLE_DETAIL,
     BLUR_DETAIL: BLUR_DETAIL,
     spring: spring,

@@ -502,6 +502,12 @@ check "...its settings replace motion and decoration; the apps and unknown keys 
 check "...and it's applied" "$(last_eval | grep -c 'popin 87%'),$(last_eval | grep -c 'leaf = "glowangle"')" "1,1"
 check "the next look after lively is calm" "$(ipc nextLook),$(file .look)" 'saved,"calm"'
 check "...a look over a look keeps the copy of one's own settings" "$([ "$(cat "$home/xdg-state/tracery/backups/tracery.json" 2>/dev/null)" = "$before" ] && echo kept)" "kept"
+# A wobble number set from the command line while a preset is on: your
+# own, from the preset's numbers, as the panel does it.
+keep=$(cat "$cfg")
+ipc set wobble.style '"jelly"' >/dev/null; ipc set wobble.bend 0.5 >/dev/null; settle 0.3
+check "set wobble.bend over Jelly: your own, Jelly's other numbers kept" "$(file '.wobble | [.style, .swing, .bounce, .bend]')" '["own",0.51,0.76,0.5]'
+printf '%s\n' "$keep" > "$cfg"; settle 0.8
 # A copy that can't be made (the backups folder a file here): the look
 # isn't worn, and the settings stay as they are (R8-F-M2).
 ipc set motion.open '"grow"' >/dev/null; settle 0.4; mine=$(cat "$cfg")
@@ -1142,7 +1148,7 @@ tt service false >/dev/null; settle 1.2; chmod 700 "$dir/run"; tt service true >
 # Tracery's folders fall back to HOME's, and nothing is made where it runs.
 # Round 3.)
 n=$(evals); mkdir -p "$dir/cwd"; rm -rf "$home/.local/state/tracery"
-(cd "$dir/cwd" && exec env -u XDG_RUNTIME_DIR -u WAYLAND_DISPLAY -u DISPLAY -u QT_QPA_PLATFORMTHEME DBUS_SESSION_BUS_ADDRESS="$SEALED_BUS" HOME="$home" XDG_CONFIG_HOME="rel-config" XDG_STATE_HOME="rel-state" \
+(cd "$dir/cwd" && exec env -u XDG_RUNTIME_DIR -u WAYLAND_DISPLAY -u DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE -u QT_QPA_PLATFORMTHEME DBUS_SESSION_BUS_ADDRESS="$SEALED_BUS" HOME="$home" XDG_CONFIG_HOME="rel-config" XDG_STATE_HOME="rel-state" \
   XDG_CACHE_HOME="$home/.cache" XDG_DATA_HOME="$home/.local/share" TRACERY_TAKEOVER_CHECKS=1 \
   QT_QPA_PLATFORM=offscreen timeout 15 qs -p "$dir/cfg") > "$dir/log-nort.txt" 2>&1 &
 nort=$!

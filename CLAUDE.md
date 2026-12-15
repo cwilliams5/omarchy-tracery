@@ -226,7 +226,7 @@ branding/            logo kit: picked mark in framed/, alternatives/
 docs/PLAN.md         what's open, decisions not to reopen, accepted findings
 docs/research/       the prototype (playground/), the glow
                      and titlebar findings, the nested screenshot script,
-                     wobble/ (the wobble and motion-blur spike: measure.sh in
+                     wobble/ (the wobble and motion-blur trials: measure.sh in
                      a nested Hyprland, try.sh on the running session)
 ```
 
@@ -632,20 +632,33 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
 - **Wobbly windows** (`wobble` in tracery.json, its own section, so a
   look leaves it): one `decoration.wobble` for every window (Hyprland has
   one set of numbers), from a preset (`Generator.js` `WOBBLE_PRESETS`;
-  `wobbly` is Hyprland's own default, `jelly` the one tried live) or the
-  file's own numbers (`own`): stiffness and damping from the settle time
-  and bounce by the move spring's formula, the bend as Hyprland's
-  intensity, the detail as its mesh (12/20/32). Tiled or floating windows
-  kept from it by a `no_wobble` rule on the window's own state
+  `wobbly` close to Hyprland's own default, `jelly` the one tried live) or
+  the file's own numbers (`own`): stiffness and damping from the swing
+  (one swing's time) and bounce by the move spring's formula, the bend as
+  Hyprland's intensity, the detail as its mesh (12/20/32). Hyprland stops
+  a mesh point only within 0.25 px, so a wobble lasts several swings:
+  about ln(400) time constants (`wobbleLasts`; Jelly about 2 s), which the
+  panel's bounce slider shows; swing is capped at 1 s and bounce at 0.8,
+  so nothing wobbles past about 5 s (a first version said "settle time"
+  for the swing and let one move wobble 14 s). Tiled or floating windows
+  kept from it by a `no_wobble` window rule on the window's own state
   (`float = false`/`true`: a window floating on a tiled workspace counts
   as floating), an app by a rule of its own (Hyprland 0.56 refuses an
-  unknown effect, and would drop the app's other rule with it). All of it
-  needs 0.57 (`minVersion`, said missing on 0.56) and stands down with
-  Animations Off. The panel: a preset fills the sliders; moving one, or
-  picking "Your own", saves the preset's numbers as one's own in one save
-  (`PanelModel.wobbleChanges`, the service's `setSettings`). Measured in
-  a nested Hyprland (`docs/research/wobble/measure.sh`): about 2.4x
-  Hyprland's CPU while windows move (the finest mesh 4x), nothing at rest.
+  unknown effect, and would drop the app's other rule with it): an app
+  set to wobble no more, or to never animate (Hyprland moves a `no_anim`
+  window in one jump and feeds that jump to the wobble all the same). All
+  of it needs 0.57 (the options' own check, the rules' `minVersion`; said
+  missing on 0.56) and stands down with Animations Off. **One rule for
+  every save** (`Generator.wobbleEdits`, applied in the service's
+  `setSettings` to the file as read just before the save): a number set,
+  or "own" picked, while a preset is on makes the wobble one's own from
+  the preset's numbers, whether the panel's sliders, its "Your own" or
+  `omarchy-shell tracery set` did it; with wobble off, a number is just
+  saved. The panel saves a slider still waiting before any other change,
+  so the two land in order. Measured in a nested Hyprland
+  (`docs/research/wobble/measure.sh`; CPU only, a 1920x1080 test desktop
+  at scale 1): about 2.4x Hyprland's CPU while windows move (the finest
+  mesh 4x), nothing at rest; the GPU's share not measured.
 - **Motion blur** (`motion_blur`, its own section too): one
   `decoration.motion_blur` for every window (Hyprland has no per-window
   rule, so no tiled/floating split and no app of its own), its samples
@@ -808,8 +821,10 @@ Qt 6.12.1, 2026-12-14; first written for Omarchy 4.5.0-3 and Hyprland
   `no-animations` toggle sets `animations.enabled = false`. Since 4.6 a
   session that renders on the CPU gets the same look without the toggle
   file (`default/hypr/software-rendering.lua`, when
-  `o.software_rendering_defaults()` says so), and Tracery stands down
-  there too. Tests compare Tracery's copies of these speeds and the
+  `o.software_rendering_defaults()` says so; the user's own looknfeel.lua
+  can turn animations back on after it), and Tracery stands down there
+  too, only while animations really are off, and says it's Omarchy's
+  doing (`software-rendering`), not the Animations Off switch. Tests compare Tracery's copies of these speeds and the
   console's lines with Omarchy's installed files.
 - **Decoration options:** `decoration.glow` (`enabled`, `range`,
   `render_power`, `color` and `color_inactive` as gradients),
@@ -820,8 +835,8 @@ Qt 6.12.1, 2026-12-14; first written for Omarchy 4.5.0-3 and Hyprland
   per-window `no_glow` rule (#15863; the floating windows' no-glow step,
   checked on a real 0.57 by the nested suite), and adds
   `decoration.wobble.*` (wobbly windows: a spring deformation on every
-  move, dragged or animated, never fullscreen; `no_wobble` per window or
-  workspace) and blur variants. `border_color` rules became focus-aware; a
+  move, dragged or animated, never fullscreen, a `no_anim` window's
+  instant move included; `no_wobble` a window rule) and blur variants. `border_color` rules became focus-aware; a
   single gradient still sets only the active colour.
 - **The glow skips titlebars and the groupbar:** it's drawn around the main
   surface, while the border wraps a titlebar that takes precedence over it,
@@ -946,8 +961,11 @@ Qt 6.12.1, 2026-12-14; first written for Omarchy 4.5.0-3 and Hyprland
   cache key hashes `hyprctl binds`, which lists Lua binds as `function:
   0x...`, new with each Lua state). The startup line runs there too; the
   look file returns at once unless its process is Hyprland
-  (`/proc/self/comm`). (Before 1.0.6 it wrote a record saying glow, dim
-  and shadow were missing, and the service said so.)
+  (`/proc/self/comm`; the eval needs no guard: it runs only in Hyprland).
+  (Before 1.1 it wrote a record saying glow, dim and shadow were missing,
+  and the service said so.) Accepted: `Hyprland --verify-config` run by
+  hand in the session is a Hyprland too, and rewrites the record once
+  (Omarchy never runs it).
 - **Omarchy 4.6's `PanelKeyCatcher`** emits `activateRequested(modifiers)`
   (4.5: no argument); a handler that ignores it is fine, a test that emits
   it must pass one.

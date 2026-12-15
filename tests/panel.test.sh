@@ -147,6 +147,10 @@ ShellRoot {
       c.value = value; c.changed(value); return String(c.value)
     }
     function slide(name: string, value: real): string { var c = find(panel, name); if (!c) return "none"; c.moved(value); c.released(value); return "ok" }
+    function slideThenPick(slider: string, value: real, choice: string, picked: string): string { var r = slide(slider, value); return r === "ok" ? pick(choice, picked) : r }
+    function addApp(c: string): string { panel.addApp(c); return "ok" }
+    // A save of several settings, the second refused (qs ipc can't pass a list).
+    function badMany(): string { return String(svc.setSettings([["wobble.style", "jelly"], ["wobble.bend", 9]])) }
     // A slider moved and a look picked in the same moment (one IPC call: two
     // calls can be 250 ms apart on a busy machine, and the slider's save
     // would land before the look anyway).
@@ -285,11 +289,27 @@ check "...and a change from elsewhere shows in it afterwards" "$(pt value choice
 check "wobble off: no wobble sliders" "$(pt visible slider:wobble)" ""
 pt pick choice:wobble.style jelly >/dev/null; sleep 0.4
 check "a wobble preset: saved, its sliders show the preset's numbers" \
-  "$(file .wobble.style),$(pt visible slider:wobble),$(pt value slider:wobble.bounce)" '"jelly",slider:wobble.settle slider:wobble.bounce slider:wobble.bend,0.76'
+  "$(file .wobble.style),$(pt visible slider:wobble),$(pt value slider:wobble.bounce)" '"jelly",slider:wobble.swing slider:wobble.bounce slider:wobble.bend,0.76'
 sets0=$(grep -c 'tracery: set ' "$dir/log.txt")
 pt slide slider:wobble.bend 0.5 >/dev/null; sleep 0.6
 check "...a slider moved off it: your own, the preset's other numbers kept, in one save" \
-  "$(file '.wobble | [.style, .settle, .bounce, .bend]'),$(( $(grep -c 'tracery: set ' "$dir/log.txt") - sets0 ))" '["own",0.51,0.76,0.5],1'
+  "$(file '.wobble | [.style, .swing, .bounce, .bend]'),$(( $(grep -c 'tracery: set ' "$dir/log.txt") - sets0 ))" '["own",0.51,0.76,0.5],1'
+pt pick choice:wobble.style subtle >/dev/null; sleep 0.4
+pt slide slider:wobble.swing 0.8 >/dev/null; sleep 0.6
+check "...the swing slider off a preset too" "$(file '.wobble | [.style, .swing, .bounce, .bend]')" '["own",0.8,0.36,0.12]'
+pt pick choice:wobble.style jelly >/dev/null; sleep 0.4
+pt pick choice:wobble.style own >/dev/null; sleep 0.4
+check "...\"Your own\" picked on a preset: the preset's numbers, as your own" "$(file '.wobble | [.style, .swing, .bounce, .bend]')" '["own",0.51,0.76,0.35]'
+pt pick choice:wobble.style jelly >/dev/null; sleep 0.4
+pt slideThenPick slider:wobble.bend 0.6 choice:wobble.style off >/dev/null; sleep 0.6
+check "...a slider nudged, then Off picked at once: off (the slider saved first, the pick last)" "$(file .wobble.style)" '"off"'
+pt pick choice:wobble.style jelly >/dev/null; sleep 0.4
+pt slideThenPick slider:wobble.bend 0.6 choice:wobble.style subtle >/dev/null; sleep 0.6
+check "...a slider nudged on Jelly, then Subtle picked at once: Subtle (the nudge saved before the pick, not after it)" "$(file .wobble.style)" '"subtle"'
+pt pick choice:wobble.style off >/dev/null; sleep 0.4
+check "...a bad value in a save of several: nothing saved, the file as it was" \
+  "$(pt badMany | grep -c '^not saved'),$(file .wobble.style)" '1,"off"'
+pt pick choice:wobble.style jelly >/dev/null; sleep 0.4
 check "...the tiled and floating switches and the detail show" "$(pt visible switch:wobble),$(pt visible choice:wobble.detail)" "switch:wobble.tiled switch:wobble.floating,choice:wobble.detail"
 pt click switch:wobble.tiled >/dev/null; sleep 0.3
 check "...tiled windows off: saved" "$(file .wobble.tiled)" "false"
@@ -413,13 +433,29 @@ pt message "" >/dev/null
 pt serviceState waiting "Hyprland's reloads are paused (an Omarchy update?); the change finishes at Hyprland's next reload" >/dev/null; sleep 0.2
 check "waiting: the header says so in a few words, the reason wraps inside the card" "$(st .status),$(pt insideCard message),$([ "$(pt lines message)" -gt 1 ] && echo wraps)" "Waiting for a reload,true,wraps"
 pt serviceState applied "applied 2, stood down: anim:windowsMove (no-animations)" >/dev/null; sleep 0.1
-check "Animations Off: the header says so in a word, the note says what stands down" "$(st .status),$(pt text message | grep -c "Animations Off is on: motion and the glow stand down")" "Animations off,1"
+check "Animations Off: the header says so in a word, the note says what stands down" "$(st .status),$(pt text message | grep -c "Animations Off is on: motion, wobble, motion blur and the glow stand down")" "Animations off,1"
+pt serviceState applied "applied 1, stood down: anim:windowsMove (software-rendering)" >/dev/null; sleep 0.1
+check "...Omarchy's own on a session without a graphics card: said as Omarchy's, not the switch's" "$(st .status),$(pt text message | grep -c "Omarchy turned animations off")" "Animations off,1"
 pt serviceState applied "applied 4" >/dev/null
-printf '%s\n' "$(jq '.apps = [{"class": "mpv", "dim": true}]' "$cfg")" > "$cfg"; sleep 0.8
+printf '%s\n' "$(jq '.apps = [{"class": "mpv", "dim": true}] | .wobble.style = "jelly"' "$cfg")" > "$cfg"; sleep 0.8
 pt click app-dim:0 >/dev/null; sleep 0.4
 check "an app's switch saves into the list" "$(file '.apps[0].dim')" "false"
 pt pick "choice:apps.0.open" fade >/dev/null; sleep 0.4
 check "an app's open style too" "$(file '.apps[0].open')" '"fade"'
+# Its wobble, while wobble is on (Jelly, set with the app above); hidden for an
+# app that never animates (it never wobbles either).
+check "with wobble on, an app's Wobbles switch shows" "$(pt visible app-wobble)" "app-wobble:0"
+pt click app-wobble:0 >/dev/null; sleep 0.4
+check "...and saves" "$(file '.apps[0].wobble')" "false"
+pt click app-animate:0 >/dev/null; sleep 0.4
+check "...an app that never animates: no Wobbles switch" "$(file '.apps[0].animate'),$(pt visible app-wobble)" "false,"
+pt click app-animate:0 >/dev/null; sleep 0.4
+pt addApp chrome-secret.example__-Default >/dev/null; sleep 0.4
+check "a new app: animates, dims and wobbles like the others" "$(file '[.apps[-1] | .class, .animate, .dim, .wobble]')" '["chrome-secret.example__-Default",true,true,true]'
+# The journal names what was saved, never the value (an app's class can
+# name a site).
+check "...its save logs the setting's name, not the class" "$(grep -c 'tracery: set apps$' "$dir/log.txt" | awk '{print ($1 > 0)}'),$(grep -c 'secret.example' "$dir/log.txt")" "1,0"
+printf '%s\n' "$(jq '.apps = [{"class": "mpv", "dim": false, "open": "fade"}] | .wobble.style = "off"' "$cfg")" > "$cfg"; sleep 0.8
 # Tab reaches every button: the menu row's, the line's, an app's Remove
 # (R3-G7), not just what's on screen.
 pt scrollTo 0 >/dev/null; reached=" "

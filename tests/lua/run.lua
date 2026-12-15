@@ -20,7 +20,10 @@ local real_open = io.open
 local comm = os.getenv("TRACERY_TEST_COMM") or "Hyprland"
 io.open = function(p, m)
   if p == "/proc/self/comm" then
-    return { read = function() return comm end, close = function() return true end }
+    -- As the real file: its name comes back only to a read ("r"); opened
+    -- any other way (append, write) a read gives nothing.
+    local reading = m == nil or m == "r" or m == "rb"
+    return { read = function() return reading and comm or nil end, close = function() return true end }
   end
   return real_open(p, m)
 end
