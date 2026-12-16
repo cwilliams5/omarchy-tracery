@@ -1380,6 +1380,18 @@ check "...a disk that can't swap files atomically: not saved (a plain replace co
 rm -f "$dir/mv-noexchange"
 check "...and saved once it can (owner-only: it lists app classes)" "$(ipc set motion.open '"grow"'),$(stat -c %a "$cfg")" "saved,600"
 cp "$dir/cfg-good" "$cfg"; settle 0.9
+# A clean save's displaced file: kept in the state folder's displaced/,
+# never deleted; a save that landed in it after the swap (a program still
+# writing into the file it had open) is kept for good and said at the next.
+before=$(md5sum < "$cfg" | cut -c1-32); cp "$cfg" "$dir/cfg-displaced"
+ipc set motion.open '"fade"' >/dev/null
+slot="$home/xdg-state/tracery/displaced/tracery.json.$before"
+check "a clean save: the file it replaced kept in Tracery's displaced/ (named by what it held), owner-only" "$(cmp -s "$dir/cfg-displaced" "$slot" && echo same),$(stat -c %a "$home/xdg-state/tracery/displaced")" "same,700"
+printf 'late\n' >> "$slot"; l0=$(grep -c "landed after Tracery" "$dir/calls.txt")
+ipc set motion.open '"grow"' >/dev/null
+late=$(ipcraw status | jq -r '.lateSaves[0] // ""')
+check "...a save landing in it after the swap: kept as .late-, said once, in status" "$(( $(grep -c "landed after Tracery" "$dir/calls.txt") - l0 )),$(case "$late" in "$home/xdg-state/tracery/displaced/tracery.json.late-"*) tail -1 "$late" ;; esac)" "1,late"
+cp "$dir/cfg-good" "$cfg"; settle 0.9
 # The wider race: another program saving tracery.json after Tracery's read
 # but before its check (exit 8): read again, the change on top of it.
 printf '%s' "$cfg" > "$dir/help-meddle-json"

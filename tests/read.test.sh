@@ -143,6 +143,28 @@ mkdir nocopy; printf '#!/bin/sh\n[ "$1" = --help ] && { echo "Usage: mv [OPTION]
 PATH="$D/nocopy:$PATH" swap 'x' live.txt "$(md5 live.txt)" >/dev/null; rc=$?
 is "...one with --no-copy but no --exchange (before coreutils 9.5): 4 too" "$rc,$(tail -1 live.txt)" "4,saved meanwhile"
 
+# A clean swap's displaced file, with --keep: kept in Tracery's folder, never
+# deleted, renamed there (the same file: a program that had it open and
+# writes after the swap writes into the kept copy).
+mkdir -m 700 keep; printf 'v1\n' > kept.txt
+exec 3>>kept.txt
+swap 'v2
+' kept.txt "$(md5 kept.txt)" --keep "$D/keep" >/dev/null; rc=$?
+echo 'late write' >&3; exec 3>&-
+slot=keep/kept.txt.$(printf 'v1\n' | md5sum | cut -c1-32)
+is "a clean swap with --keep: 0, the displaced file in its slot (named by what it held), a late write in it, nothing beside" "$rc,$(cat kept.txt),$(head -1 "$slot"),$(tail -1 "$slot"),$(ls -A | grep -c '^.tracery-')" "0,v2,v1,late write,0"
+out=$(swap 'v3
+' kept.txt "$(md5 kept.txt)" --keep "$D/keep"); rc=$?
+late=$(sed -n 's/^N1 late //p' <<< "$out")
+is "...the next swap: a slot that changed since (a late save) is kept as .late-, said; the new one in its own slot" "$rc,$(case "$late" in "$D/keep/kept.txt.late-"*) tail -1 "$late" ;; esac),$(ls keep | grep -c '^kept\.txt\.[0-9a-f]\{32\}$'),$(cat keep/kept.txt.$(printf 'v2\n' | md5sum | cut -c1-32))" "0,late write,1,v2"
+swap 'v4
+' kept.txt "$(md5 kept.txt)" --keep "$D/keep" >/dev/null
+is "...a slot still as it was is replaced: one slot, the latest displaced file; the late one kept" "$(ls keep | grep -c '^kept\.txt\.[0-9a-f]\{32\}$'),$(cat keep/kept.txt.$(printf 'v3\n' | md5sum | cut -c1-32)),$(ls keep | grep -c '^kept\.txt\.late-')" "1,v3,1"
+mkdir -m 755 openkeep; printf 'a\n' > open.txt
+swap 'b' open.txt "$(md5 open.txt)" --keep "$D/openkeep" >/dev/null; rc=$?
+is "...--keep into a folder that isn't private: nothing kept there, the displaced file removed as without it" "$rc,$(cat open.txt),$(ls -A openkeep | wc -l),$(ls -A | grep -c '^.tracery-')" "0,b,0,0"
+TRACERY_READ_MD5=- TRACERY_BYTES=1 TRACERY_MD5=$(printf x | md5sum | cut -c1-32) timeout 3 "$W" swap x.txt N1 1000 --keep < /dev/null >/dev/null 2>&1; is "...--keep without a folder is refused" "$?" "2"
+
 # --- writing: put -----------------------------------------------------------
 put() { printf %s "$1" | TRACERY_BYTES=$(printf %s "$1" | wc -c) TRACERY_MD5=$(printf %s "$1" | md5sum | cut -c1-32) timeout -k 1 5 "$W" put "$2" "$3"; }
 mkdir -m 700 own; put 'look' own look.lua; rc=$?

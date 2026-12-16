@@ -625,7 +625,7 @@ Item {
     run.newText = text
     root.saveStep = "write"
     // Made owner-only (it lists app classes, and a web app's names its site).
-    writer.swap(root.settingsPath, run.digest, text, run.nonce, root.settingsCap, true, function(code, out) {
+    writer.swap(root.settingsPath, run.digest, text, run.nonce, root.settingsCap, true, root.displacedDir, function(code, out) {
       if (root.saveStep === "write") root.saveAfterWrite(run, code, out)
     })
   }
@@ -639,6 +639,7 @@ Item {
   // works.
   function saveAfterWrite(run, code, out) {
     var going = root.saveTaking.filter(function(c) { return !c.answerText })
+    root.sayLate(run.nonce, out, "tracery.json")
     var kept = root.keptBy(run.nonce, out, code)
     if (kept.other) {
       root.settingsKept = kept.path
@@ -891,6 +892,7 @@ Item {
       + "rp=$(realpath -e -- \"$p\" 2>/dev/null) || fail \"$p isn't there\"; safe \"$rp\" || fail \"$why\"; d=\"$rp/$n\"; "
       + "priv \"$d\" || fail \"$1 is a link, isn't a folder of yours, or couldn't be made owner-only\"; "
       + "priv \"$d/backups\" || fail \"$1/backups is a link, isn't a folder of yours, or couldn't be made owner-only\"; "
+      + "priv \"$d/displaced\" || fail \"$1/displaced is a link, isn't a folder of yours, or couldn't be made owner-only\"; "
       // 1.0.0 kept look.lua here, and its startup line loads it: gone,
       // whatever it is but a folder (a link: rm takes the link itself, never
       // what it points to; a FIFO, which that line would wait on forever).
@@ -1066,6 +1068,25 @@ Item {
   // else done(why not) (and then the change isn't made). Never into a
   // folder that isn't private: tracery-write checks it at every write.
   readonly property string backupDir: (root.stateDirResolved || root.stateDir) + "/backups"
+  // Where a clean swap's displaced file goes (bin/tracery-write, --keep):
+  // the file the user's file was before it, kept as it was moved out, so a
+  // program still writing into it writes there. None while the state
+  // folder isn't checked private (the helper then removes it, as before).
+  readonly property string displacedDir: root.statePrivate && root.stateDirResolved !== "" ? root.stateDirResolved + "/displaced" : ""
+  // Saves that landed in a displaced file after its swap (a program still
+  // writing into the file it had open), found at the next swap of that file
+  // and kept for good (<name>.late-<time>): each said once, and in status.
+  property var lateSaves: []
+  function sayLate(nonce, out, label) {
+    String(out || "").split("\n").forEach(function(l) {
+      if (l.indexOf(nonce + " late /") !== 0) return
+      var path = l.slice(nonce.length + 6)
+      if (root.lateSaves.indexOf(path) >= 0) return
+      root.lateSaves = root.lateSaves.concat([path])
+      console.warn("tracery: a save to " + label + " landed after Tracery replaced the file; it's kept in " + path)
+      root.notify("A save to " + label + " landed after Tracery's", "Another program was still writing into the file Tracery replaced. What it wrote is kept in Tracery's folder; omarchy-shell tracery status says where.")
+    })
+  }
   function backup(name, text, done) {
     if (!root.stateFolderDone) return done("Tracery's backup folder isn't made yet; try again in a moment")
     // Refused by the last check: said with its reason, and checked again
@@ -1252,7 +1273,7 @@ Item {
   }
   function jobSwap(job) {
     job.nonce = "run" + Date.now() + "-" + (++root.swapRuns)
-    writer.swap(root.jobPath(job), job.digest, job.newText, job.nonce, root.userFileCap, false, function(code, out) {
+    writer.swap(root.jobPath(job), job.digest, job.newText, job.nonce, root.userFileCap, false, root.displacedDir, function(code, out) {
       filesReader.read([root.jobPath(job)], function(results) { root.jobJudged(job, code, out, results ? results[0] : null) }, { cap: root.userFileCap })
     })
   }
@@ -1266,6 +1287,7 @@ Item {
     var now = root.fileText(r)
     if (line) root.takeLine(r)
     else root.takeMenu(r)
+    root.sayLate(job.nonce, out, line ? "looknfeel.lua" : "the Omarchy menu file")
     var kept = root.keptBy(job.nonce, out, code)
     var keptNote = root.keptNote(kept)
     var other = kept.other
@@ -2353,6 +2375,9 @@ Item {
         // Where another program's save to tracery.json, made at the same
         // moment as Tracery's, is kept ("" when there's none).
         settingsKept: root.settingsKept,
+        // Saves another program finished into a file after Tracery's swap
+        // moved it out, kept in the state folder's displaced/.
+        lateSaves: root.lateSaves,
         // Changes still on their way, and how the last one went.
         busy: root.busy,
         lastChange: root.lastChange,

@@ -6,7 +6,7 @@
 # made from a few settings, someone could confirm a guess at them). The
 # caller runs it under `timeout -k`.
 #
-#   tracery-write swap <file> <nonce> <cap> [--private]
+#   tracery-write swap <file> <nonce> <cap> [--private] [--keep <folder>]
 #     TRACERY_READ_MD5=<md5-of-read|-> TRACERY_BYTES=<bytes> TRACERY_MD5=<md5-of-new>
 #   tracery-write put <folder> <name>
 #     TRACERY_BYTES=<bytes> TRACERY_MD5=<md5>
@@ -38,7 +38,8 @@
 # The live file's md5 is taken over at most <cap>+1 bytes, so a file grown
 # huge can't hold the deadline up (it can't match either). --private makes
 # the file owner-only (tracery.json: it lists app classes); otherwise the
-# file keeps its mode.
+# file keeps its mode. --keep: where a clean exchange's displaced file goes
+# (below).
 #
 # put: Tracery's own files (its backups, apply.lua and look.lua for
 # Hyprland, a copy of looknfeel.lua), only ever in a folder of Tracery's
@@ -53,20 +54,58 @@ export LC_ALL=C
 mode=${1-}
 shift
 md5ok() { case "$1" in *[!0-9a-f]*) return 1 ;; esac; [ ${#1} -eq 32 ]; }
+# A folder of Tracery's as the service checked it: a real folder (not a
+# link), the user's own, 0700 (only the permission bits: a setgid bit
+# doesn't open it).
+private_dir() { [ -d "$1" ] && [ ! -L "$1" ] && [ -O "$1" ] && m=$(stat -c %a -- "$1") && [ $((0$m & 0777)) -eq 448 ]; }
 case "$TRACERY_BYTES" in ''|*[!0-9]*) exit 2 ;; esac
 md5ok "$TRACERY_MD5" || exit 2
 case "$mode" in
 swap)
-  [ $# -ge 3 ] && [ $# -le 4 ] || exit 2
+  [ $# -ge 3 ] || exit 2
   [ "$TRACERY_READ_MD5" = - ] || md5ok "$TRACERY_READ_MD5" || exit 2
+  file=$1 nonce=$2 cap=$3; shift 3
+  private= keepdir=
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --private) private=1; shift ;;
+      --keep) [ -n "${2-}" ] || exit 2; keepdir=$2; shift 2 ;;
+      *) exit 2 ;;
+    esac
+  done
   # As positions from here on: <file> <md5-of-read|-> <bytes> <md5-of-new>
-  # <nonce> <cap> [--private].
-  set -- "$1" "$TRACERY_READ_MD5" "$TRACERY_BYTES" "$TRACERY_MD5" "$2" "$3" ${4+"$4"}
-  cap=$6
+  # <nonce> <cap>.
+  set -- "$file" "$TRACERY_READ_MD5" "$TRACERY_BYTES" "$TRACERY_MD5" "$nonce" "$cap"
+  rd=$2
   case "$cap" in ''|*[!0-9]*) exit 2 ;; esac
-  private=
-  [ "${7-}" = --private ] && private=1
   sum() { head -c "$((cap + 1))" -- "$1" | md5sum | cut -c1-32; }
+  # The file a clean exchange moved out holds what Tracery read, but a
+  # program that opened it before the exchange may still be writing into
+  # it: kept, not deleted, in --keep's folder (Tracery's own, checked
+  # private here), renamed there (the same file, so such a write lands in
+  # the kept copy) as <name>.<md5 of what it held>. An earlier one of the
+  # same file is removed only while it still holds exactly that; one that
+  # changed is a save that landed after its swap: renamed
+  # <name>.late-<time>, kept for good, and said ("<nonce> late <path>").
+  # No such folder, or one on another filesystem (a rename can't cross
+  # one): removed, as before.
+  displaced() {
+    if [ -n "$keepdir" ] && private_dir "$keepdir"; then
+      b=$(basename -- "$f")
+      for o in "$keepdir/$b".*; do
+        s=${o##*.}; md5ok "$s" && [ -f "$o" ] && [ ! -L "$o" ] || continue
+        if [ "$(sum "$o")" = "$s" ]; then rm -f -- "$o"
+        else l="$keepdir/$b.late-$(date +%Y%m%d-%H%M%S)-$$"; mv -T --no-copy -- "$o" "$l" && printf '%s late %s\n' "$nonce" "$l"; fi
+      done
+      # Kept, then opened for writing and closed (no byte written): a
+      # watcher that follows the file rather than its path hears that as a
+      # save. Hyprland's config watcher does (IN_CLOSE_WRITE on the file, and
+      # the IN_IGNORED of its deletion): with the file kept, not deleted, it
+      # would never hear that looknfeel.lua changed, and wouldn't reload.
+      mv -T --no-copy -- "$1" "$keepdir/$b.$rd" 2>/dev/null && { : >> "$keepdir/$b.$rd"; return 0; }
+    fi
+    rm -f -- "$1"
+  }
   # A file that was missing is made only if it's still missing, its folder
   # first if need be (the menu's extensions/), never through a link that
   # leads nowhere.
@@ -102,7 +141,7 @@ swap)
   # it's known to hold Tracery's own text, never by the clean-up (which
   # also runs when the script is stopped).
   keep=1; mv -T --no-copy --exchange -- "$t" "$f" || { rm -f -- "$t"; exit 9; }
-  [ "$(sum "$t")" = "$2" ] && { rm -f -- "$t"; exit 0; }
+  [ "$(sum "$t")" = "$2" ] && { displaced "$t"; exit 0; }
   # A save landed between the check and the exchange: it's in $t. Put
   # back; $t removed only if what came out is Tracery's own new text.
   mv -T --no-copy --exchange -- "$t" "$f" || exit 6
@@ -113,11 +152,10 @@ put)
   [ $# -eq 2 ] || exit 2
   dir=$1 name=$2 bytes=$TRACERY_BYTES want=$TRACERY_MD5
   case "$name" in ''|.|..|*/*) exit 2 ;; esac
-  # The folder as the service checked it: a real folder (not a link), the
-  # user's own, 0700 (only the permission bits: a setgid bit doesn't open
-  # it). Gone, it's never made again here, open.
+  # The folder as the service checked it (private_dir). Gone, it's never
+  # made again here, open.
   if [ ! -e "$dir" ] && [ ! -L "$dir" ]; then exit 3; fi
-  [ -d "$dir" ] && [ ! -L "$dir" ] && [ -O "$dir" ] && m=$(stat -c %a -- "$dir") && [ $((0$m & 0777)) -eq 448 ] || exit 4
+  private_dir "$dir" || exit 4
   umask 077
   t=$(mktemp -p "$dir" ".$name.XXXXXX") || exit 6
   trap 'rm -f -- "$t"' EXIT

@@ -1784,8 +1784,8 @@
   {
     "name": "r20-swap-no-compare",
     "file": "bin/tracery-write",
-    "find": "  [ \"$(sum \"$t\")\" = \"$2\" ] && { rm -f -- \"$t\"; exit 0; }",
-    "replace": "  rm -f -- \"$t\"; exit 0",
+    "find": "  [ \"$(sum \"$t\")\" = \"$2\" ] && { displaced \"$t\"; exit 0; }",
+    "replace": "  displaced \"$t\"; exit 0",
     "why": "the swap doesn't check what came out: a save landing between Tracery's read and the swap is lost"
   },
   {
@@ -2092,8 +2092,8 @@
   {
     "name": "r27-put-not-private",
     "file": "bin/tracery-write",
-    "find": " && m=$(stat -c %a -- \"$dir\") && [ $((0$m & 0777)) -eq 448 ] || exit 4",
-    "replace": " || exit 4",
+    "find": " && m=$(stat -c %a -- \"$1\") && [ $((0$m & 0777)) -eq 448 ]; }",
+    "replace": "; }",
     "why": "a folder of Tracery's that isn't private is written into"
   },
   {
@@ -2466,5 +2466,55 @@
     "find": "      if (shadowCheck.running) shadowCheck.again = true\n      else shadowCheck.running = true",
     "replace": "      if (!shadowCheck.running) shadowCheck.running = true",
     "why": "a window floating while a shadow check runs is never checked"
+  },
+  {
+    "name": "r29-displaced-deleted",
+    "file": "bin/tracery-write",
+    "find": "[ \"$(sum \"$t\")\" = \"$2\" ] && { displaced \"$t\"; exit 0; }",
+    "replace": "[ \"$(sum \"$t\")\" = \"$2\" ] && { rm -f -- \"$t\"; exit 0; }",
+    "why": "a clean swap deletes the displaced file: a program still writing into it loses that write"
+  },
+  {
+    "name": "r29-late-slot-removed",
+    "file": "bin/tracery-write",
+    "find": "        if [ \"$(sum \"$o\")\" = \"$s\" ]; then rm -f -- \"$o\"",
+    "replace": "        if true; then rm -f -- \"$o\"",
+    "why": "a save that landed in a kept file after its swap is deleted at the next swap"
+  },
+  {
+    "name": "r29-keep-any-folder",
+    "file": "bin/tracery-write",
+    "find": "    if [ -n \"$keepdir\" ] && private_dir \"$keepdir\"; then",
+    "replace": "    if [ -n \"$keepdir\" ]; then",
+    "why": "a displaced file is kept in a folder other accounts can read"
+  },
+  {
+    "name": "r29-keep-not-passed",
+    "file": "src/Service.qml",
+    "find": "root.settingsCap, true, root.displacedDir, function(code, out) {",
+    "replace": "root.settingsCap, true, \"\", function(code, out) {",
+    "why": "tracery.json's saves delete the file they replaced"
+  },
+  {
+    "name": "r29-late-unsaid",
+    "file": "src/Service.qml",
+    "find": "      root.notify(\"A save to \" + label + \" landed after Tracery's\"",
+    "replace": "      if (false) root.notify(\"A save to \" + label + \" landed after Tracery's\"",
+    "why": "a save that landed after Tracery's swap is kept but never said"
+  },
+  {
+    "name": "r29-displaced-not-made",
+    "file": "src/Service.qml",
+    "find": "      + \"priv \\\"$d/displaced\\\" || fail \\\"$1/displaced is a link, isn't a folder of yours, or couldn't be made owner-only\\\"; \"\n",
+    "replace": "",
+    "why": "the displaced folder is never made: every clean swap deletes the file it replaced"
+  },
+  {
+    "name": "r29-kept-unheard",
+    "file": "bin/tracery-write",
+    "find": "mv -T --no-copy -- \"$1\" \"$keepdir/$b.$rd\" 2>/dev/null && { : >> \"$keepdir/$b.$rd\"; return 0; }",
+    "replace": "mv -T --no-copy -- \"$1\" \"$keepdir/$b.$rd\" 2>/dev/null && { return 0; }",
+    "nested": true,
+    "why": "with the displaced file kept, Hyprland's config watcher never hears that looknfeel.lua changed, and doesn't reload"
   }
 ]

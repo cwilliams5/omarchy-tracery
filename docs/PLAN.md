@@ -86,7 +86,8 @@ went through every platform fact in CLAUDE.md against both diffs.
   every shot); the test desktop turns it off
   (`misc.disable_watchdog_warning`, where the option exists), and the
   wobble GIF was shot without it. Motion blur has no clip: the rig's
-  captures are too sparse to show the smear.
+  captures are too sparse to show the smear, and Cody decided (2026-12-15)
+  its bullet goes without one for now.
 - [x] CLAUDE.md's platform facts brought to Omarchy 4.6.1 / Hyprland 0.57.2.
 - [ ] The release (1.1): Cody's go, the privacy scan last, then
   a verification request on the marketplace.
@@ -325,9 +326,18 @@ critical or high. Confirmed against the code:
   confirmed by its own). The rest were last run as said above (the bounded
   read's 109 on 8ef06ef, the older ones at 1.0.5): a full `mutate.js --all`
   run is due once this round's code is settled, before the release.
-- For Cody: the prediction's likeliest finding (about 35%): a clean swap
-  deletes the displaced file, so a program still writing into it loses
-  that write (#18277 needed displaced files kept, with a recovery path).
+- [x] R13-13 (the prediction's likeliest, about 35%) A clean swap deleted
+  the displaced file, so a program still writing into it lost that write
+  (#18277 needed displaced files kept, with a recovery path). Cody: keep
+  it. Renamed into the state folder's `displaced/` (one slot a file, named
+  by its md5); a slot that changed is a late save, kept for good and said.
+  Accepted: a file on another filesystem than the state folder can't be
+  renamed there, and is removed as before; `.late-` files stay until the
+  user removes them (one per late save, rare). Kept rather than deleted,
+  the old file no longer told Hyprland's watcher that looknfeel.lua
+  changed (it follows the file: the nested suite caught it), so the kept
+  file gets a close-after-write. Mutants `r29-*`.
+- R13-11 deferred (Cody, 2026-12-15): the `Service.qml` slimming after 1.1.
 - Defended in the verification request, not changed: the Lua in
   Hyprland reads and writes its record in the private folder with plain
   `io.open` (one writer, Hyprland's own Lua state); the teardown waits

@@ -11,7 +11,9 @@ import "Settings.js" as Settings
 // another lands after it (look.lua emptied before the reload that follows,
 // say).
 //
-//   swap(file, digest, text, nonce, cap, isPrivate, done)
+//   swap(file, digest, text, nonce, cap, isPrivate, keep, done)
+//                                        keep: the folder a clean swap's
+//                                        displaced file goes to ("" none)
 //   put(folder, name, text, done, key)   key: a put still waiting with the
 //                                        same key is replaced by this one
 //                                        (a newer look.lua); both answered
@@ -34,8 +36,8 @@ Item {
   // The text's size and md5s go in the helper's environment (its owner's
   // alone), never its arguments (every account's): a digest of a text made
   // from a few settings would let someone confirm a guess at them.
-  function swap(file, digest, text, nonce, cap, isPrivate, done) {
-    writer.add({ args: ["swap", file, nonce, String(cap)].concat(isPrivate ? ["--private"] : []),
+  function swap(file, digest, text, nonce, cap, isPrivate, keep, done) {
+    writer.add({ args: ["swap", file, nonce, String(cap)].concat(isPrivate ? ["--private"] : [], keep ? ["--keep", keep] : []),
       env: { TRACERY_READ_MD5: digest, TRACERY_BYTES: String(Settings.byteLength(text)), TRACERY_MD5: Qt.md5(text) },
       text: text, key: "", dones: [done] })
   }

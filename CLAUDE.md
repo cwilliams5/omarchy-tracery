@@ -683,7 +683,20 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   with `sync -d`, which an exchange doesn't do), then
   `mv -T --no-copy --exchange` (renameat2 `RENAME_EXCHANGE`) swaps them
   atomically and what came out is compared with what Tracery read; a
-  save that landed in between is exchanged back in. The temp file's path
+  save that landed in between is exchanged back in. A clean exchange's
+  displaced file (the file as Tracery read it) is kept, never deleted:
+  renamed, the same file, into the state folder's `displaced/` as
+  `<name>.<md5 of what it held>` (`--keep`), so a program that opened it
+  before the swap and writes after it writes into the kept copy (the
+  marketplace's reviewer asked another plugin for exactly this, #18277).
+  At the file's next clean swap a slot still holding what its name says
+  is removed, and one that changed is a late save: renamed
+  `<name>.late-<time>`, kept for good, said once (`lateSaves` in
+  `status`). No checked state folder, or one on another filesystem than
+  the file (a rename can't cross it): removed, as before. The kept file is
+  then opened for writing and closed, no byte written: Hyprland's config
+  watcher follows the file, not its path (platform facts), and without
+  that it never hears looknfeel.lua changed. The temp file's path
   is printed first (tagged with the run's nonce), and from the exchange
   on it's removed only where its md5 shows Tracery's own text: never by
   the clean-up, which also runs when `timeout` stops the script; when it's
@@ -814,9 +827,10 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   path at all: measured), and after a change it missed (a replaced
   symlink); the panel's opening reads looknfeel.lua, the menu file and
   shell.json again.
-- **The state folder** (`~/.local/state/tracery/`: `backups/`, copies of
+- **The state folder** (`~/.local/state/tracery/`: `displaced/`, the
+  files clean swaps replaced; `backups/`, copies of
   the user's files) is made private (0700) at start and checked: a real
-  folder (not a link), owned by the user, 0700, `backups/` too; its
+  folder (not a link), owned by the user, 0700, `backups/` and `displaced/` too; its
   parent resolved (links followed: a dotfile setup may link it), then
   each folder from it up to the home folder (or `/`, for one outside it)
   the user's own or root's and never writable by every account (sticky
@@ -1107,6 +1121,13 @@ Qt 6.12.1, 2026-12-14; first written for Omarchy 4.5.0-3 and Hyprland
   timeout (a script whose interpreter is missing) makes timeout look
   further along the PATH, so the tests make `timeout` itself unstartable
   or hang.
+- **Hyprland's config watcher** (`ConfigWatcher.cpp`) watches each config
+  file itself for `IN_CLOSE_WRITE` (and the `IN_IGNORED` inotify sends
+  when the watched file is deleted), its path again after each reload. A
+  save that replaces the file by rename is heard only because the old
+  file is deleted: one that keeps the old file (Tracery's `displaced/`)
+  must give it a close-after-write, or Hyprland doesn't reload (found by
+  the nested suite, 2026-12-15).
 - **`stat -c %F` is translated** (`LANGUAGE=de` prints "Verzeichnis"):
   file types come from the raw mode (`%f`).
 - **Omarchy 4.6's keybindings scan** (`omarchy-menu-keybindings`) runs
