@@ -203,7 +203,23 @@ file. CLAUDE.md rule 12 and "How it works" say how.
   later; the widget's refusal said after its save ends; static rules
   (FileViews only watch, `timeout -k`, capped collectors, one detached
   run, the held-key guard on every control that writes).
-- [ ] Mutants: MUTANT_COUNTS
+- [x] Mutants (2026-12-15): of the round-12 list, 71 re-pointed to the
+  code they now guard, 6 retired with the code they guarded (the copy of a
+  file with a problem, the menu's backup and the unverified menu and
+  settings writes merged into the line's, the empty-backup trick, the
+  umask loop: mktemp makes every file 0600), and 39 added for the new
+  guards (the helpers' checks, the caps, the digest, the retries, the
+  record's generation, the reload's emptying, the watchdogs, the answers,
+  the held key, the watch re-pointing). All 109 killed, in four parallel
+  shards plus a nested one. The first pass left five: two the tests now
+  cover (a record of a look that set nothing; an mv with `--no-copy` but
+  no `--exchange`), one the nested suite's race couldn't tell (the
+  reload's emptied look.lua: now checked offscreen with its write held
+  up), one that showed a deaf watch (shell.json is now read when the
+  panel opens), and `r27-put-follows-link`, retired as equivalent (a
+  link's own mode, 0777, fails put's 0700 test too). Four kills whose
+  first failed check had nothing to do with the mutant (a timing check
+  under load, since given 10 s) were confirmed with `--confirm`.
 - Accepted (the design's risks and what the build found):
   - A plugin reload mid-save: Quickshell kills `timeout`, whose child
     carries on, so that save lands (or is put back) with nobody told; the

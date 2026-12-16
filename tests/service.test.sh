@@ -16,7 +16,9 @@ dir=$(mktemp -d -t tracery-service.XXXXXX)
 qs_pid=""
 # (On exit: the service's teardown is detached and uses this folder's
 # stand-ins; the folder goes only once it has ended.)
-trap '[ -n "$qs_pid" ] && kill $qs_pid 2>/dev/null; for _ in $(seq 40); do pgrep -f "$dir/run" >/dev/null || break; sleep 0.1; done; rm -rf "$dir"; sealed_bus_stop' EXIT
+# (Some checks leave a folder read-only for a moment: made writable first,
+# so a run stopped at its first failure still leaves nothing behind.)
+trap '[ -n "$qs_pid" ] && kill $qs_pid 2>/dev/null; for _ in $(seq 40); do pgrep -f "$dir/run" >/dev/null || break; sleep 0.1; done; chmod -R u+rwx "$dir" 2>/dev/null; rm -rf "$dir"; sealed_bus_stop' EXIT
 # Sealed off the real session (tests/sealed.sh; omarchy-plugin skill,
 # testing.md, "Sealing a test"): a private D-Bus that starts nothing,
 # stopped by its PID; the test's Quickshell gets it, no display, no platform
