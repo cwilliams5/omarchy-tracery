@@ -232,7 +232,9 @@ README.md, CLAUDE.md, icon.svg (the app tile), preview.png (the
                      marketplace card: a copy of media/hero.png)
 media/               the README's images; media/make/ the hidden Omarchy
                      desktop that shoots them (rig.sh, shoot.sh, gif.py,
-                     compose.sh and their two helpers). rig.sh finds its
+                     compose.sh and their two helpers; vptr/, a virtual
+                     pointer for drags, built outside the repo and only
+                     ever pointed at the hidden desktop). rig.sh finds its
                      processes by their scratch HOME, never by Wayland
                      display: a nested Hyprland takes wayland-1, the
                      desktop's name too (stopping by display once ended the
@@ -1121,6 +1123,12 @@ Qt 6.12.1, 2026-12-14; first written for Omarchy 4.5.0-3 and Hyprland
   timeout (a script whose interpreter is missing) makes timeout look
   further along the PATH, so the tests make `timeout` itself unstartable
   or hang.
+- **The wobble's grab point** (`WindowEffectsController.cpp`,
+  `onPositionUpdate`): only a move that comes from the pointer
+  (`WINDOW_UPDATE_MOUSE`) gives the mesh a grab point, so a dragged window
+  bends from where it's held and the rest pulls along behind; a scripted
+  move (a dispatch, an animation) shifts it evenly and only rebounds. The
+  media rig drags through `media/make/vptr` for that reason.
 - **Hyprland's config watcher** (`ConfigWatcher.cpp`) watches each config
   file itself for `IN_CLOSE_WRITE` (and the `IN_IGNORED` inotify sends
   when the watched file is deleted), its path again after each reload. A

@@ -85,7 +85,9 @@ went through every platform fact in CLAUDE.md against both diffs.
   started without start-hyprland" on the nested desktop (top right, in
   every shot); the test desktop turns it off
   (`misc.disable_watchdog_warning`, where the option exists), and the
-  wobble GIF was shot without it. Motion blur has no clip: the rig's
+  wobble GIF was shot without it (re-shot 2026-12-16 with a real pointer
+  drag, `media/make/vptr`: Cody saw the scripted move miss the bend a
+  drag gives, which comes from Hyprland's grab point). Motion blur has no clip: the rig's
   captures are too sparse to show the smear, and Cody decided (2026-12-15)
   its bullet goes without one for now.
 - [x] CLAUDE.md's platform facts brought to Omarchy 4.6.1 / Hyprland 0.57.2.

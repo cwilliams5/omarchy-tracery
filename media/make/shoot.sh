@@ -246,13 +246,48 @@ slowmo_wobble() {
   r=$($R run hyprctl eval "if hl.get_config(\"decoration.wobble.enabled\") then hl.config({ decoration = { wobble = { stiffness = hl.get_config(\"decoration.wobble.stiffness\") / ($k * $k), damping = hl.get_config(\"decoration.wobble.damping\") / $k, velocity_epsilon = hl.get_config(\"decoration.wobble.velocity_epsilon\") / $k } } }) end" || true)
   [[ $r == ok ]] || echo "slowmo_wobble: $r" >&2
 }
+# The rig's pointer (vptr/: a wlr virtual pointer), built once outside the
+# repo, and only ever pointed at the hidden desktop: its socket and the real
+# desktop's are often both called wayland-1, so the whole path is compared.
+VPTR=$O/vptr
+pointer_ready() {
+  [[ -x $VPTR && $VPTR -nt $M/vptr/vptr.c ]] || bash "$M/vptr/build.sh" "$VPTR" || return 1
+  local hidden real
+  hidden=$($R run sh -c 'case $WAYLAND_DISPLAY in /*) printf %s "$WAYLAND_DISPLAY" ;; *) printf %s "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ;; esac')
+  case ${WAYLAND_DISPLAY:-} in /*) real=$WAYLAND_DISPLAY ;; *) real=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/${WAYLAND_DISPLAY:-wayland-0} ;; esac
+  [[ -S $hidden && $hidden != "$real" ]] || { echo "shoot.sh: the rig's display ($hidden) is missing or the real desktop's: no pointer" >&2; return 1; }
+}
+# drag ADDR DX DY ARC MS K [WIG N]: holds a window by its titlebar and drags it DX,DY
+# (logical pixels) over MS milliseconds of real time, as a hand does: a
+# frame's motion at a time (60 a second, each K times slower to match
+# slowmo), easing in and out, bowed ARC pixels off the straight line and
+# wavering WIG pixels up and down N times on the way, as a hand does, then
+# lets go. A move from the pointer is the only kind Hyprland gives the
+# wobble a grab point for (WindowEffectsController.cpp, onPositionUpdate):
+# the bend anchored where the window is held, the rest pulling along.
+drag() {
+  local a=$1 dx=$2 dy=$3 arc=$4 ms=$5 k=$6 wig=${7:-0} wn=${8:-0} x y w
+  read -r x y w < <($R run hyprctl clients -j | jq -r --arg a "$a" '.[] | select(.address == $a) | "\(.at[0]) \(.at[1]) \(.size[0])"')
+  [[ -n $w ]] || { echo "drag: no window $a" >&2; return 1; }
+  awk -v x="$x" -v y="$y" -v w="$w" -v dx="$dx" -v dy="$dy" -v arc="$arc" -v ms="$ms" -v k="$k" -v wig="$wig" -v wn="$wn" 'BEGIN {
+    gx = x + w * 0.35; gy = y - 15                # on the titlebar (drawn above the reported top), clear of its buttons
+    f = int(1000 / 60 * k); n = int(ms * 60 / 1000)
+    printf "m %.1f %.1f\ns 300\nd\ns %d\n", gx, gy, f
+    for (i = 1; i <= n; i++) {
+      t = i / n; e = (1 - cos(3.14159265 * t)) / 2
+      p = 3.14159265; v = wig * sin(2 * p * wn * t) * sin(p * t)
+      printf "m %.1f %.1f\ns %d\n", gx + dx * e, gy + dy * e - arc * sin(p * t) + v, f
+    }
+    printf "s %d\nu\n", 3 * f
+  }' | $R run "$VPTR" 1280 800
+}
 # A window moved or resized by an offset (logical pixels), animated.
 nudge() { $R run hyprctl dispatch "hl.dsp.window.$1({ x = $3, y = $4, relative = true, window = \"address:$2\" })" >/dev/null; }
 
-wobble() { # Jelly at the finest detail: the Omarchy logo's window on the floating workspace, moved across and back, then grown
+wobble() { # Jelly at the finest detail: the Omarchy logo's window on the floating workspace, dragged across and back by its titlebar, then grown and shrunk
   local k=6 d g n P=$M/place-window.sh
-  # Omarchy's own move curve (no look): its fast start is what bends a
-  # window most, as a quick drag does (a drag can't be scripted here).
+  pointer_ready || return 1
+  # Omarchy's own move curve (no look), for the resizes.
   $R tracery look omarchy >/dev/null
   set_ wobble.style '"jelly"'; set_ wobble.detail '"finest"'; settle 2
   ws 2; settle 0.5
@@ -260,15 +295,20 @@ wobble() { # Jelly at the finest detail: the Omarchy logo's window on the floati
   # The other window out of the way (workspace 5) for the scene, back after.
   [[ -n $n ]] && $R run hyprctl dispatch "hl.dsp.window.move({ workspace = \"5\", follow = false, window = \"address:$n\" })" >/dev/null
   $R run bash "$P" "$g" 40 150 660 420 >/dev/null; focus 2 com.mitchellh.ghostty; settle 1.5
-  local step; step=$(awk -v k=$k 'BEGIN { print 0.9 * k }')
+  local step; step=$(awk -v k=$k 'BEGIN { print 0.8 * k }')
   normal; slowmo $k; slowmo_wobble $k
   d=$O/wobble-move; rm -rf "$d"; mkdir -p "$d"
-  ( sleep 0.4; nudge move "$g" 500 100; sleep "$step"; nudge move "$g" -500 -100; sleep "$step"; nudge resize "$g" 180 140; sleep "$step"; nudge resize "$g" -180 -140 ) &
-  burst "$d" $(awk -v s="$step" 'BEGIN { print int((0.4 + 4 * s) * 1000) }')
+  # Each drag: a brisk 0.6 s of real time (K times slower here), the first
+  # wavering a little, the way back bowed and wavering more; then a moment
+  # to wobble out before the next part.
+  local held; held=$(awk -v k=$k 'BEGIN { print 0.3 + 0.6 * k + 0.05 * k }')
+  ( sleep 0.4; drag "$g" 460 90 30 600 $k 30 2; sleep "$step"; drag "$g" -460 -90 -70 600 $k 45 2.5; sleep "$step"; nudge resize "$g" 180 140; sleep "$step"; nudge resize "$g" -180 -140 ) &
+  burst "$d" $(awk -v s="$step" -v h="$held" 'BEGIN { print int((0.4 + 2 * h + 4 * s) * 1000) }')
   wait
   normal
   frames "$d" $k "Wobbly windows: Jelly"
-  "$M/gif.py" "$O/wobble.gif" 720 100 $k "$d"
+  # 600 wide, 96 colours, 20 a second: under 5 MB with the clouds behind.
+  GIF_COLORS=96 GIF_FRAME_MS=50 "$M/gif.py" "$O/wobble.gif" 600 100 $k "$d"
   set_ wobble.style '"off"'
   [[ -n $n ]] && $R run hyprctl dispatch "hl.dsp.window.move({ workspace = \"2\", follow = false, window = \"address:$n\" })" >/dev/null
 }
