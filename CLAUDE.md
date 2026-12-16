@@ -424,7 +424,8 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   in words; `events` counts the reload events seen by Lua states the
   startup line ran in (below), carried by every writer across loads and
   evals. The service's every decision about what's in Hyprland reads it
-  through `hyprlandLook()`; the teardown, which runs after the service is
+  through `readRecord()` (bounded, 64 KB; one that can't be read is
+  unknown, never "nothing in Hyprland"); the teardown, which runs after the service is
   gone, reads its keys field in shell and then asks Hyprland itself. Window rules are exact: an unchanged
   one is left alone, a changed one asks for a reload (Hyprland appends a
   re-made rule's effects). Options are checked with `hl.get_config` and a
@@ -786,7 +787,8 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   the file in another state than the last one (a watch follows a link, and
   one that met a link to a device or a folder at its path stops seeing the
   path at all: measured), and after a change it missed (a replaced
-  symlink).
+  symlink); the panel's opening reads looknfeel.lua, the menu file and
+  shell.json again.
 - **The state folder** (`~/.local/state/tracery/`: `backups/`, copies of
   the user's files) is made private (0700) at start and checked: a real
   folder (not a link), owned by the user, 0700, `backups/` too; its

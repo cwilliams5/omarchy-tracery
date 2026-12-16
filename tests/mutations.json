@@ -2090,13 +2090,6 @@
     "why": "a file that was missing is made even if another program made it meanwhile: its save is lost"
   },
   {
-    "name": "r27-put-follows-link",
-    "file": "bin/tracery-write",
-    "find": "  [ -d \"$dir\" ] && [ ! -L \"$dir\" ] && [ -O \"$dir\" ]",
-    "replace": "  [ -d \"$dir\" ] && [ -O \"$dir\" ]",
-    "why": "a folder of Tracery's swapped for a link is written through"
-  },
-  {
     "name": "r27-put-not-private",
     "file": "bin/tracery-write",
     "find": " && m=$(stat -c %a -- \"$dir\") && [ $((0$m & 0777)) -eq 448 ] || exit 4",

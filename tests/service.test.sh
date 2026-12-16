@@ -205,8 +205,9 @@ ShellRoot {
       svc.setSetting("motion.open", "fade", ""); svc.setSetting("motion.open", "grow", "")
       svc.setSetting("tiled.glow.range", 20, ""); return svc.wearLook("calm", "")
     }
-    // What the panel does when it opens: a refused state folder checked again.
-    function panelOpens(): string { svc.recheckStateFolderIfRefused(); return "ok" }
+    // What the panel does when it opens: the files it shows read again, a
+    // refused state folder checked again.
+    function panelOpens(): string { svc.refreshFileStates(); return "ok" }
     // Saves in one tick, as the panel makes them (R5-M1): eight keys, each
     // set once, so a save built on a stale read loses one for good. (Two
     // saves alone lost the race only under load.) What each said at once is
@@ -1349,7 +1350,7 @@ check "shell.json without Tracery in plugins: the warning" "$(st .warn)" "true"
 for kind in fifo zero folder big; do
   rm -rf "$sj"
   case $kind in fifo) mkfifo "$sj" ;; zero) ln -s /dev/zero "$sj" ;; folder) mkdir "$sj" ;; big) { printf '{ "plugins": [], "pad": "'; head -c 2200000 /dev/zero | tr '\0' x; printf '" }\n'; } > "$sj" ;; esac
-  settle 0.8
+  settle 0.8; tt panelOpens >/dev/null; settle 0.6
   check "shell.json as a $kind: the shell answers, no warning (unread counts as listed)" "$(answers),$(st .warn)" "1,false"
 done
 rm -rf "$sj"

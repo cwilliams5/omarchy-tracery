@@ -1026,11 +1026,14 @@ Item {
     }
     filesReader.read([root.menuPath], function(results) { root.takeMenu(results ? results[0] : null) }, { cap: root.userFileCap, key: "menu" })
   }
-  // The panel opening: both read again, and a refused state folder checked
-  // again.
+  // The panel opening: the files it shows read again (shell.json too, for
+  // its warning: a watch that met a device or a folder at its path sees
+  // nothing more until a read points it there again), and a refused state
+  // folder checked again.
   function refreshFileStates() {
     root.refreshLine()
     root.refreshMenu()
+    root.readShellJson()
     root.recheckStateFolderIfRefused()
   }
 
