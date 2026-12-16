@@ -621,8 +621,8 @@
   {
     "name": "r3-icon-switch-blind",
     "file": "src/Panel.qml",
-    "find": "              readonly property bool onBar: !!root.service && root.service.topBarIconShown && root.service.widgetCopies > 0\n",
-    "replace": "              readonly property bool onBar: !!root.service && root.service.topBarIconShown\n",
+    "find": "              readonly property bool onBar: !!root.api && root.api.topBarIconShown && root.api.widgetCopies > 0\n",
+    "replace": "              readonly property bool onBar: !!root.api && root.api.topBarIconShown\n",
     "why": "the icon switch reads on with no icon on any bar (R3-G9)"
   },
   {
@@ -670,8 +670,8 @@
   {
     "name": "r4-status-in-header",
     "file": "src/Panel.qml",
-    "find": "    if (root.service.applyState === \"waiting\") return \"Waiting for a reload\"\n",
-    "replace": "    if (root.service.applyState === \"waiting\") return root.service.statusText\n",
+    "find": "    if (root.api.applyState === \"waiting\") return \"Waiting for a reload\"\n",
+    "replace": "    if (root.api.applyState === \"waiting\") return root.api.statusText\n",
     "why": "the waiting reason clips in the header's one-line status (R4-F3)"
   },
   {
@@ -859,7 +859,7 @@
   {
     "name": "r7-panel-tab-forgotten",
     "file": "src/Panel.qml",
-    "find": "    if (root.service) root.tab = root.service.panelTab === \"floating\" ? \"floating\" : \"tiled\"\n",
+    "find": "    if (root.api) root.tab = root.api.panelTab === \"floating\" ? \"floating\" : \"tiled\"\n",
     "replace": "",
     "why": "R7-F3: each reopen goes back to the Tiled tab"
   },
@@ -908,7 +908,7 @@
   {
     "name": "f7-panel-enable-warning-gone",
     "file": "src/Panel.qml",
-    "find": "                : root.service && root.service.onlyThroughWidget\n",
+    "find": "                : root.api && root.api.onlyThroughWidget\n",
     "replace": "                : false\n",
     "why": "the panel's --enable warning never shows"
   },
@@ -971,8 +971,8 @@
   {
     "name": "r8-look-without-flush",
     "file": "src/Panel.qml",
-    "find": "  function look(id) {\n    if (!root.service) return\n    root.flush()\n",
-    "replace": "  function look(id) {\n    if (!root.service) return\n",
+    "find": "  function look(id) {\n    if (!root.api) return\n    root.flush()\n",
+    "replace": "  function look(id) {\n    if (!root.api) return\n",
     "why": "a slider moved just before a look lands on top of it, and the look's name goes"
   },
   {
@@ -1952,8 +1952,8 @@
   {
     "name": "r24-panel-flush",
     "file": "src/Panel.qml",
-    "find": "    if (saveSoon.running) root.flush()\n    root.said(root.service.setSetting(path, value, \"panel\"))",
-    "replace": "    root.said(root.service.setSetting(path, value, \"panel\"))",
+    "find": "    if (saveSoon.running) root.flush()\n    root.said(root.api.setSetting(path, value, \"panel\"))",
+    "replace": "    root.said(root.api.setSetting(path, value, \"panel\"))",
     "why": "a slider still waiting is saved after a pick made later (a pick of Off, then the slider, turns wobble back on)"
   },
   {
@@ -2071,8 +2071,8 @@
   {
     "name": "r27-settings-not-private",
     "file": "src/Service.qml",
-    "find": "    writer.swap(root.settingsPath, run.digest, text, run.nonce, root.settingsCap, true, function(code, out) {",
-    "replace": "    writer.swap(root.settingsPath, run.digest, text, run.nonce, root.settingsCap, false, function(code, out) {",
+    "find": "    writer.swap(root.settingsPath, run.digest, text, run.nonce, root.settingsCap, true, root.displacedDir, function(code, out) {",
+    "replace": "    writer.swap(root.settingsPath, run.digest, text, run.nonce, root.settingsCap, false, root.displacedDir, function(code, out) {",
     "why": "tracery.json keeps whatever mode it had (it lists app classes)"
   },
   {
@@ -2274,8 +2274,8 @@
   {
     "name": "r27-panel-busy-ignored",
     "file": "src/Panel.qml",
-    "find": "  readonly property bool menuReady: !!root.service && !root.service.menuBusy && root.menuState !== \"checking\"",
-    "replace": "  readonly property bool menuReady: !!root.service",
+    "find": "  readonly property bool menuReady: !!root.api && !root.api.menuBusy && root.menuState !== \"checking\"",
+    "replace": "  readonly property bool menuReady: !!root.api",
     "why": "the menu row's button takes presses while its file is being changed"
   },
   {
