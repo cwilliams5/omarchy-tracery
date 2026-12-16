@@ -446,7 +446,10 @@ wait_for 6 fewer
 n=$(applied)
 check "with the line and an unrelated error listed, taking a setting away applies (one reload, then the smaller look: R7-M1)" \
   "$([ "$n" != none ] && [ "$n" -lt 14 ] && echo fewer),$(anim workspaces | jq -r .e),$(( $(grep -c "take off what the new look doesn't set" "$dir/log.txt") - reloads ))" "fewer,false,1"
-sleep 0.5; h reload >/dev/null; wait_for 5 by_line
+# (Until the line's file holds that look: it's written a moment after the
+# apply's answer, later on a busy machine.)
+look_has_keys() { grep -q '{ key = "' "$XDG_RUNTIME_DIR/tracery/$HYPRLAND_INSTANCE_SIGNATURE/look.lua" 2>/dev/null; }
+wait_for 5 look_has_keys; h reload >/dev/null; wait_for 5 by_line
 check "...and from the next reload the line loads that look" "$(loaded_by),$(applied)" "line,$n"
 python3 - "$home/.config/hypr/looknfeel.lua" <<'PY'
 import sys
@@ -459,7 +462,7 @@ check "...nothing set at all: Omarchy's look" "$(applied),$(anim windowsMove)" "
 cat "$dir/full.json" > "$cfgfile"
 wait_for 10 is_applied 14
 check "...and the whole look back" "$(applied)" "14"
-sleep 0.5; h reload >/dev/null; wait_for 5 by_line
+wait_for 5 look_has_keys; h reload >/dev/null; wait_for 5 by_line
 check "...the line loads it again" "$(loaded_by),$(applied)" "line,14"
 
 # A workspace saved as floating: Omarchy's floating setup runs after the
