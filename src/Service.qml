@@ -42,7 +42,7 @@ Item {
   property var shell: null
   property var manifest: null
 
-  readonly property string version: "1.0.5"
+  readonly property string version: "1.1.0"
   // An update isn't live until the shell restarts: the shell keeps the QML
   // it compiled before (Quickshell 0.3.2 has no way to clear it), so after
   // `omarchy plugin update` this copy, remade from that code, gets the new

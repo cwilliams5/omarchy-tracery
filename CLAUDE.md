@@ -10,8 +10,13 @@ The reasons below matter as much as the rules.
 This file becomes public with the repo: no personal details, nothing about
 Cody's work setup.
 
-## Status (2026-12-14)
+## Status (2026-12-16)
 
+1.1.0 released 2026-12-16 (wobbly windows, motion blur, Omarchy 4.6.1 /
+Hyprland 0.57.2, every file through a bounded read and every write through
+a helper, the displaced-file slot), after strict review 13 and marketplace
+prediction 7 (PLAN) and a full mutation run (every mutant killed). Its
+marketplace verification is in PLAN, "Open". Before it:
 Public since 2026-12-02 (1.0.0); 1.0.1 (2026-12-03) carries the
 marketplace review's fixes and sealed tests; 1.0.2 (2026-12-04) its
 second round and three pre-reviews' worth more, 1.0.3 (2026-12-04) its
@@ -170,9 +175,10 @@ more" is built from it.
   - log prefix `tracery:`
   - Hyprland side: Lua global `tracery`; the optional startup line loads a
     generated file, `look.lua` in the runtime folder
-- Version: 1.0.5 (1.0.0, 2026-12-02, the first public release; 1.0.1,
-  2026-12-03; 1.0.2 and 1.0.3, 2026-12-04; 1.0.4 and 1.0.5, 2026-12-05;
-  0.1.0 during development).
+- Version: 1.1.0 (2026-12-16: wobbly windows, motion blur, Omarchy 4.6,
+  every file through a bounded read; 1.0.0, 2026-12-02, the first public
+  release; 1.0.1, 2026-12-03; 1.0.2 and 1.0.3, 2026-12-04; 1.0.4 and
+  1.0.5, 2026-12-05; 0.1.0 during development).
 - Branding: `branding/` (`python3 branding/build.py` regenerates it). See
   BRANDING.md for words to avoid in later renames.
 

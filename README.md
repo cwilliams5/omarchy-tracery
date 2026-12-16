@@ -33,6 +33,17 @@ traces how your windows move and glow.
 
   ![A window opening and closing in four styles, the others making room](media/opening.gif)
 
+- **Wobbly windows** (Hyprland 0.57, Omarchy 4.6): windows bend as they
+  move, dragged or when tiles make room, and spring back. Subtle, Wobbly or
+  Jelly, or your own swing, bounce and bend (the panel says how long a
+  window keeps wobbling); tiled and floating windows apart, and an app
+  can be kept out of it.
+
+  ![The Omarchy logo's window on a floating workspace wobbling at Jelly as it's dragged by its titlebar and back, then grows and shrinks](media/wobble.gif)
+
+- **Motion blur:** moving windows leave a faint smear along their path, in
+  three levels of detail.
+
 - **A glow on the focused window,** just inside its edge, in your theme's
   border colours, sweeping once around a window when it gains focus.
 - **Borders, coloured shadows and dimming:** a border in a theme colour,
@@ -44,11 +55,11 @@ traces how your windows move and glow.
 - **Tiled and floating workspaces styled apart.** Floating workspaces
   (Super + L) can have their own border, shadow and dimming: say, no
   dimming where windows tile, and dimming where they float.
-- **Looks:** Spring, Glide, Lively and Calm set everything at once, and
-  "Omarchy" puts Omarchy's own back. Wear one from the panel, the top-bar
+- **Looks:** Spring, Glide, Lively and Calm set everything at once (your
+  wobble, motion blur and apps stay as they are), and "Omarchy" puts Omarchy's own motion and decoration back. Wear one from the panel, the top-bar
   icon, or a key.
-- **Apps of their own:** an app can open its own way, never animate, or
-  never dim (a video player).
+- **Apps of their own:** an app can open its own way, never animate, never
+  dim (a video player), or never wobble.
 - **It follows your theme.** Colours are your theme's palette names, so a
   theme change recolours everything.
 
@@ -124,26 +135,42 @@ icon, and dragging it off turns Tracery off. `omarchy plugin enable
 io.github.cwilliams5.tracery` brings it back.
 
 **Dependencies:** none beyond Omarchy (4.5, with Hyprland's Lua config).
-Tracery runs tools Omarchy already has: hyprctl, jq, flock, timeout and
-notify-send. Only for development: node, Lua 5.5 and Quickshell for the
+Tracery runs tools Omarchy already has: bash, coreutils (9.5 or later, for
+saves: see Known limits), hyprctl, jq, flock and notify-send. Only for development: node, Lua 5.5 and Quickshell for the
 tests; foot and grim for the nested test; and for the media, also
 ImageMagick, imv, Neovim, btop and python3.
 
 **What it changes:** it applies its settings to the running Hyprland and
 keeps only its own files: `~/.config/omarchy/tracery.json` (your settings),
 `~/.local/state/tracery/` (private to your account: copies of your files
-from before Tracery changed them) and a private folder in
+from before Tracery changed them, and the file each change replaced) and a private folder in
 `$XDG_RUNTIME_DIR` (the look Hyprland loads, also for "Load with
-Hyprland"). It checks both folders are private before writing there (and
-again if one was deleted meanwhile), writes nothing when they aren't, and
-counts a write as done only once the file reads back as written. Turned
+Hyprland"). It checks both folders are private at every write, writes
+nothing when they aren't, and counts a write as done only once its helper
+has checked what landed. `tracery.json` is saved private to your account
+(it lists app classes, and a web app's names its site). Turned
 off, it removes the files Hyprland would run. It edits `looknfeel.lua`
 and the Omarchy menu file only when you press their "Add" buttons (a marked block
 or one row, each after a backup, or not at all), and takes out exactly what
-it added. The one exception: lines an earlier Tracery added to
+it added. Every change to your files is swapped in atomically and checked:
+a save another program finished in the meantime is put back (or, when two
+land at once, kept next to the file, and Tracery says where). The file a
+change replaced is kept as it was, never deleted, so a program still
+writing into it doesn't lose that save: Tracery says so if one did. The one exception: lines an earlier Tracery added to
 `looknfeel.lua`, which it replaces once with its current ones. It never
 writes your other config, nor Omarchy's `shell.json` itself: `icon show`
 asks Omarchy to put the icon back on the bar if you dragged it off.
+
+## Update
+
+```bash
+omarchy plugin update io.github.cwilliams5.tracery
+omarchy restart shell
+```
+
+The shell keeps running the Tracery it started with until it restarts (a
+new login does too); until then Tracery says so, and its panel changes
+nothing.
 
 ## Uninstall
 
@@ -165,21 +192,32 @@ do nothing (the row stays hidden); delete them by hand when you like.
 Nothing polls. Every timer in Tracery runs once after something happens (a
 save, a reload, a window opening), apart from the top-bar icon looking for
 Tracery's service when the shell starts (found at once as a rule, given up
-after about two minutes), and its two file watchers cost nothing until the
-file changes. An applied look costs Hyprland nothing while
+after about two minutes), and its file watchers (your settings,
+`looknfeel.lua`, the menu file and Omarchy's `shell.json`) cost nothing
+until a file changes. A change then starts a few dozen short-lived
+processes (the read, the save, the apply, each under a deadline), and so
+does a Hyprland reload. An applied look costs Hyprland nothing while
 nothing moves: Omarchy's own, Spring, Glide, Lively and Calm all measured 0
 to 10 ms of CPU over 20 idle seconds. The one exception is opt-in: a glow or
 border **sweep on loop** redraws every window opened after it, every frame,
 about 4% of a CPU core on one 1920x1080 screen and more on a HiDPI one,
-which is why the panel labels it as a battery cost.
+which is why the panel labels it as a battery cost. **Wobbly windows** cost
+nothing at rest; while a window moves, and for as long as it keeps
+wobbling after, Hyprland's CPU work was about 2.4 times Omarchy's own
+(about 4 times on the finest detail), measured on a 1920x1080 test
+desktop; a HiDPI screen and the graphics card's share (not measured) add
+to it. **Motion blur** added no measurable CPU there; its work is the
+graphics card's, while windows move, and wasn't measured.
 
-**Tested with** Omarchy 4.5.0, Hyprland 0.56.2 (Lua config), Quickshell
-0.3.2 and Qt 6.12, on a HiDPI laptop at 2x.
+**Tested with** Omarchy 4.6.1, Hyprland 0.57.2 (Lua config), Quickshell
+0.3.2 (a later build) and Qt 6.12, on a HiDPI laptop at 2x; before that,
+Omarchy 4.5.0 and Hyprland 0.56.2.
 
 ## Known limits
 
 - **Turning the glow off for floating windows alone** needs Hyprland 0.57's
-  per-window `no_glow`; on 0.56 that switch says so.
+  per-window `no_glow` (Omarchy 4.6 has it); on 0.56 (Omarchy 4.5) that
+  switch says so.
 - **The glow** is drawn around a window's surface, so it skips Omarchy's
   floating titlebars, and Hyprland draws it with square corners.
 - **Hyprland has one dim strength** for every window: tiled and floating
@@ -191,9 +229,28 @@ which is why the panel labels it as a battery cost.
 - **Without "Load with Hyprland",** Tracery applies your look a moment after
   each Hyprland reload, which empties `hyprctl configerrors` (Hyprland's red
   error bar still shows).
+- **On Omarchy 4.5,** a style Tracery changes without the spring (a
+  workspace slide, an opening style) runs at Omarchy 4.6's speed, a fifth
+  faster than 4.5's own.
+- **Omarchy's own windows that never animate** (Omaview's, say) can still
+  wobble when moved: Hyprland feeds even an instant move to the wobble.
+  Tracery keeps its own "never animate" apps still.
 - **A change that takes something away** (a setting turned off, a look
   with less in it) reloads Hyprland once, since Hyprland can't unset it in
   place: Omarchy's look shows for a moment.
+- **Saves need an atomic swap:** coreutils 9.5 or later (`mv
+  --exchange`) on a filesystem that supports it (Omarchy's btrfs or ext4
+  do). Without it Tracery saves nothing and says why, since a plain
+  replace could lose another program's save; add the lines or the menu
+  row by hand then (`omarchy-shell tracery line text` prints the lines).
+  A file of yours that lives on another filesystem than
+  `~/.local/state` (a dotfiles folder on another disk) can't have the
+  file a change replaced kept there: that one is removed, as it's
+  replaced.
+- **Size limits:** Tracery reads `tracery.json` up to 256 KB (50 apps
+  are about 10 KB), `looknfeel.lua` and the Omarchy menu file up to 1 MB,
+  and `shell.json` up to 2 MB. A file past its limit, or a pipe or device
+  in its place, is reported and never read.
 
 ## Built on
 
@@ -222,7 +279,7 @@ how it works.
 `~/.config/omarchy/tracery.json` holds only what you set; everything left
 out is Omarchy's own. The panel writes it, and you can edit it by hand:
 a bad value is reported and keeps its last good value, and keys Tracery
-doesn't know are kept.
+doesn't know are kept. A save that would take it past 256 KB is refused.
 
 | Setting | Default | What |
 |---|---|---|
@@ -245,7 +302,12 @@ doesn't know are kept.
 | `floating.border.same` | `true` | `false`: their own border (`.width`, `.colors`, `.angle`) |
 | `floating.dim.same` | `true` | `false`: `floating.dim.enabled` decides on its own |
 | `floating.shadow.enabled` | `false` | style the shadow Omarchy gives floating windows (`.range`, `.power`, `.colors`, `.opacity`) |
-| `apps` | `[]` | up to 50 `{ "class", "open", "animate", "dim" }`: an app's own open style, no animation, or never dimmed |
+| `wobble.style` | `off` | wobbly windows (Hyprland 0.57): `subtle`, `wobbly`, `jelly`, or `own` (the three below) |
+| `wobble.swing`, `.bounce`, `.bend` | `0.44`, `0.58`, `0.2` | your own: one swing (0.2 to 1 s), bounce (0 to 0.8: more bounce wobbles longer, up to about 5 s), how far windows bend (0.05 to 1). Set while a preset is on, it becomes your own from the preset's numbers |
+| `wobble.detail` | `standard` | `smooth` or `finest`: a finer mesh, more work while windows move |
+| `wobble.tiled`, `.floating` | `true`, `true` | `false`: those windows don't wobble (by the window's own state) |
+| `motion_blur.enabled`, `.detail` | `false`, `standard` | a smear along moving windows' path, every window alike; `smooth` or `finest` draw more copies |
+| `apps` | `[]` | up to 50 `{ "class", "open", "animate", "dim", "wobble" }`: an app's own open style, no animation, never dimmed, or no wobble |
 | `icon` | `true` | the top-bar icon |
 
 Palette names: `accent`, `selection`, `muted`, the foreground and
@@ -267,6 +329,10 @@ Hyprland loads, so they follow theme changes.
 | `menu add\|remove\|state` | the Omarchy menu row |
 | `line add\|remove\|state\|text` | "Load with Hyprland" (`text` prints the lines, to add by hand) |
 
+A command that changes something answers `saving` (`adding`, `removing`),
+or a refusal it can give at once (an unknown setting, a bad value); how it
+ended is in `status` (`lastChange`, and `busy` while it's under way).
+
 ## How it works
 
 Tracery's service turns your settings into one Lua chunk of Hyprland's own
@@ -280,14 +346,23 @@ something away (a rule Hyprland can't unset) reloads Hyprland once,
 never while Omarchy's update guard holds reloads. Turning Tracery off
 reloads Hyprland, which puts Omarchy's own settings back.
 
+The shell never opens a file itself: a small helper reads each one (only a
+regular file, under its size limit, with a deadline), and another writes
+(your files swapped in atomically and checked, Tracery's own only into its
+private folders). A pipe or a huge file in the wrong place can't stall
+your bar.
+
 Floating workspaces are styled through window rules on Omarchy's
 `omarchy-floating-workspace` tag. Omarchy's toggles are checked each time:
-Animations Off stands down the motion and the glow, No Gaps the border.
+Animations Off stands down the motion, wobble, motion blur and the glow
+(as does the lighter look Omarchy gives a session drawn without a graphics
+card, unless your own looknfeel.lua turns animations back on), No Gaps the
+border.
 
 ## Developing
 
 ```bash
-tests/run              # node and the shell parts offscreen
+tests/run              # node, the file helpers and the shell parts offscreen
 tests/nested.test.sh   # end to end, in a private nested Hyprland
 node tests/mutate.js   # the mutation check (--all for the nested-only ones)
 ```
