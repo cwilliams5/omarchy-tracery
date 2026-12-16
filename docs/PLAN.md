@@ -81,11 +81,13 @@ went through every platform fact in CLAUDE.md against both diffs.
   copies), its own section. Tests: `tests/motionblur.test.js`, the panel
   suite, nested (16 copies in a real Hyprland, and off again). Mutants
   `r25-*`.
-- [ ] The media rig and screenshots: Hyprland 0.57 shows "Hyprland was
+- [x] The media rig and screenshots: Hyprland 0.57 shows "Hyprland was
   started without start-hyprland" on the nested desktop (top right, in
-  every shot); suppress it before shooting the README again (wobble needs
-  a shot or GIF).
-- [ ] CLAUDE.md's platform facts brought to Omarchy 4.6.1 / Hyprland 0.57.2.
+  every shot); the test desktop turns it off
+  (`misc.disable_watchdog_warning`, where the option exists), and the
+  wobble GIF was shot without it. Motion blur has no clip: the rig's
+  captures are too sparse to show the smear.
+- [x] CLAUDE.md's platform facts brought to Omarchy 4.6.1 / Hyprland 0.57.2.
 - [ ] The release (1.1): Cody's go, the privacy scan last, then
   a verification request on the marketplace.
 
