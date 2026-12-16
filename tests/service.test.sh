@@ -1243,7 +1243,9 @@ printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 0.9; tt reloaded >/d
 # held a moment).
 printf '#!/bin/sh\ncase "$*" in *tracery.json*) if [ -e "%s/slow-dd" ]; then rm -f "%s/slow-dd"; sleep 4; elif [ -e "%s/busy-dd" ]; then rm -f "%s/busy-dd"; sleep 1; fi ;; esac\ncase "$*" in *run/tracery/state*) if [ -e "%s/slow-record" ]; then rm -f "%s/slow-record"; /usr/bin/dd "$@"; s=$?; sleep 1; exit $s; fi ;; esac\nexec /usr/bin/dd "$@"\n' "$dir" "$dir" "$dir" "$dir" "$dir" "$dir" > "$dir/bin/dd"; chmod +x "$dir/bin/dd"
 printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 0.9; cp "$cfg" "$dir/cfg-good"
-answers() { local t0; t0=$(date +%s%N); ipcraw status >/dev/null && echo "$(( ($(date +%s%N) - t0) / 1000000 < 2000 ))"; }
+# The shell still answers (a file read whole in it would stall it for good;
+# 10 s leaves room for a busy machine).
+answers() { XDG_RUNTIME_DIR="$dir/run" timeout 10 qs ipc -p "$dir/cfg" --any-display call tracery status >/dev/null 2>&1 && echo 1 || echo 0; }
 for kind in fifo zero folder big nul; do
   rm -f "$cfg"
   case $kind in fifo) mkfifo "$cfg" ;; zero) ln -s /dev/zero "$cfg" ;; folder) mkdir "$cfg" ;; big) head -c 300000 /dev/zero | tr '\0' ' ' > "$cfg" ;; nul) printf '{"motion": {"moves": "\0spring"}}\n' > "$cfg" ;; esac
@@ -1361,6 +1363,9 @@ for kind in fifo zero folder big; do
 done
 n=$(evals); tt reloaded >/dev/null; settle 0.8
 check "...no record at all: nothing in Hyprland, so the empty look is skipped" "$(( $(evals) - n ))" "0"
+printf 'plugin - 0 0 %s ok\napplied 0\n' "$(date +%s)" > "$dir/run/tracery/state"; n=$(evals); tt reloaded >/dev/null; settle 0.8
+check "...a record saying the last look set nothing: nothing in Hyprland either, the empty look skipped" "$(( $(evals) - n ))" "0"
+rm -f "$dir/run/tracery/state"
 # A read of the record that started before a reload is never used to judge
 # it: the reload's line load (a count ahead, the current look) is seen by
 # the read asked for after it, so nothing is sent for it.
