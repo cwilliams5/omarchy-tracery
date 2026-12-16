@@ -538,7 +538,7 @@ pt click line >/dev/null; sleep 0.4; rm -f "$home/.config/hypr/looknfeel.lua"
 # restarts): the panel says to restart and changes nothing, since the old
 # service may not have what it would call.
 printf '{ "motion": { "moves": "spring" } }\n' > "$cfg"; sleep 1; cp "$cfg" "$dir/cfg-before-update"
-pt esc >/dev/null; sleep 0.3; pt open >/dev/null; sleep 0.4
+pt esc >/dev/null; sleep 0.3; pt open >/dev/null; for _ in $(seq 1 50); do [ "$(st .opened)" = "true" ] && break; sleep 0.1; done
 check "files newer than the service: the panel says restart the shell" "$(pt newerFiles 9.9.9),$(pt text message | grep -c 'Tracery 9.9.9 is installed: restart the shell')" "9.9.9,1"
 pt trySet motion.open '"fade"' >/dev/null; pt click switch:tiled.dim.enabled >/dev/null; sleep 0.8
 check "...and saves nothing" "$(cmp -s "$dir/cfg-before-update" "$cfg" && echo same)" "same"
