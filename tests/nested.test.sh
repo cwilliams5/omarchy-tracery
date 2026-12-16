@@ -441,7 +441,9 @@ check "Omarchy's keybindings scan (found, its stand-in hl in it) leaves Tracery'
 cp "$cfgfile" "$dir/full.json"
 reloads=$(grep -c "take off what the new look doesn't set" "$dir/log.txt")
 jq '.motion.workspaces = "omarchy"' "$dir/full.json" > "$dir/t.json" && cat "$dir/t.json" > "$cfgfile"
-fewer() { a=$(applied); [ "$a" != none ] && [ "$a" -lt 14 ]; }
+# (Not 0: mid-change the line loads the emptied look.lua for a moment, and
+# on a busy machine that record can be read before the smaller look's.)
+fewer() { a=$(applied); [ "$a" != none ] && [ "$a" -gt 0 ] && [ "$a" -lt 14 ]; }
 wait_for 6 fewer
 n=$(applied)
 check "with the line and an unrelated error listed, taking a setting away applies (one reload, then the smaller look: R7-M1)" \
