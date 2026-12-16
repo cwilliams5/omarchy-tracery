@@ -43,6 +43,16 @@ Item {
   property var manifest: null
 
   readonly property string version: "1.0.5"
+  // An update isn't live until the shell restarts: the shell keeps the QML
+  // it compiled before (Quickshell 0.3.2 has no way to clear it), so after
+  // `omarchy plugin update` this copy, remade from that code, gets the new
+  // manifest. Said once, and in `status`. The helpers in bin/ are the new
+  // ones meanwhile: they keep taking the arguments the release before gave.
+  readonly property string restartNeeded: root.manifest && typeof root.manifest.version === "string" && root.manifest.version !== root.version ? root.manifest.version : ""
+  onRestartNeededChanged: root.sayRestartNeeded()
+  function sayRestartNeeded() {
+    if (root.restartNeeded !== "") root.notifyOnce("restart " + root.restartNeeded, "Tracery " + root.restartNeeded + " is installed", "Restart the shell to finish updating it: omarchy restart shell")
+  }
   // Outside the plugin folder on purpose: Omarchy reloads a plugin whenever
   // anything in its folder changes, and an update replaces the folder.
   // An environment folder only when it's an absolute path, as the XDG spec
@@ -171,18 +181,13 @@ Item {
     printErrors: false
     onFileChanged: root.readSettings()
   }
-  // Points the watch at the path afresh: after a change it missed (its watch
-  // stays on a replaced symlink's old target), and once a first save has
-  // made the file.
-  function rewatch() {
-    settingsWatch.path = ""
-    settingsWatch.path = Qt.binding(function() { return root.settingsPath })
-  }
   // A watch follows a link, and one that found a device or a folder at its
   // path stops seeing the path at all (measured): each watch is pointed at
   // its path afresh whenever a read finds the file in another state than
   // the last one (gone, back, no longer a regular file, readable again), so
-  // edits after it are seen.
+  // edits after it are seen; tracery.json's also after a change it missed
+  // (its watch stays on a replaced symlink's old target), and once a first
+  // save has made the file.
   function repoint(view) {
     var path = view.path
     view.path = ""
@@ -217,7 +222,7 @@ Item {
     }
     root.readRetried = false
     if (code !== root.settingsCode) {
-      if (root.settingsCode !== -2) root.rewatch()
+      if (root.settingsCode !== -2) root.repoint(settingsWatch)
       root.settingsCode = code
     }
     if (code === 0) {
@@ -445,7 +450,7 @@ Item {
       // Read again, the watch pointed at the path afresh: a fix the watch
       // missed (a replaced symlink) is found, and the next change goes
       // through. The problem flag never stops saving for good.
-      root.rewatch()
+      root.repoint(settingsWatch)
       root.readSettings()
       return root.refuse(c, "not saved: " + root.settingsPath + ": " + root.settingsError)
     }
@@ -498,7 +503,7 @@ Item {
       // stays on the old target): the changes go on top of what's there.
       if (text !== root.diskText) {
         if (problem === "") console.log("tracery: " + root.settingsPath + " changed on disk unseen; the change goes on top of it")
-        root.rewatch()
+        root.repoint(settingsWatch)
         root.diskText = text
       }
       if (problem !== "") {
@@ -529,6 +534,11 @@ Item {
       }
     }
     root.saveRetried = false
+    // Byte for byte or no change, as for the user's other files: bytes that
+    // aren't UTF-8 would go back as U+FFFD. (A byte-order mark is dropped on
+    // purpose: an editor's, not JSON's.)
+    if (code === 0 && problem === "" && (r.size !== Settings.byteLength(r.text) || r.text.indexOf("\uFFFD") >= 0))
+      problem = "it has bytes that aren't UTF-8, which Tracery can't write back as they are; fix them by hand"
     if (problem !== "") {
       console.warn("tracery: not saved: " + root.settingsPath + ": " + problem)
       root.saveTaking.forEach(function(c) { c.answerText = "not saved: " + root.settingsPath + ": " + problem })
@@ -632,15 +642,21 @@ Item {
     var kept = root.keptBy(run.nonce, out, code)
     if (kept.other) {
       root.settingsKept = kept.path
-      console.warn("tracery: another program saved " + root.settingsPath + " at the same moment as Tracery; its version is kept in " + kept.path)
-      root.notify("Tracery kept another program's save to its settings file", "It saved at the same moment as Tracery. Its version is kept next to tracery.json; omarchy-shell tracery status says where.")
+      if (kept.held === "unknown") {
+        // Stopped by its deadline before it could say what the file holds.
+        console.warn("tracery: a save of " + root.settingsPath + " didn't finish in time; a file Tracery couldn't check is left in " + kept.path)
+        root.notify("Tracery's settings save didn't finish", "A file it couldn't check (maybe another program's save) is left next to tracery.json; omarchy-shell tracery status says where.")
+      } else {
+        console.warn("tracery: another program saved " + root.settingsPath + " at the same moment as Tracery; its version is kept in " + kept.path)
+        root.notify("Tracery kept another program's save to its settings file", "It saved at the same moment as Tracery. Its version is kept next to tracery.json; omarchy-shell tracery status says where.")
+      }
     }
     if (code === 0 || code === 6) {
       root.saveError = ""
       root.diskText = run.newText
       var created = !root.fileExists
       root.fileExists = true
-      if (created) root.rewatch()
+      if (created) root.repoint(settingsWatch)
       going.forEach(function(c) {
         console.log("tracery: " + c.what)
         c.answerText = "saved"
@@ -997,7 +1013,12 @@ Item {
       root.lineCode = code
     }
     root.lineText = root.fileText(r)
+    var was = root.lineState
     root.lineState = root.lineText === undefined ? "unreadable" : StartupLine.state(root.lineText)
+    // The block changed by hand (or the file no longer readable): look.lua
+    // stops holding the look now, not at the next change of settings, since
+    // a reload that loads the current look sends nothing.
+    if (was === "ours" && (root.lineState === "old" || root.lineState === "theirs" || root.lineState === "unreadable")) root.putLook(root.lookForOtherLine)
   }
   function takeMenu(r) {
     var code = r ? r.code : -1
@@ -1031,13 +1052,14 @@ Item {
   // nothing more until a read points it there again), and a refused state
   // folder checked again.
   function refreshFileStates() {
+    if (root.settingsCode === -1) root.readSettings()
     root.refreshLine()
     root.refreshMenu()
     root.readShellJson()
     root.recheckStateFolderIfRefused()
   }
 
-  // The file as it was before Tracery's last change to it, kept in
+  // The file as it was before Tracery's last attempt to change it, kept in
   // ~/.local/state/tracery/backups/ (never next to the user's config, where
   // it would be clutter a dotfile manager picks up). Written first, before
   // the change, and the change waits for it: done("") once it's on disk,
@@ -1684,10 +1706,13 @@ Item {
   }
 
   // A notification, once per `key` until forgetNotices clears it.
+  // Marked said at once (a second ask while the first waits isn't sent),
+  // and forgotten again when it didn't get through (the runner dropped it,
+  // or notify-send failed), so it's said at its next occasion.
   function notifyOnce(key, title, body) {
     if (Registry.notified[key]) return
     Registry.notified[key] = true
-    root.notify(title, body)
+    root.notify(title, body, function(ok) { if (!ok) delete Registry.notified[key] })
   }
   function forgetNotices(prefix) {
     var kept = Object.create(null)
@@ -1717,8 +1742,8 @@ Item {
   // notification is a process argument, which every account can read in
   // /proc. The details are in the status (the panel, `status`). One at a
   // time, each under a deadline.
-  function notify(title, body) {
-    notices.run(["notify-send", "-a", "Tracery", title, body], { deadline: 5 })
+  function notify(title, body, done) {
+    notices.run(["notify-send", "-a", "Tracery", title, body], { deadline: 5, done: done || null })
   }
 
   Connections {
@@ -1759,7 +1784,10 @@ Item {
   Timer {
     id: floatingChanged
     interval: 300
-    onTriggered: if (!shadowCheck.running) shadowCheck.running = true
+    onTriggered: {
+      if (shadowCheck.running) shadowCheck.again = true
+      else shadowCheck.running = true
+    }
   }
   // The live shadow (getoption, which leaves Hyprland's config errors
   // alone) against the one the chunk recorded setting (size, power and
@@ -1800,7 +1828,13 @@ Item {
     command: ["timeout", "-k", "1", "2", "sh", "-c", "set -o pipefail; hyprctl --batch \"$1\" | head -c " + (root.replyCap + 1), "sh",
       "j/getoption decoration:shadow:range;j/getoption decoration:shadow:render_power;j/getoption decoration:shadow:color"]
     stdout: StdioCollector { id: shadowOut }
+    // A window that floated while this check ran is checked by one more.
+    property bool again: false
     onExited: {
+      if (shadowCheck.again) {
+        shadowCheck.again = false
+        floatingChanged.restart()
+      }
       var live = String(shadowOut.text || "")
       if (!root.stylesShadow() || live.length > root.replyCap || root.runDir === "") return
       runReader.read([root.runDir + "/shadow"], function(results) {
@@ -1831,6 +1865,9 @@ Item {
   property bool reloadReadOut: false
   function configReloaded() {
     root.reloadEvents++
+    // tracery.json's last read didn't finish (twice, a busy login): read
+    // again now rather than wait for a change to it.
+    if (root.settingsCode === -1) root.readSettings()
     root.judgeReloads()
   }
   function judgeReloads() {
@@ -1897,8 +1934,16 @@ Item {
     }
     root.applyLook("config reloaded", { look: look })
   }
+  // Each list answers the reload it was asked for: one asked for while
+  // another is out runs once that one ends, and an answer from before a
+  // later reload was judged decides nothing.
   function checkConfigErrors() {
-    if (configErrorsCheck.running || configErrorsWatchdog.running) return
+    if (configErrorsCheck.running || configErrorsWatchdog.running) {
+      configErrorsCheck.again = true
+      return
+    }
+    configErrorsCheck.again = false
+    configErrorsCheck.forEvent = root.reloadsJudged
     configErrorsCheck.settled = false
     configErrorsCheck.running = true
     configErrorsWatchdog.restart()
@@ -1912,6 +1957,8 @@ Item {
     command: ["timeout", "-k", "1", "3", "sh", "-c", "set -o pipefail; hyprctl -j configerrors | head -c " + (root.errorsCap + 1), "sh"]
     stdout: StdioCollector { id: configErrorsOut }
     property bool settled: true
+    property bool again: false
+    property int forEvent: -1
     onExited: function(exitCode) {
       if (root.errorsStale > 0) {
         root.errorsStale--
@@ -1943,6 +1990,10 @@ Item {
     if (configErrorsCheck.settled) return
     configErrorsCheck.settled = true
     configErrorsWatchdog.stop()
+    if (configErrorsCheck.forEvent !== root.reloadsJudged) {
+      if (configErrorsCheck.again) root.checkConfigErrors()
+      return
+    }
     var errors = []
     try {
       errors = JSON.parse(text).filter(function(e) { return typeof e === "string" && e.trim() !== "" })
@@ -2262,6 +2313,7 @@ Item {
   Component.onCompleted: {
     console.log("tracery: started " + root.version)
     Registry.service = root
+    root.sayRestartNeeded()
     // Reload events from before this copy started are never this copy's:
     // its first read of the record takes every count there is.
     root.readRecord(root.takeCounts)
@@ -2289,6 +2341,8 @@ Item {
     function status(): string {
       return JSON.stringify({
         version: root.version,
+        // The version installed, when the shell still runs this older one.
+        restartNeeded: root.restartNeeded,
         state: root.applyState,
         status: root.statusText,
         // What the automatic update of an earlier release's startup line

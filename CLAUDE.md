@@ -210,6 +210,8 @@ src/MenuRow.js       the Omarchy menu row: add/remove byte for byte (pure)
 tests/run            every test that needs no Hyprland (node, the helpers,
                      offscreen QML)
 tests/read.test.sh   bin/tracery-read and bin/tracery-write on a scratch folder
+tests/queues.test.sh TraceryRead, TraceryWrite and Runner alone, offscreen,
+                     stand-in helpers: deadlines, backstops, late exits
 tests/*.test.js      node tests (the Lua runs in lua5.5 against tests/lua/):
                      settings, generator, decoration, wobble, motionblur, looks, panelmodel,
                      menurow, startupline, static (rules 9 and 12 over the QML),
@@ -370,7 +372,13 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
     by `bin/tracery-read` (a regular file, under its size limit, opened
     non-blocking, under `timeout -k`), and what the shell parses is exactly
     what it printed; every file is written by `bin/tracery-write`, the text
-    on stdin, never in argv. FileViews only watch (`preload: false`), never
+    on stdin and its size and md5s in the environment, never in argv (every
+    account reads argv, and a digest of a look made from a few settings
+    would confirm a guess at them). Two kinds of file are written where
+    they're made instead: the running marker and its lock (one `sh` under
+    `flock`, in the folder checked private), and the record, the shadow
+    record and their temporary files (by the Lua in Hyprland itself, in the
+    same folder). FileViews only watch (`preload: false`), never
     read or write. Every helper runs under `timeout -k`, its output capped
     where it's made (`| head -c` inside the `sh -c`, the deadline around
     the whole pipeline), one run at a time per queue; nothing is run
@@ -385,7 +393,9 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   every key is optional and a missing one is Omarchy's look. It's read
   through `bin/tracery-read` (rule 12), at most 256 KB, at start and
   whenever its watch fires; a read past its 3 s deadline is tried once
-  more 3 s later before it counts (a busy login), and a pipe, a device, a
+  more 3 s later before it counts (a busy login; one that still doesn't
+  finish is a problem until the next Hyprland reload or the panel's
+  opening reads the file again), and a pipe, a device, a
   folder or a file over the limit is a problem like bad JSON (a leading
   byte-order mark is dropped, as an editor's). `Settings.js`
   reads it into a full set of values plus problems (a bad value keeps that
@@ -524,7 +534,7 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   restores Omarchy's values exactly, including each leaf's "inherits from
   its parent" state, which no in-place reset can recreate (`hl.animation`
   always marks a leaf overridden, and Lua can't read animation leaves
-  back). Re-applied 25 ms after a reload command. Settings changes that
+  back). Re-applied at the `configreloaded` that follows. Settings changes that
   only add or change values apply in place, so most sliders never reload;
   one that changes a window rule (the floating border's width or colours,
   an app's own style) reloads once it stops, since a re-made rule adds to
@@ -585,7 +595,9 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   rarer, a missing look.lua), the service reads `hyprctl
   configerrors` (which leaves the list alone; a read that fails counts as
   unknown, not empty: the look is applied, and a line just added stays to
-  be checked at the next reload): with errors listed it sends
+  be checked at the next reload; each list answers the reload it was asked
+  for: one asked for while another is out runs after it, and an answer
+  from before a later reload decides nothing): with errors listed it sends
   nothing and waits for a reload that works, saying so in its status (not
   notified: Hyprland's own error bar shows), so the errors stay listed for
   whoever checks, and with a broken looknfeel.lua Tracery's look is off
@@ -624,7 +636,8 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   change waiting (a look is a save of its own), reads the file afresh
   with its md5, applies each change to what it read, in order (a refused
   one gets its own "not saved"; a missing file starts from {}; one with
-  a problem is never written: memory takes what was read), refuses a
+  a problem is never written: memory takes what was read; nor one that
+  can't go back byte for byte: bytes that aren't UTF-8), refuses a
   text past 256 KB (pretty-printing can grow a compact file past what's
   read back), and swaps it in with `tracery-write swap --private` (0600:
   it lists app classes). A save that met another program's (5, 7, 8) is
@@ -692,14 +705,26 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   `startupLine`, the panel), later folder checks try again (three tries a
   copy), and meanwhile look.lua holds no look. **look.lua holds the look
   only for this version's block exactly**: an old block, or one changed
-  by hand (an old one with CRLF endings, say), gets a fixed comment, and
+  by hand (an old one with CRLF endings, say), gets a fixed comment (put
+  in as soon as a read finds the block changed, not at the next change of
+  settings: a reload that loads the current look sends nothing), and
   the look goes in by eval after each reload, as without a line. 1.0.0 kept its
   look.lua in the state folder: the state step removes it, a regular file
   or a link (the link itself, never what it points to).
+- **An update isn't live until the shell restarts** (platform facts): the
+  service, remade from the code compiled before, gets the new manifest,
+  and says "Tracery <version> is installed: restart the shell to finish"
+  once (`restartNeeded` in `status`); a panel first opened since is built
+  from the new files, and treats a service whose `version` isn't the
+  manifest's as none (it says to restart, and changes nothing). The
+  helpers in `bin/` are the new ones meanwhile: a later release keeps them
+  taking the arguments and environment the release before gave.
 - **Notices said once** are remembered in `Registry.js` (a `.pragma
   library`, one per shell), not in the service: Omarchy remakes every
   plugin's service whenever any plugin folder changes, and a notice kept
-  per copy was said again each time.
+  per copy was said again each time. One that didn't get through (the
+  runner dropped it, or notify-send failed) is forgotten again, so it's
+  said at its next occasion.
 - **Wobbly windows** (`wobble` in tracery.json, its own section, so a
   look leaves it): one `decoration.wobble` for every window (Hyprland has
   one set of numbers), from a preset (`Generator.js` `WOBBLE_PRESETS`;
@@ -828,7 +853,9 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   lock, since a plugin reload runs the old copy's teardown and the new
   copy's start at once.
 - **The shadow check** after a window opens or floats is one `hyprctl
-  --batch` of three `getoption`s (two processes), not one each.
+  --batch` of three `getoption`s (not one each), then a bounded read of
+  the shadow record. A window that floats while one runs gets one more
+  after it, not none.
 - **The panel** sits at the right, with nothing dimming the screen, so the
   windows being styled stay in sight, its card opaque (under
   Window Glassy the theme's background is see-through, and Omarchy blurs
@@ -848,7 +875,8 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   Notifications and Omarchy's `putBarWidget` go through `Runner.qml`, one
   at a time, each under a deadline.
   Backups of `looknfeel.lua` and the menu file (the file before
-  Tracery's last change to it), and of `tracery.json` before a look
+  Tracery's last attempt to change it: one slot, written before the
+  change, so a change that then fails still replaced it), and of `tracery.json` before a look
   replaces settings of one's own, go to `~/.local/state/tracery/backups/`.
 - **Commands** (`omarchy-shell tracery <fn>`): `status`, `apply`, `open`,
   `look <id>`, `nextLook`, `looks`, `set <path> <json>`,
@@ -1035,6 +1063,17 @@ Qt 6.12.1, 2026-12-14; first written for Omarchy 4.5.0-3 and Hyprland
   on a create, an in-place write, a replace and a delete; once its path
   was a link to a device or a folder, it fires no more until it's pointed
   at the path again (measured 2026-12-15).
+- **An update and the shell's compiled code:** Omarchy's reload of a
+  plugin (any change in its folder, `omarchy plugin update` among them)
+  calls `Qt.clearComponentCache` only if it exists, and Quickshell 0.3.2
+  has none: the service and the widget are remade from the QML compiled
+  before. The panel's Loader is active only while it's open
+  (`shell.qml`, `panelLoader`), so a panel not opened since the shell
+  started is compiled from the new files: new panel, old service.
+- **Quickshell's runtime folder:** `XDG_RUNTIME_DIR` as it is, relative or
+  not; unset, `/run/user/<uid>` (it says "XDG_RUNTIME_DIR was not set,
+  defaulting to ..."), where each instance leaves a folder (`by-id`,
+  `by-pid`, logs) until logout.
 - **Quickshell's Process** (`process.cpp`, `datastream.cpp`): one that
   fails to start (`FailedToStart`) sends no `exited` (hence the
   watchdogs); `running = false` sends SIGTERM, and a `running = true` while
@@ -1058,7 +1097,12 @@ Qt 6.12.1, 2026-12-14; first written for Omarchy 4.5.0-3 and Hyprland
   program's save): said, never a fallback.
 - **GNU timeout** signals its whole process group at the deadline, so a
   helper's pipeline is stopped with it (and a stopped swap's last line,
-  through `head`, can be lost: then "a file Tracery couldn't check"). Bash
+  through `head`, can be lost: then "a file Tracery couldn't check").
+  `head` writes through stdio, which buffers on a pipe: stopped, it loses
+  everything it held, so the writer runs it as `stdbuf -o0 head -c`
+  (without, a swap stopped by its deadline lost even its temp file's
+  path, and the file it left beside the user's was never said; found by
+  the test written for it, 2026-12-15). Bash
   runs its EXIT trap when TERM ends it. A command that can't be run under
   timeout (a script whose interpreter is missing) makes timeout look
   further along the PATH, so the tests make `timeout` itself unstartable
@@ -1102,7 +1146,8 @@ Qt 6.12.1, 2026-12-14; first written for Omarchy 4.5.0-3 and Hyprland
 
 ## Working on it
 
-- **Tests:** `tests/run` (node, `tests/read.test.sh` for the helpers, the
+- **Tests:** `tests/run` (node, `tests/read.test.sh` for the helpers,
+  `tests/queues.test.sh` for the queues, the
   service, panel and widget offscreen, ~15 min,
   nothing near the desktop: see "Sealed tests" below); `tests/nested.test.sh` (the real service
   against a private nested Hyprland with Omarchy's look, ~30 s, a minute
@@ -1135,7 +1180,11 @@ Qt 6.12.1, 2026-12-14; first written for Omarchy 4.5.0-3 and Hyprland
      suites' Quickshells, `run` and the media rig all use it; the offscreen
      Quickshells get the bus, no `WAYLAND_DISPLAY`/`DISPLAY`, no
      `QT_QPA_PLATFORMTHEME` (Cody's gtk3 theme starts GTK, which finds a
-     display), so `qs ipc` calls take `--any-display`.
+     display), so `qs ipc` calls take `--any-display`. A Quickshell with
+     no XDG_RUNTIME_DIR puts its instance folder in the real
+     `/run/user/<uid>/quickshell`: the service suite's "no runtime folder"
+     shell gets a relative one instead (Tracery ignores a relative value;
+     Quickshell takes it as it is, outside the shell's working folder).
   4. Teardown by recorded PID or scratch HOME only. Inside the media rig,
      Omarchy's own shell kills by pattern (its clipboard plugin's `pkill -f
      wl-paste ...` matches the real desktop's watchers), so the rig puts

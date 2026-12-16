@@ -2298,5 +2298,173 @@
     "find": "      if (root.lineCode !== -2) root.repoint(lineWatch)\n",
     "replace": "",
     "why": "looknfeel.lua's watch, lost to a link to a device once, never sees the file again: its line state goes stale"
+  },
+  {
+    "name": "r28-refused-temp-left",
+    "file": "bin/tracery-write",
+    "find": "|| { rm -f -- \"$t\"; exit 9; }",
+    "replace": "|| { exit 9; }",
+    "why": "an exchange the filesystem refused leaves Tracery's temp file beside the user's"
+  },
+  {
+    "name": "r28-read-blocking",
+    "file": "bin/tracery-read",
+    "find": "iflag=nonblock,fullblock",
+    "replace": "iflag=fullblock",
+    "why": "a FIFO swapped in after the check holds the read until its deadline"
+  },
+  {
+    "name": "r28-write-deadline-as-code",
+    "file": "src/TraceryWrite.qml",
+    "find": "Qt.callLater(writer.finish, status !== 0 || code === 124 || code === 137 ? -1 : code)",
+    "replace": "Qt.callLater(writer.finish, code)",
+    "why": "a write stopped by its deadline is taken for the helper's own answer"
+  },
+  {
+    "name": "r28-write-given-up-written",
+    "file": "src/TraceryWrite.qml",
+    "find": "      proc.running = false\n      writer.finish(-1)",
+    "replace": "      proc.running = false\n      writer.finish(0)",
+    "why": "a write the backstop gave up on counts as written"
+  },
+  {
+    "name": "r28-write-stale-uncounted",
+    "file": "src/TraceryWrite.qml",
+    "find": "      if (writer.staleExits > 0) {",
+    "replace": "      if (false) {",
+    "why": "a write given up on answers the next one with its late exit"
+  },
+  {
+    "name": "r28-read-stale-uncounted",
+    "file": "src/TraceryRead.qml",
+    "find": "      if (reader.staleExits > 0) {",
+    "replace": "      if (false) {",
+    "why": "a read given up on answers the next one with its late exit"
+  },
+  {
+    "name": "r28-read-codes-unchecked",
+    "file": "src/TraceryRead.qml",
+    "find": "      if (!/^[034567]$/.test(code)) return null\n",
+    "replace": "",
+    "why": "an answer the helper never gives is taken for a file's"
+  },
+  {
+    "name": "r28-runner-stale-uncounted",
+    "file": "src/Runner.qml",
+    "find": "      if (runner.staleExits > 0) {",
+    "replace": "      if (false) {",
+    "why": "a command given up on answers the next one with its late exit"
+  },
+  {
+    "name": "r28-scan-guard-denylist",
+    "file": "src/Generator.js",
+    "find": "if comm:lower() ~= \\\"hyprland\\\" then return end",
+    "replace": "if comm == \\\"lua\\\" then return end",
+    "why": "a config scan run by another Lua writes the record and applies the look"
+  },
+  {
+    "name": "r28-save-retry-skips-8",
+    "file": "src/Service.qml",
+    "find": "if ((code === 5 || code === 7 || code === 8) && !root.changeRetried) {",
+    "replace": "if ((code === 5 || code === 7) && !root.changeRetried) {",
+    "why": "a save that met another program's before the check is refused instead of applied on top"
+  },
+  {
+    "name": "r28-deadline-kept-not-unknown",
+    "file": "src/Service.qml",
+    "find": "    if (path !== \"\" && held === \"\" && code === -1) held = \"unknown\"\n",
+    "replace": "",
+    "why": "a file left by a save stopped by its deadline is never said"
+  },
+  {
+    "name": "r28-no-read-after-save",
+    "file": "src/Service.qml",
+    "find": "    if (root.saveQueue.length > 0) root.startSave()\n    else root.readSettings()",
+    "replace": "    if (root.saveQueue.length > 0) root.startSave()",
+    "why": "an edit landing while a save finishes is never read"
+  },
+  {
+    "name": "r28-job-judged-by-code",
+    "file": "src/Service.qml",
+    "find": "    if (state === (job.on ? \"ours\" : \"none\")) {",
+    "replace": "    if (code === 0) {",
+    "why": "a line or menu change says done when the file read back doesn't hold it"
+  },
+  {
+    "name": "r28-errors-answer-stale",
+    "file": "src/Service.qml",
+    "find": "    if (configErrorsCheck.forEvent !== root.reloadsJudged) {",
+    "replace": "    if (false) {",
+    "why": "an error list from before a later reload decides that reload"
+  },
+  {
+    "name": "r28-changed-block-keeps-look",
+    "file": "src/Service.qml",
+    "find": "    if (was === \"ours\" && (root.lineState === \"old\" || root.lineState === \"theirs\" || root.lineState === \"unreadable\")) root.putLook(root.lookForOtherLine)\n",
+    "replace": "",
+    "why": "a block changed by hand keeps loading the whole look"
+  },
+  {
+    "name": "r28-update-unsaid",
+    "file": "src/Service.qml",
+    "find": "  onRestartNeededChanged: root.sayRestartNeeded()\n",
+    "replace": "",
+    "why": "an update not live until a restart is never said"
+  },
+  {
+    "name": "r28-panel-old-service",
+    "file": "src/Panel.qml",
+    "find": "  readonly property var api: root.restartFor === \"\" ? root.service : null",
+    "replace": "  readonly property var api: root.service",
+    "why": "a panel built from new files calls an older service"
+  },
+  {
+    "name": "r28-latin-saved",
+    "file": "src/Service.qml",
+    "find": "(r.size !== Settings.byteLength(r.text) || r.text.indexOf(\"\\uFFFD\") >= 0)",
+    "replace": "(false)",
+    "why": "bytes that aren't UTF-8 in tracery.json go back as U+FFFD"
+  },
+  {
+    "name": "r28-slow-read-sticks",
+    "file": "src/Service.qml",
+    "find": "    if (root.settingsCode === -1) root.readSettings()\n    root.judgeReloads()",
+    "replace": "    root.judgeReloads()",
+    "why": "a read too slow twice stays a problem until the file changes"
+  },
+  {
+    "name": "r28-dropped-notice-remembered",
+    "file": "src/Service.qml",
+    "find": "root.notify(title, body, function(ok) { if (!ok) delete Registry.notified[key] })",
+    "replace": "root.notify(title, body)",
+    "why": "a notice that didn't get through is never said again"
+  },
+  {
+    "name": "r28-digest-in-argv",
+    "file": "src/TraceryWrite.qml",
+    "find": "    writer.add({ args: [\"put\", folder, name],",
+    "replace": "    writer.add({ args: [\"put\", folder, name, Qt.md5(text)],",
+    "why": "a write's md5 shows in the process list"
+  },
+  {
+    "name": "r28-test-shell-in-real-runtime",
+    "file": "tests/service.test.sh",
+    "find": "exec env -u WAYLAND_DISPLAY -u DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE -u QT_QPA_PLATFORMTHEME XDG_RUNTIME_DIR=../nort-run DBUS_SESSION_BUS_ADDRESS",
+    "replace": "exec env -u XDG_RUNTIME_DIR -u WAYLAND_DISPLAY -u DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE -u QT_QPA_PLATFORMTHEME DBUS_SESSION_BUS_ADDRESS",
+    "why": "the no-runtime-folder shell leaves its instance in the real runtime folder"
+  },
+  {
+    "name": "r28-writer-output-buffered",
+    "file": "src/TraceryWrite.qml",
+    "find": "| stdbuf -o0 head -c 16385",
+    "replace": "| head -c 16385",
+    "why": "a swap stopped by its deadline loses even its temp file's path: the file left beside the user's is never said"
+  },
+  {
+    "name": "r28-shadow-check-dropped",
+    "file": "src/Service.qml",
+    "find": "      if (shadowCheck.running) shadowCheck.again = true\n      else shadowCheck.running = true",
+    "replace": "      if (!shadowCheck.running) shadowCheck.running = true",
+    "why": "a window floating while a shadow check runs is never checked"
   }
 ]

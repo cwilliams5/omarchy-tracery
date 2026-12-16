@@ -41,6 +41,17 @@ run 1000 1000 part1.json part2.json part3.json part4.json
 check "a batch past its total: the rest not read (7)" "[x[0] for x in r]==['0','0','7','7']"
 S=$(date +%s%N); run 1000 100000 fifo.json fifo.json fifo.json; E=$(( ($(date +%s%N) - S) / 1000000 ))
 is "FIFOs don't hold a batch up (${E} ms)" "$([ "$E" -lt 900 ] && echo fast)" "fast"
+# A FIFO swapped in after the regular-file check, just before the open:
+# opened non-blocking, so the read can't wait for a writer.
+mkdir fifodd; cat > fifodd/dd <<EOF
+#!/bin/sh
+for a; do case "\$a" in if=*) f=\${a#if=} ;; esac; done
+rm -f "\$f"; mkfifo "\$f"
+exec /usr/bin/dd "\$@"
+EOF
+chmod +x fifodd/dd; printf 'x\n' > swapped.json
+S=$(date +%s%N); PATH="$D/fifodd:$PATH" run 1000 100000 swapped.json; E=$(( ($(date +%s%N) - S) / 1000000 ))
+check "a FIFO swapped in between the check and the open: 4, at once (${E} ms)" "r==[['4','','']] and $E < 900"
 # Bash drops NUL bytes from a substitution: an 8-byte file holding four
 # would be read as 4 bytes, within a cap of 5, and not be the file.
 run 5 100000 nul.bin
@@ -55,7 +66,8 @@ timeout 3 "$ROOT/bin/tracery-read" 10 10 "$@" >/dev/null 2>&1; is "more than 256
 
 # --- writing: swap ----------------------------------------------------------
 W="$ROOT/bin/tracery-write"
-swap() { local text=$1; shift; printf %s "$text" | timeout -k 1 5 "$W" swap "$1" "$2" "$(printf %s "$text" | wc -c)" "$(printf %s "$text" | md5sum | cut -c1-32)" N1 1000 "${@:3}"; }
+# The text on stdin, its size and md5s in the environment (never argv).
+swap() { local text=$1; shift; printf %s "$text" | TRACERY_READ_MD5=$2 TRACERY_BYTES=$(printf %s "$text" | wc -c) TRACERY_MD5=$(printf %s "$text" | md5sum | cut -c1-32) timeout -k 1 5 "$W" swap "$1" N1 1000 "${@:3}"; }
 printf 'old\n' > live.txt; chmod 640 live.txt
 out=$(swap 'new
 ' live.txt "$(md5 live.txt)"); rc=$?
@@ -77,7 +89,7 @@ mkdir ro; printf 'a\n' > ro/f.txt; chmod 555 ro; swap 'b' ro/f.txt "$(md5 ro/f.t
 is "a folder the temp file can't go in: 3, left as it is" "$rc,$(cat ro/f.txt)" "3,a"
 chmod 755 ro
 # Wrong sizes: a text cut short on its way (a full disk) is never swapped in.
-printf 'abc' | timeout -k 1 5 "$W" swap live.txt "$(md5 live.txt)" 5 "$(printf abcde | md5sum | cut -c1-32)" N2 1000 >/dev/null; rc=$?
+printf 'abc' | TRACERY_READ_MD5=$(md5 live.txt) TRACERY_BYTES=5 TRACERY_MD5=$(printf abcde | md5sum | cut -c1-32) timeout -k 1 5 "$W" swap live.txt N2 1000 >/dev/null; rc=$?
 is "a text shorter than said: 3, nothing swapped" "$rc,$(cat live.txt),$(ls -A | grep -c '^.tracery-')" "3,through the link,0"
 # Missing: made only if it's still missing, its folder first.
 swap 'fresh' new/deep/made.txt - >/dev/null; rc=$?
@@ -92,6 +104,8 @@ mkdir stand; cat > stand/mv <<EOF
 #!/bin/sh
 case " \$* " in *" --exchange "*)
   for a; do live=\$a; done
+  [ -e "$D/refuse" ] && { rm -f "$D/refuse"; exit 1; }
+  [ -e "$D/kill" ] && { rm -f "$D/kill"; /usr/bin/mv "\$@"; kill -TERM \$PPID; exit 0; }
   if [ -e "$D/second" ]; then rm -f "$D/second"; [ -e "$D/meddle2" ] && { rm -f "$D/meddle2"; printf -- 'second save\n' >> "\$live"; }
   elif [ -e "$D/meddle" ]; then rm -f "$D/meddle"; printf -- 'saved meanwhile\n' >> "\$live"; : > "$D/second"
   fi ;;
@@ -108,6 +122,20 @@ out=$(PATH="$D/stand:$PATH" swap 'mine
 kept=$(sed -n 's/^N1 out other //p' <<< "$out")
 is "...a second save during the swap-back: 7, the first back, the other kept and said (other)" "$rc,$(tail -1 live.txt),$([ -f "$kept" ] && tail -1 "$kept")" "7,saved meanwhile,second save"
 rm -f "$kept" second
+cp live.txt live.aside
+# The exchange refused (a filesystem without it): 9, the file as it was,
+# Tracery's temp file gone.
+printf 'base\n' > live.txt; : > refuse
+PATH="$D/stand:$PATH" swap 'mine' live.txt "$(md5 live.txt)" >/dev/null; rc=$?
+is "the exchange refused: 9, the file kept, no temp file left" "$rc,$(cat live.txt),$(ls -A | grep -c '^.tracery-')" "9,base,0"
+# Stopped right after the exchange (timeout's TERM): the displaced file is
+# kept, never deleted by the clean-up, and the last line says it holds the
+# file as Tracery read it.
+printf 'base\n' > live.txt; : > kill
+out=$(PATH="$D/stand:$PATH" swap 'mine' live.txt "$(md5 live.txt)"); rc=$?
+kept=$(sed -n 's/^N1 out read //p' <<< "$out")
+is "stopped after the exchange: the file as read kept and said (read)" "$rc,$(cat live.txt),$([ -f "$kept" ] && cat "$kept")" "143,mine,base"
+rm -f "$kept"; mv live.aside live.txt
 mkdir old; printf '#!/bin/sh\n[ "$1" = --help ] && { echo "Usage: mv SOURCE DEST"; exit 0; }\nexec /usr/bin/mv "$@"\n' > old/mv; chmod +x old/mv
 PATH="$D/old:$PATH" swap 'x' live.txt "$(md5 live.txt)" >/dev/null; rc=$?
 is "an mv without an atomic exchange: 4, nothing written" "$rc,$(tail -1 live.txt)" "4,saved meanwhile"
@@ -116,7 +144,7 @@ PATH="$D/nocopy:$PATH" swap 'x' live.txt "$(md5 live.txt)" >/dev/null; rc=$?
 is "...one with --no-copy but no --exchange (before coreutils 9.5): 4 too" "$rc,$(tail -1 live.txt)" "4,saved meanwhile"
 
 # --- writing: put -----------------------------------------------------------
-put() { printf %s "$1" | timeout -k 1 5 "$W" put "$2" "$3" "$(printf %s "$1" | wc -c)" "$(printf %s "$1" | md5sum | cut -c1-32)"; }
+put() { printf %s "$1" | TRACERY_BYTES=$(printf %s "$1" | wc -c) TRACERY_MD5=$(printf %s "$1" | md5sum | cut -c1-32) timeout -k 1 5 "$W" put "$2" "$3"; }
 mkdir -m 700 own; put 'look' own look.lua; rc=$?
 is "put: in a private folder, 0600, no temp file left" "$rc,$(cat own/look.lua),$(stat -c %a own/look.lua),$(ls -A own | wc -l)" "0,look,600,1"
 ln -s "$D/ok.json" own/link.lua; put 'over the link' own link.lua; rc=$?
@@ -129,7 +157,7 @@ mkdir -m 755 open; put 'x' open look.lua; rc=$?
 is "a folder that isn't private: 4, nothing written" "$rc,$(ls -A open | wc -l)" "4,0"
 mkdir -m 700 real; ln -s real linkdir; put 'x' linkdir look.lua; rc=$?
 is "a folder swapped for a link: 4, nothing written through it" "$rc,$(ls -A real | wc -l)" "4,0"
-printf 'ab' | timeout -k 1 5 "$W" put own short.lua 3 "$(printf abc | md5sum | cut -c1-32)"; rc=$?
+printf 'ab' | TRACERY_BYTES=3 TRACERY_MD5=$(printf abc | md5sum | cut -c1-32) timeout -k 1 5 "$W" put own short.lua; rc=$?
 is "a text shorter than said (a short write): 6, nothing there" "$rc,$([ -e own/short.lua ] && echo there || echo none),$(ls -A own | grep -c '^\.')" "6,none,0"
 mkdir -p own/dir.lua/x; put 'x' own dir.lua; rc=$?
 is "a folder in the way: 6" "$rc" "6"

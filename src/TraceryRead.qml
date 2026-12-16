@@ -35,7 +35,6 @@ Item {
   property string name: ""
   property int total: 4194304
   property int deadline: 3
-  readonly property bool busy: reader.current !== null || reader.queue.length > 0
 
   property var queue: []
   property var current: null

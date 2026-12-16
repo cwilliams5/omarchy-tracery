@@ -26,17 +26,23 @@ Item {
   // bin/tracery-write's path, set by the service.
   property string helper: ""
   property int deadline: 5
-  readonly property bool busy: writer.current !== null || writer.queue.length > 0
 
   property var queue: []
   property var current: null
   property int staleExits: 0
 
+  // The text's size and md5s go in the helper's environment (its owner's
+  // alone), never its arguments (every account's): a digest of a text made
+  // from a few settings would let someone confirm a guess at them.
   function swap(file, digest, text, nonce, cap, isPrivate, done) {
-    writer.add({ args: ["swap", file, digest, String(Settings.byteLength(text)), Qt.md5(text), nonce, String(cap)].concat(isPrivate ? ["--private"] : []), text: text, key: "", dones: [done] })
+    writer.add({ args: ["swap", file, nonce, String(cap)].concat(isPrivate ? ["--private"] : []),
+      env: { TRACERY_READ_MD5: digest, TRACERY_BYTES: String(Settings.byteLength(text)), TRACERY_MD5: Qt.md5(text) },
+      text: text, key: "", dones: [done] })
   }
   function put(folder, name, text, done, key) {
-    writer.add({ args: ["put", folder, name, String(Settings.byteLength(text)), Qt.md5(text)], text: text, key: key || "", dones: done ? [done] : [] })
+    writer.add({ args: ["put", folder, name],
+      env: { TRACERY_READ_MD5: null, TRACERY_BYTES: String(Settings.byteLength(text)), TRACERY_MD5: Qt.md5(text) },
+      text: text, key: key || "", dones: done ? [done] : [] })
   }
 
   function add(job) {
@@ -62,13 +68,17 @@ Item {
     writer.queue = writer.queue.slice(1)
     writer.current = job
     job.ran = false
-    if (writer.helper === "" || job.args.slice(1).some(function(a) { return typeof a !== "string" || a === "" })) {
+    if (writer.helper === "" || job.args.slice(1).some(function(a) { return typeof a !== "string" || a === "" })
+      || typeof job.env.TRACERY_BYTES !== "string" || typeof job.env.TRACERY_MD5 !== "string") {
       Qt.callLater(writer.finish, 2)
       return
     }
     // The deadline around the whole pipeline, the output capped where it's
-    // made (the helper prints a line or two).
-    proc.command = ["timeout", "-k", "1", String(writer.deadline), "sh", "-c", "set -o pipefail; \"$0\" \"$@\" | head -c 16385", writer.helper].concat(job.args)
+    // made (the helper prints a line or two). head unbuffered: a run stopped
+    // by its deadline (timeout stops the whole group, head too) still hands
+    // over what it printed first, the swap's temp file path among it.
+    proc.command = ["timeout", "-k", "1", String(writer.deadline), "sh", "-c", "set -o pipefail; \"$0\" \"$@\" | stdbuf -o0 head -c 16385", writer.helper].concat(job.args)
+    proc.environment = job.env
     job.ran = true
     proc.stdinEnabled = true
     proc.running = true
@@ -110,7 +120,9 @@ Item {
     var job = writer.current
     if (!job) return
     writer.current = null
-    // (Never an earlier run's output: a run that didn't start said nothing.)
+    // (A run never asked to start said nothing. One that failed to start
+    // leaves the collector holding the run before's output: callers take
+    // only lines tagged with their own run's nonce.)
     var said = job.ran ? String(out.text || "") : ""
     if (said.length > 16384) said = ""
     job.dones.forEach(function(d) {

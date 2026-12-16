@@ -33,27 +33,36 @@ Item {
   property var shell: null
   property var manifest: null
   property var service: null
+  // The service, unless it's older than the files installed: after
+  // `omarchy plugin update` the shell keeps running the service it compiled
+  // before, while a panel first opened since is built from the new files
+  // and would call what that service doesn't have. Until the shell
+  // restarts, the panel says so and changes nothing.
+  readonly property string restartFor: root.service && root.manifest && typeof root.manifest.version === "string" && root.service.version !== root.manifest.version ? root.manifest.version : ""
+  readonly property var api: root.restartFor === "" ? root.service : null
 
   property bool opened: false
   // Which windows the Decoration section edits: "tiled" or "floating".
   property string tab: "tiled"
   // Kept by the service across closes (Omarchy destroys a hidden panel).
-  onTabChanged: if (root.service) root.service.panelTab = root.tab
+  onTabChanged: if (root.api) root.api.panelTab = root.tab
   // The last thing a change said, when it wasn't saved.
   property string message: ""
   // Appearance > Tracery in the Omarchy menu: "ours", "theirs", "none"
   // ("checking" until the service has read the file; "unreadable").
-  readonly property string menuState: root.service ? root.service.menuState : "none"
+  readonly property string menuState: root.api ? root.api.menuState : "none"
   // The startup line in looknfeel.lua: "ours", "old", "theirs", "none"
   // (likewise).
-  readonly property string lineState: root.service ? root.service.lineState : "none"
+  readonly property string lineState: root.api ? root.api.lineState : "none"
   // The repeats of a held key (Omarchy's Button and Toggle act on each), for
   // every control that writes a file: one press, one change.
   readonly property var heldKeys: heldKeysGuard
 
-  readonly property var s: root.service && root.service.settings ? root.service.settings : null
+  readonly property var s: root.api && root.api.settings ? root.api.settings : null
   readonly property bool hasSettings: root.s !== null
-  readonly property string problem: root.service ? root.service.settingsProblem : "Tracery's service isn't running"
+  readonly property string problem: root.api ? root.api.settingsProblem
+    : root.restartFor !== "" ? "Tracery " + root.restartFor + " is installed: restart the shell to finish updating it (omarchy restart shell)"
+    : "Tracery's service isn't running"
   readonly property color fg: Commons.Color.popups.text
   readonly property color accent: Commons.Color.accent
   readonly property real gap: Style.spacing.xl
@@ -61,7 +70,7 @@ Item {
   // "Pop in on the spring" for opening windows.
   // Where the copies of one's own settings go, as the user would write it.
   readonly property string backupsShown: {
-    var dir = root.service ? root.service.backupDir : ""
+    var dir = root.api ? root.api.backupDir : ""
     var home = Quickshell.env("HOME") || ""
     if (dir === "") return "~/.local/state/tracery/backups"
     return home !== "" && dir.indexOf(home + "/") === 0 ? "~" + dir.slice(home.length) : dir
@@ -76,12 +85,12 @@ Item {
     // looknfeel.lua and the menu file read again; a state folder refused
     // before is checked again, so one put right meanwhile takes a backup at
     // the first press.
-    if (root.service && typeof root.service.refreshFileStates === "function") root.service.refreshFileStates()
+    if (root.api && typeof root.api.refreshFileStates === "function") root.api.refreshFileStates()
     // The window list's classes come from Hyprland's IPC: fetched again, so
     // windows opened since show in "Add an open app".
     if (typeof Hyprland.refreshToplevels === "function") Hyprland.refreshToplevels()
     // The tab it was closed on.
-    if (root.service) root.tab = root.service.panelTab === "floating" ? "floating" : "tiled"
+    if (root.api) root.tab = root.api.panelTab === "floating" ? "floating" : "tiled"
     Qt.callLater(function() { if (root.opened) keyCatcher.forceActiveFocus() })
   }
 
@@ -102,23 +111,16 @@ Item {
     root.message = result.indexOf("not saved") === 0 || result.indexOf("not changed") === 0 ? result : ""
   }
   Connections {
-    target: root.service
+    target: root.api
     function onAnswered(what, answer, from) { if (from === "panel") root.said(answer) }
   }
 
   // One setting, now (a slider still waiting is saved first, so the two
   // land in the order they were made).
   function set(path, value) {
-    if (!root.service) return
+    if (!root.api) return
     if (saveSoon.running) root.flush()
-    root.said(root.service.setSetting(path, value, "panel"))
-  }
-
-  // Several settings, in one save (a wobble slider moved off a preset).
-  function setMany(changes) {
-    if (!root.service) return
-    if (saveSoon.running) root.flush()
-    root.said(root.service.setSettings(changes, "panel"))
+    root.said(root.api.setSetting(path, value, "panel"))
   }
 
   // A slider's setting, once the slider has stopped.
@@ -136,8 +138,8 @@ Item {
     root.pending = ({})
     var list = []
     for (var path in waiting) list.push([path, waiting[path]])
-    if (list.length === 0 || !root.service) return
-    root.said(root.service.setSettings(list, "panel"))
+    if (list.length === 0 || !root.api) return
+    root.said(root.api.setSettings(list, "panel"))
   }
   Timer {
     id: saveSoon
@@ -170,9 +172,9 @@ Item {
   }
 
   function look(id) {
-    if (!root.service) return
+    if (!root.api) return
     root.flush()
-    root.said(root.service.wearLook(id, "panel"))
+    root.said(root.api.wearLook(id, "panel"))
   }
 
   // While a slider is held, the card doesn't take the drag (a few pixels of
@@ -218,35 +220,35 @@ Item {
   // service's reads of the files, and they wait while the file is being
   // read or changed.
   function setMenu(on) {
-    if (!root.service) return
-    root.said(root.service.setMenuRow(on, "panel"))
+    if (!root.api) return
+    root.said(root.api.setMenuRow(on, "panel"))
   }
   function setLine(on) {
-    if (!root.service) return
-    root.said(root.service.setStartupLine(on, "panel"))
+    if (!root.api) return
+    root.said(root.api.setStartupLine(on, "panel"))
   }
-  readonly property bool menuReady: !!root.service && !root.service.menuBusy && root.menuState !== "checking"
-  readonly property bool lineReady: !!root.service && !root.service.lineBusy && root.lineState !== "checking"
+  readonly property bool menuReady: !!root.api && !root.api.menuBusy && root.menuState !== "checking"
+  readonly property bool lineReady: !!root.api && !root.api.lineBusy && root.lineState !== "checking"
 
   // What the header says under the title.
   // The header's line: a few words (Omarchy's PanelHero draws it on one
   // line, in capitals, cut off); the whole story goes in statusDetail(),
   // which wraps under it.
   function statusLine() {
-    if (!root.service) return "Not running"
-    var status = root.service.statusText || ""
-    if (root.service.applyState === "error") return "Not applied"
-    if (root.service.applyState === "waiting") return "Waiting for a reload"
+    if (!root.api) return "Not running"
+    var status = root.api.statusText || ""
+    if (root.api.applyState === "error") return "Not applied"
+    if (root.api.applyState === "waiting") return "Waiting for a reload"
     if (status.indexOf("no-animations") >= 0 || status.indexOf("software-rendering") >= 0) return "Animations off"
     if (status.indexOf("window-no-gaps") >= 0) return "No Gaps on"
-    var id = root.service ? root.service.wornLook : ""
+    var id = root.api ? root.api.wornLook : ""
     var worn = id ? Looks.byId(id) : null
-    return worn ? worn.name + " look" + (root.service.applyState === "applied" ? ", applied" : "") : (root.service.applyState === "applied" ? "Applied" : "")
+    return worn ? worn.name + " look" + (root.api.applyState === "applied" ? ", applied" : "") : (root.api.applyState === "applied" ? "Applied" : "")
   }
   function statusDetail() {
-    if (!root.service) return "Tracery's service isn't running."
-    var status = root.service.statusText || ""
-    if (root.service.applyState === "error" || root.service.applyState === "waiting") return status
+    if (!root.api) return "Tracery's service isn't running."
+    var status = root.api.statusText || ""
+    if (root.api.applyState === "error" || root.api.applyState === "waiting") return status
     if (status.indexOf("no-animations") >= 0) return "Appearance > Animations Off is on: motion, wobble, motion blur and the glow stand down."
     if (status.indexOf("software-rendering") >= 0) return "Omarchy turned animations off (this session draws without a graphics card): motion, wobble, motion blur and the glow stand down."
     if (status.indexOf("window-no-gaps") >= 0) return "No Gaps is on: the border stands down."
@@ -481,11 +483,11 @@ Item {
               visible: text !== ""
               text: root.problem !== "" ? root.problem : root.message !== "" ? root.message : root.statusDetail()
               color: root.problem !== "" || root.message.indexOf("not ") === 0 || root.message.indexOf("Not ") === 0
-                || (root.message === "" && !!root.service && root.service.applyState === "error") ? Commons.Color.urgent : root.fg
+                || (root.message === "" && !!root.api && root.api.applyState === "error") ? Commons.Color.urgent : root.fg
               font.pixelSize: Style.font.bodySmall
             }
             Note {
-              visible: !root.hasSettings
+              visible: !root.hasSettings && !!root.api
               text: "tracery.json couldn't be read, so Tracery shows Omarchy's look until it's fixed."
             }
 
@@ -503,11 +505,11 @@ Item {
                 objectName: "looks"
                 Keys.forwardTo: [heldKeysGuard]
                 options: Looks.LOOKS.map(function(l) { return { value: l.id, label: l.name, tooltip: l.description } })
-                value: root.service ? root.service.wornLook : ""
+                value: root.api ? root.api.wornLook : ""
                 foreground: root.fg
                 onChanged: function(v) {
                   root.look(v)
-                  looks.value = Qt.binding(function() { return root.service ? root.service.wornLook : "" })
+                  looks.value = Qt.binding(function() { return root.api ? root.api.wornLook : "" })
                 }
               }
             }
@@ -895,14 +897,14 @@ Item {
               label: "Show Tracery's icon on the top bar"
               // On only when it's shown and on a bar: with no copy on any bar
               // it reads off, and switching it on puts it back.
-              readonly property bool onBar: !!root.service && root.service.topBarIconShown && root.service.widgetCopies > 0
-              description: root.service && root.service.widgetCopies === 0
+              readonly property bool onBar: !!root.api && root.api.topBarIconShown && root.api.widgetCopies > 0
+              description: root.api && root.api.widgetCopies === 0
                 ? "It isn't on any bar now: switching this on puts it back."
-                : root.service && root.service.onlyThroughWidget
+                : root.api && root.api.onlyThroughWidget
                 ? "Hide it here, not by dragging it off: on this install, dragging it off the bar turns Tracery off (omarchy plugin enable io.github.cwilliams5.tracery brings it back)."
                 : "Hidden, Tracery keeps working; this switch, or omarchy-shell tracery icon show, brings it back."
               checked: onBar
-              onClicked: if (root.service) root.said(root.service.setIcon(!onBar, "panel"))
+              onClicked: if (root.api) root.said(root.api.setIcon(!onBar, "panel"))
             }
 
             // --- the Omarchy menu ---
@@ -934,8 +936,8 @@ Item {
               Layout.fillWidth: true
               spacing: root.gap
               Note {
-                text: root.lineState === "ours" ? "Hyprland loads your look itself, before Omarchy's switches: no flash of Omarchy's look after a reload, and Tracery leaves Hyprland's config errors listed across reloads (another plugin that evals after a reload can still empty them). Remove takes the three lines out of looknfeel.lua again." + (root.service && root.service.oldLineWhy !== "" ? " Note: " + root.service.oldLineWhy + "." : "")
-                  : root.lineState === "old" ? "looknfeel.lua has the lines an earlier Tracery wrote, which load your look without this version's checks, so Tracery hands them no look" + (root.service && root.service.oldLineWhy !== "" ? " (it didn't replace them: " + root.service.oldLineWhy + ")" : "") + ". Update puts this version's lines in their place; Remove takes them out."
+                text: root.lineState === "ours" ? "Hyprland loads your look itself, before Omarchy's switches: no flash of Omarchy's look after a reload, and Tracery leaves Hyprland's config errors listed across reloads (another plugin that evals after a reload can still empty them). Remove takes the three lines out of looknfeel.lua again." + (root.api && root.api.oldLineWhy !== "" ? " Note: " + root.api.oldLineWhy + "." : "")
+                  : root.lineState === "old" ? "looknfeel.lua has the lines an earlier Tracery wrote, which load your look without this version's checks, so Tracery hands them no look" + (root.api && root.api.oldLineWhy !== "" ? " (it didn't replace them: " + root.api.oldLineWhy + ")" : "") + ". Update puts this version's lines in their place; Remove takes them out."
                   : root.lineState === "theirs" ? "looknfeel.lua has a Tracery block that was changed since; it's left alone."
                   : "Optional: three lines at the end of ~/.config/hypr/looknfeel.lua make Hyprland load your look itself. No flash of Omarchy's look after a reload, and Tracery no longer empties Hyprland's list of config errors after one."
               }
@@ -965,7 +967,7 @@ Item {
                 onClicked: root.setLine(false)
               }
             }
-            Note { text: "Settings: " + (root.service ? root.service.settingsPath : "~/.config/omarchy/tracery.json") + ". Esc closes." }
+            Note { text: "Settings: " + (root.api ? root.api.settingsPath : "~/.config/omarchy/tracery.json") + ". Esc closes." }
           }
         }
 

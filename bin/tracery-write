@@ -1,16 +1,20 @@
 #!/bin/sh
 # Tracery's file writes: the shell never writes a file itself. The text
-# always comes on stdin, never in the arguments (every account can read a
-# process's arguments, and the look holds app classes, a web app's naming
-# its site). The caller runs it under `timeout -k`.
+# always comes on stdin, and its size and md5s in the environment, never in
+# the arguments (every account can read a process's arguments, and the look
+# holds app classes, a web app's naming its site; from a digest of a text
+# made from a few settings, someone could confirm a guess at them). The
+# caller runs it under `timeout -k`.
 #
-#   tracery-write swap <file> <md5-of-read|-> <bytes> <md5-of-new> <nonce> <cap> [--private]
-#   tracery-write put <folder> <name> <bytes> <md5>
+#   tracery-write swap <file> <nonce> <cap> [--private]
+#     TRACERY_READ_MD5=<md5-of-read|-> TRACERY_BYTES=<bytes> TRACERY_MD5=<md5-of-new>
+#   tracery-write put <folder> <name>
+#     TRACERY_BYTES=<bytes> TRACERY_MD5=<md5>
 #
 # swap: the user's files (tracery.json, looknfeel.lua, the menu file), which
 # other programs save too (an editor, a dotfiles tool, an Omarchy
 # migration). A compare-and-swap: the file must still be byte for byte what
-# Tracery read (<md5-of-read>, from tracery-read --digest; "-": it was
+# Tracery read (TRACERY_READ_MD5, from tracery-read --digest; "-": it was
 # missing, so it must still be), the new text is written beside it (its
 # real folder, links resolved) and checked, then the two are exchanged
 # atomically (mv --exchange: renameat2's RENAME_EXCHANGE) and what came out
@@ -48,9 +52,16 @@
 export LC_ALL=C
 mode=${1-}
 shift
+md5ok() { case "$1" in *[!0-9a-f]*) return 1 ;; esac; [ ${#1} -eq 32 ]; }
+case "$TRACERY_BYTES" in ''|*[!0-9]*) exit 2 ;; esac
+md5ok "$TRACERY_MD5" || exit 2
 case "$mode" in
 swap)
-  [ $# -ge 6 ] && [ $# -le 7 ] || exit 2
+  [ $# -ge 3 ] && [ $# -le 4 ] || exit 2
+  [ "$TRACERY_READ_MD5" = - ] || md5ok "$TRACERY_READ_MD5" || exit 2
+  # As positions from here on: <file> <md5-of-read|-> <bytes> <md5-of-new>
+  # <nonce> <cap> [--private].
+  set -- "$1" "$TRACERY_READ_MD5" "$TRACERY_BYTES" "$TRACERY_MD5" "$2" "$3" ${4+"$4"}
   cap=$6
   case "$cap" in ''|*[!0-9]*) exit 2 ;; esac
   private=
@@ -72,8 +83,9 @@ swap)
   umask 077; f=$(realpath -e -- "$1") || exit 3; [ -f "$f" ] && [ -O "$f" ] && [ -w "$f" ] || exit 3
   h=$(mv --help 2>/dev/null); case "$h" in *--exchange*) ;; *) exit 4 ;; esac; case "$h" in *--no-copy*) ;; *) exit 4 ;; esac
   # The file byte for byte as Tracery read it, or no change (a save since,
-  # or bytes Tracery can't write back as they were: a byte-order mark, text
-  # that isn't UTF-8).
+  # or NUL bytes, which the read turned into \001; the service refuses text
+  # it can't write back as it was before it gets here: bytes that aren't
+  # UTF-8).
   [ "$(sum "$f")" = "$2" ] || exit 8
   t=$(mktemp -p "$(dirname -- "$f")" ".tracery-$(basename -- "$f" | cut -d. -f1).XXXXXX") || exit 3
   # Its path first, so the service knows where to look whatever happens.
@@ -98,10 +110,9 @@ swap)
   exit 7
   ;;
 put)
-  [ $# -eq 4 ] || exit 2
-  dir=$1 name=$2 bytes=$3 want=$4
+  [ $# -eq 2 ] || exit 2
+  dir=$1 name=$2 bytes=$TRACERY_BYTES want=$TRACERY_MD5
   case "$name" in ''|.|..|*/*) exit 2 ;; esac
-  case "$bytes" in ''|*[!0-9]*) exit 2 ;; esac
   # The folder as the service checked it: a real folder (not a link), the
   # user's own, 0700 (only the permission bits: a setgid bit doesn't open
   # it). Gone, it's never made again here, open.

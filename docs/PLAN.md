@@ -249,6 +249,90 @@ file. CLAUDE.md rule 12 and "How it works" say how.
   - At start, a reload that lands before the first read of the record is
     taken as from before this copy (one eval), as before.
 
+### Strict review 13 and marketplace prediction 7 (2026-12-15, on 6cd874c)
+
+Fresh reviewers on everything since 1.0.5, the bounded read weighted most
+(reports outside the repo: `tracery-review13-safety.md`,
+`tracery-review13-fit.md`, `tracery-marketplace-prediction-r7.md`). No
+critical or high. Confirmed against the code:
+
+- [x] R13-1 (Medium) An update isn't live until the shell restarts, and
+  nothing says so; a panel first opened after `omarchy plugin update` is
+  built from the new files (Omarchy loads it only when it opens) and
+  calls what the old service doesn't have (1.0.5's has no `setSettings`,
+  `lineState`, `menuState`). The service says "restart the shell to
+  finish" when the manifest's version isn't its own (`restartNeeded` in
+  `status`); the panel treats an older service as none and says so; the
+  README says to restart.
+- [x] R13-2 (Medium) Tests that let regressions through (the fit
+  reviewer's mutants, 6 of 9 survived; the safety reviewer's 4 on the
+  queues): the save's retry on exit 8 (the wide race), a swap stopped by
+  its real deadline ("unknown"), the read after each save, the line job
+  judged by the file rather than the exit code, the scan guard as an
+  allow-list, the helpers' kept-file label, refused exchange and FIFO
+  swapped in after the check, and the queues (a deadline taken as an exit
+  code, a given-up write counted as written, a stale exit, unknown codes).
+- [x] R13-3 (Low) The config-errors check dropped a request while one was
+  out and applied the earlier answer to a later reload (seen: "applied",
+  then "waiting"); the shadow check dropped one too. Each list now
+  answers the reload it was asked for, and a dropped request runs once
+  the current one ends.
+- [x] R13-4 (Low) A block changed by hand kept the whole look in look.lua
+  until the settings changed (a reload that loads the current look sends
+  nothing). The fixed comment goes in as soon as the block stops being
+  this version's exactly.
+- [x] R13-5 (Low) The sizes and md5s of tracery.json, apply.lua and
+  look.lua were in every write's arguments: another account could
+  confirm a guess at the settings. They go in the helper's environment.
+- [x] R13-6 (Low) A tracery.json with bytes that aren't UTF-8 was saved
+  with U+FFFD in their place, and the helper's comment said exit 8
+  covers it. Byte for byte or no change, as for the user's other files.
+- [x] R13-7 (Low) Two slow reads of tracery.json at a busy login left
+  "has a problem" until the next change; the panel opening and a reload
+  now read it again.
+- [x] R13-8 (Low) A notification the runner dropped (a stalled
+  notification server) was still marked said.
+- [x] R13-9 (Low) The service suite's launch without XDG_RUNTIME_DIR put
+  its Quickshell's instance folder in the real runtime folder, and its
+  seal check passed.
+- [x] R13-10 (Low) Claims: "a save another program made ... put back,
+  never lost" (a program still writing into the file it opened before
+  the swap loses that write; on 6 and 7 the other save is kept beside
+  the file); tracery.json's "unknown" said as another program's save;
+  rule 12's "every file is written by tracery-write" (the marker, the
+  lock and the Lua's own record aren't); the shadow check's "two
+  processes"; "re-applied 25 ms after"; "a short helper run" (a settings
+  change starts a few dozen short processes); the backup is of the last
+  attempt, not the last change; "never an earlier run's output".
+- [x] R13-12 (Low, found by R13-2's new test) A swap stopped by its
+  deadline lost even its temp file's path: `head -c` buffers on a pipe,
+  and timeout stops it with the group. The writer runs it unbuffered.
+- [ ] R13-11 (Medium, weight) `Service.qml` grew to about 2,400 lines
+  after its reads and writes moved out: the run-under-a-deadline pattern
+  eight times, the private-folder rule four times, the swap's codes put
+  into words three times. Dead code removed (`setMany`, the queues' `busy`,
+  `rewatch`); the rest for Cody (below).
+- Mutants (2026-12-15): 25 added (`r28-*`): the helpers' refused
+  exchange and blocking read, the queues' deadline, backstop, stale exits
+  and codes (`tests/queues.test.sh`, new), the scan guard as an
+  allow-list, the save's exit-8 retry, the "couldn't check" file, the read
+  after a save, the line job judged from the file, the stale error list,
+  the changed block's look.lua, the update notice, the panel's old-service
+  guard, non-UTF-8 saves, the re-read after slow reads, a dropped notice,
+  the digests in argv, the unbuffered head, the shadow check's second run,
+  and the no-runtime-folder shell's seal. Each killed by the check written
+  for it (one first killed by an unrelated timing check under load, then
+  confirmed by its own). The rest were last run as said above (the bounded
+  read's 109 on 8ef06ef, the older ones at 1.0.5): a full `mutate.js --all`
+  run is due once this round's code is settled, before the release.
+- For Cody: the prediction's likeliest finding (about 35%): a clean swap
+  deletes the displaced file, so a program still writing into it loses
+  that write (#18277 needed displaced files kept, with a recovery path).
+- Defended in the verification request, not changed: the Lua in
+  Hyprland reads and writes its record in the private folder with plain
+  `io.open` (one writer, Hyprland's own Lua state); the teardown waits
+  out an apply in flight.
+
 ### Marketplace review (#16663, closed 2026-12-05)
 
 Five rounds, 1.0.1 to 1.0.5, all answered and listed. The full record of

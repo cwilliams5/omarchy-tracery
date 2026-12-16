@@ -128,7 +128,7 @@ test("every collected output is capped where it's made, the deadline around the 
       for (const c of commands) {
         // The read helper caps its own output (its per-file cap and batch
         // total); any other command pipes into head -c inside its sh -c.
-        assert.ok(/reader\.helper/.test(c) || (/"sh",\s*"-c"/.test(c) && /\| head -c /.test(c)), file + ":" + b.line + ": an uncapped collector: " + c.slice(0, 80))
+        assert.ok(/reader\.helper/.test(c) || (/"sh",\s*"-c"/.test(c) && /\| (stdbuf -o0 )?head -c /.test(c)), file + ":" + b.line + ": an uncapped collector: " + c.slice(0, 80))
       }
     }
   }
@@ -163,4 +163,12 @@ test("every control that writes a file takes a held key's repeats out first", ()
   const widget = code("BarWidget.qml")
   const catcher = blocks(widget, "PanelKeyCatcher")[0]
   assert.match(catcher.text, /Keys\.forwardTo:\s*\[heldKeys\]/, "the widget's dropdown")
+})
+
+test("no write's size or md5 in the helper's arguments: they go in its environment (every account reads argv)", () => {
+  const text = code("TraceryWrite.qml")
+  const args = [...text.matchAll(/args:\s*\[([^\]]*)\]/g)].map((m) => m[1])
+  assert.ok(args.length >= 2, "the swap's and the put's arguments found")
+  for (const a of args) assert.doesNotMatch(a, /md5|byteLength|digest/, "a size or digest in argv: " + a)
+  assert.match(text, /proc\.environment\s*=\s*job\.env/, "the job's environment is the helper's")
 })

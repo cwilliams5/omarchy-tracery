@@ -58,6 +58,7 @@ ln -s /usr/share/omarchy/shell/Ui "$dir/cfg/Ui"
 #   shadow-live     "range|power|gradient": what getoption answers for the shadow
 #   config-errors   what configerrors answers (a JSON list; none: [""])
 #   configerrors-fails  configerrors fails (exit 1, nothing printed)
+#   slow-errors     configerrors answers 1.5 s late, once
 # Omarchy's Style reads `hyprctl -j getoption` too, which is allowed.
 cat > "$dir/bin/hyprctl" <<EOF
 #!/bin/sh
@@ -66,12 +67,13 @@ case "\$1" in
     # The shadow check: three getoption answers, apart by blank lines, as
     # Hyprland's batch prints them (from shadow-live).
     echo "hyprctl --batch \$2" >> "$dir/calls.txt"
+    [ -e "$dir/slow-batch" ] && { rm -f "$dir/slow-batch"; sleep 1; }
     [ -e "$dir/shadow-live" ] || exit 0
     IFS='|' read -r sr sp sc < "$dir/shadow-live"
     printf '{"option": "decoration:shadow:range", "int": %s, "set": true }\n\n\n{"option": "decoration:shadow:render_power", "int": %s, "set": true }\n\n\n{"option": "decoration:shadow:color", "gradient": "%s", "set": true }\n' "\$sr" "\$sp" "\$sc"
     exit 0 ;;
   -j)
-    if [ "\$2" = configerrors ]; then echo "hyprctl configerrors" >> "$dir/calls.txt"; [ -e "$dir/configerrors-fails" ] && { echo '[""]'; exit 1; }; cat "$dir/config-errors" 2>/dev/null || echo '[""]'; exit 0; fi
+    if [ "\$2" = configerrors ]; then echo "hyprctl configerrors" >> "$dir/calls.txt"; [ -e "$dir/configerrors-fails" ] && { echo '[""]'; exit 1; }; [ -e "$dir/slow-errors" ] && { rm -f "$dir/slow-errors"; sleep 1.5; }; cat "$dir/config-errors" 2>/dev/null || echo '[""]'; exit 0; fi
     # The live shadow: shadow-live holds "range|power|gradient".
     if [ "\$2" = getoption ] && [ -e "$dir/shadow-live" ]; then
       IFS='|' read -r sr sp sc < "$dir/shadow-live"
@@ -129,6 +131,8 @@ EOF
 for c in omarchy-notification-send notify-send omarchy-shell; do
   printf '#!/bin/sh\necho "%s $*" >> "%s/calls.txt"\n' "$c" "$dir" > "$dir/bin/$c"
 done
+# notify-send fails once with notify-fails (a stalled notification server).
+printf '#!/bin/sh\necho "notify-send $*" >> "%s/calls.txt"\n[ -e "%s/notify-fails" ] && { rm -f "%s/notify-fails"; exit 1; }\nexit 0\n' "$dir" "$dir" "$dir" > "$dir/bin/notify-send"
 # mv, the real one, except:
 # - mv --help with mv-oldhelp: an mv without --exchange; with help-meddle
 #   (holding a path), a save lands in that file first (before the check);
@@ -139,11 +143,16 @@ done
 #   filesystem without it; the exchange after a meddled one (the swap-back)
 #   fails with mv-fail-second, or meets a second save with mv-meddle2; with
 #   mv-kill, the script is stopped right after the exchange (as timeout's
-#   TERM would).
+#   TERM would); with help-meddle-json (holding a path), a valid tracery.json
+#   save lands there before the check; with mv-after (holding a file), that
+#   file's text is written over LIVE right after a clean exchange (an editor
+#   saving its old buffer); with mv-hang, the script waits past the writer's
+#   deadline right after the exchange (timeout stops the whole group).
 cat > "$dir/bin/mv" <<EOF
 #!/bin/sh
 if [ "\$1" = --help ]; then
   if [ -s "$dir/help-meddle" ]; then printf -- '-- saved before\n' >> "\$(cat "$dir/help-meddle")"; rm -f "$dir/help-meddle"; fi
+  if [ -s "$dir/help-meddle-json" ]; then printf '{"motion": {"moves": "spring"}, "_saved": "before"}\n' > "\$(cat "$dir/help-meddle-json")"; rm -f "$dir/help-meddle-json"; fi
   [ -e "$dir/mv-oldhelp" ] && { echo "Usage: mv [OPTION]... SOURCE DEST"; exit 0; }
 fi
 case " \$* " in *" --exchange "*)
@@ -158,6 +167,8 @@ case " \$* " in *" --exchange "*)
   elif [ -e "$dir/mv-meddle-json" ]; then rm -f "$dir/mv-meddle-json"; printf '{"motion": {"moves": "spring"}, "_saved": "meanwhile"}\n' > "\$live"; : > "$dir/mv-second"
   fi
   if [ -e "$dir/mv-kill" ]; then rm -f "$dir/mv-kill"; /usr/bin/mv "\$@"; kill -TERM \$PPID; exit 0; fi
+  if [ -s "$dir/mv-after" ]; then a=\$(cat "$dir/mv-after"); rm -f "$dir/mv-after"; /usr/bin/mv "\$@"; s=\$?; cat "\$a" > "\$live"; exit \$s; fi
+  if [ -e "$dir/mv-hang" ]; then rm -f "$dir/mv-hang"; /usr/bin/mv "\$@"; sleep 8; exit 0; fi
 ;; esac
 exec /usr/bin/mv "\$@"
 EOF
@@ -195,6 +206,9 @@ ShellRoot {
     }
     function service(on: bool): string { svcLoader.active = on; return String(!!svc) }
     function reloaded(): string { svc.configReloaded(); return "ok" }
+    // After omarchy plugin update the shell remakes the service from the
+    // code it compiled before, with the new manifest: "" none.
+    function newerManifest(version: string): string { svc.manifest = version === "" ? null : ({ id: "io.github.cwilliams5.tracery", version: version }); return svc.restartNeeded }
     function event(name: string): string { svc.hyprEvent(name); return "ok" }
     // (qs ipc reads "show" as its own word: the icon command by its function.)
     function iconShow(): string { return svc.setIcon(true, "") }
@@ -592,7 +606,12 @@ check "...a workspace floated (Super+L, no window opening) and Omarchy's shadow 
 rm -f "$dir/run/tracery/shadow"; echo '16|3|35000000 0deg' > "$dir/shadow-live"; n=$(evals)
 tt event openwindow >/dev/null; settle 0.9
 check "...no record (the shadow step stood down or is missing): nothing sent" "$(( $(evals) - n ))" "0"
-rm -f "$dir/shadow-live"
+# A window floating while a check is out (slowed here) gets one more check
+# after it, not none.
+echo "16 3 80ff0000" > "$dir/run/tracery/shadow"; echo '16|3|80ff0000 0deg' > "$dir/shadow-live"; b0=$(calls 'hyprctl --batch'); : > "$dir/slow-batch"
+tt event openwindow >/dev/null; sleep 0.6; tt event changefloatingmode >/dev/null; settle 2.5
+check "...a window floating while a check is out: one more check after it" "$(( $(calls 'hyprctl --batch') - b0 ))" "2"
+rm -f "$dir/shadow-live" "$dir/slow-batch"
 # No shadow styled: no shadow check at all when a window opens (the cost
 # is only for those who style it).
 printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 0.9; b0=$(calls 'hyprctl --batch')
@@ -874,7 +893,8 @@ rm -f "$dir/config-errors"
 # no line: no note and an unrelated error listed, and it applies as without
 # the line (R8-L3).
 cp "$home/.config/hypr/looknfeel.lua" "$dir/lnf-ours"
-sed -i 's/^do local ok, err = pcall/-- &/' "$home/.config/hypr/looknfeel.lua"; settle 0.4
+sed -i 's/^do local ok, err = pcall/-- &/' "$home/.config/hypr/looknfeel.lua"; settle 0.8
+check "...look.lua stops holding the look as soon as the block changes, before any change of settings" "$(grep -c 'its current startup line' "$lookfile"),$(grep -c '{ key = "' "$lookfile")" "1,0"
 echo '["autostart.lua:2: something unrelated"]' > "$dir/config-errors"; n=$(evals)
 check "a block changed by hand reads as theirs, and gets no look (round 4)" "$(ipc line state),$(cp "$cfg" "$dir/cfg-theirs"; printf '{"motion": {"moves": "spring", "open": "fade"}}\n' > "$cfg"; sleep 1.2; grep -c 'its current startup line' "$lookfile"),$(grep -c '{ key = "' "$lookfile")" "theirs,1,0"
 cp "$dir/cfg-theirs" "$cfg"; sleep 0.9; n=$(evals)
@@ -1037,6 +1057,11 @@ check "...and menu add refused, the menu file untouched" "$(ipc menu add | grep 
 rm -rf "$home/xdg-state/tracery/backups/looknfeel.lua" "$home/xdg-state/tracery/backups/omarchy-menu.jsonc"
 chmod 555 "$home/.config/hypr"
 check "a looknfeel.lua that can't be saved: line add answers not changed, said why, the line not there" "$(ipc line add | grep -c "couldn't be saved"),$(chmod 755 "$home/.config/hypr"; ipc line state)" "1,none"
+# An editor saving its old buffer right after Tracery's swap: the job is
+# judged by the file read back, the exit code only giving the reason.
+printf '%s' "$dir/lnf-before" > "$dir/mv-after"
+check "an editor saving its old buffer right after the swap: line add doesn't say added, the line not there" "$(ipc line add | grep -c '^added'),$(ipc line state)" "0,none"
+rm -f "$dir/mv-after"; cp "$dir/lnf-before" "$lnf"; settle 0.4
 check "line add" "$(ipc line add)" "added"
 cp "$lnf" "$dir/lnf-added"
 said() { echo $(( $(grep -c 'lists an error in looknfeel.lua' "$dir/calls.txt") - t0 )); }
@@ -1068,6 +1093,14 @@ ipc line remove >/dev/null; ipc line add >/dev/null
 echo '["'"$lnf"':212: something"]' > "$dir/config-errors"; tt reloaded >/dev/null; settle 0.8
 check "a config-errors read that fails isn't an empty list: the line just added is still checked at the next reload (round 3)" "$(said)" "2"
 rm -f "$dir/config-errors"; tt reloaded >/dev/null; settle 0.6
+# A list asked for at one reload answers that reload only: an answer that
+# lands after a later reload the line loaded (the look in) decides nothing.
+sig=$(sed -n 's/^  local look = "\(.*\)"$/\1/p' "$lookfile" 2>/dev/null)
+echo '["'"$lnf"':212: from before"]' > "$dir/config-errors"; : > "$dir/slow-errors"
+tt reloaded >/dev/null; settle 0.3
+line_load "$sig"; tt reloaded >/dev/null; settle 2.5
+check "a config-errors answer from before a later reload decides nothing: the reload the line loaded stays applied" "$(st .state)" "applied"
+rm -f "$dir/config-errors" "$dir/slow-errors"; tt reloaded >/dev/null; settle 0.6
 # Helpers whose deadline never fires are settled by their watchdogs (R11):
 # the config-errors check after a reload the line didn't load...
 a0=$(grep -c 'applying (config reloaded)' "$dir/log.txt")
@@ -1198,9 +1231,12 @@ tt service false >/dev/null; settle 1.2; chmod 700 "$dir/run"; tt service true >
 # (The same shell has relative XDG_CONFIG_HOME and XDG_STATE_HOME, run from
 # a folder of its own: the XDG spec says to ignore relative values, so
 # Tracery's folders fall back to HOME's, and nothing is made where it runs.
-# Round 3.)
-n=$(evals); mkdir -p "$dir/cwd"; rm -rf "$home/.local/state/tracery"
-(cd "$dir/cwd" && exec env -u XDG_RUNTIME_DIR -u WAYLAND_DISPLAY -u DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE -u QT_QPA_PLATFORMTHEME DBUS_SESSION_BUS_ADDRESS="$SEALED_BUS" HOME="$home" XDG_CONFIG_HOME="rel-config" XDG_STATE_HOME="rel-state" \
+# Round 3.) Its XDG_RUNTIME_DIR is relative too, so Tracery has none, while
+# Quickshell itself, which takes the value as it is, keeps its instance
+# folder in the scratch one: unset, Quickshell would default to the real
+# /run/user/<uid>.
+n=$(evals); mkdir -p "$dir/cwd"; mkdir -m 700 "$dir/nort-run"; rm -rf "$home/.local/state/tracery"
+(cd "$dir/cwd" && exec env -u WAYLAND_DISPLAY -u DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE -u QT_QPA_PLATFORMTHEME XDG_RUNTIME_DIR=../nort-run DBUS_SESSION_BUS_ADDRESS="$SEALED_BUS" HOME="$home" XDG_CONFIG_HOME="rel-config" XDG_STATE_HOME="rel-state" \
   XDG_CACHE_HOME="$home/.cache" XDG_DATA_HOME="$home/.local/share" TRACERY_TAKEOVER_CHECKS=1 \
   QT_QPA_PLATFORM=offscreen timeout 15 qs -p "$dir/cfg") > "$dir/log-nort.txt" 2>&1 &
 nort=$!
@@ -1209,6 +1245,8 @@ for _ in $(seq 1 30); do [ -e "$home/.local/state/tracery/backups/.checked" ] &&
 # (Its relative XDG values are on purpose: the seal check reads them as
 # outside HOME; the check after this one shows nothing landed outside it.)
 check "...that shell is sealed too (the private bus: with no runtime folder, no other bus to fall back on)" "$(sealed_problems "$nort" "$home" "$SEALED_BUS" | grep -v '^XDG_\(CONFIG\|STATE\)_HOME is \[rel-\(config\|state\)\], outside ')" ""
+check "...its Quickshell's instance folder is the scratch one, none in the real runtime folder" \
+  "$([ -d "$dir/nort-run/quickshell" ] && echo scratch),$(for l in "$SEALED_REAL_RUNTIME"/quickshell/by-id/*/instance.lock; do tr -d '\0' < "$l" 2>/dev/null | grep -q -F "$dir/cfg" && echo "$l"; done | wc -l)" "scratch,0"
 kill "$nort" 2>/dev/null; wait "$nort" 2>/dev/null
 check "no XDG_RUNTIME_DIR: nothing applied, said, and nothing written in ~/.cache" \
   "$(( $(evals) - n )),$(grep -c "XDG_RUNTIME_DIR isn't set" "$dir/log-nort.txt"),$(ls "$home/.cache" | grep -c tracery)" "0,1,0"
@@ -1238,15 +1276,30 @@ printf '{"apps": [{"class": "SECRETAPP\\u0001x"}]}\n' > "$cfg"; settle 0.9
 check "a settings problem: said, but the notification doesn't quote the value" "$(( $(grep -c "settings file has a problem" "$dir/calls.txt") - p0 )),$(grep -c SECRETAPP "$dir/calls.txt")" "1,0"
 printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 0.9; tt reloaded >/dev/null; settle 0.6
 
+# --- an update not yet live -------------------------------------------------
+# The manifest says another version than the service compiled in: said
+# once ("restart the shell to finish"), and in status.
+u0=$(grep -c "Tracery 9.9.9 is installed" "$dir/calls.txt")
+a=$(tt newerManifest 9.9.9); settle 0.6; b=$(ipcraw status | jq -r .restartNeeded); tt newerManifest "" >/dev/null; tt newerManifest 9.9.9 >/dev/null; settle 0.6
+check "an update the shell hasn't restarted for: said once, restart the shell, and in status" "$a,$b,$(( $(grep -c "Tracery 9.9.9 is installed" "$dir/calls.txt") - u0 )),$(grep "Tracery 9.9.9 is installed" "$dir/calls.txt" | grep -c 'omarchy restart shell')" "9.9.9,9.9.9,1,1"
+tt newerManifest "" >/dev/null
+check "...its own version: nothing to restart for" "$(ipcraw status | jq -r .restartNeeded)" ""
+# A notice said once that didn't get through (notify-send failed) is said
+# at its next occasion.
+u0=$(grep -c "Tracery 9.9.8 is installed" "$dir/calls.txt"); : > "$dir/notify-fails"
+tt newerManifest 9.9.8 >/dev/null; settle 0.6; tt newerManifest "" >/dev/null; tt newerManifest 9.9.8 >/dev/null; settle 0.6; tt newerManifest "" >/dev/null
+check "...a notice that didn't get through is said again at its next occasion" "$(( $(grep -c "Tracery 9.9.8 is installed" "$dir/calls.txt") - u0 ))" "2"
+rm -f "$dir/notify-fails"
+
 # --- every file through a bounded read, every write through a helper -------
 # (The marketplace's rule: a pipe, a device or a huge file read whole in the
 # shell would stall every bar.) For each file Tracery reads: a FIFO, a link
 # to /dev/zero, a folder, a file over its limit, NUL bytes; the shell keeps
 # answering, and each read fails within its deadline. A stand-in dd slows a
-# read on purpose: slow-dd (tracery.json, past the 3 s deadline, once),
-# busy-dd (tracery.json, 1 s, once), slow-record (the record: read, then
+# read on purpose: slow-dd (tracery.json, past the 3 s deadline, once;
+# twice with slow-dd-again), busy-dd (tracery.json, 1 s, once), slow-record (the record: read, then
 # held a moment), slow-line (looknfeel.lua, once).
-printf '#!/bin/sh\ncase "$*" in *tracery.json*) if [ -e "%s/slow-dd" ]; then rm -f "%s/slow-dd"; sleep 4; elif [ -e "%s/busy-dd" ]; then rm -f "%s/busy-dd"; sleep 1; fi ;; esac\ncase "$*" in *run/tracery/state*) if [ -e "%s/slow-record" ]; then rm -f "%s/slow-record"; /usr/bin/dd "$@"; s=$?; sleep 1; exit $s; fi ;; esac\ncase "$*" in *looknfeel.lua*) if [ -e "%s/slow-line" ]; then rm -f "%s/slow-line"; sleep 0.8; fi ;; esac\nexec /usr/bin/dd "$@"\n' "$dir" "$dir" "$dir" "$dir" "$dir" "$dir" "$dir" "$dir" > "$dir/bin/dd"; chmod +x "$dir/bin/dd"
+printf '#!/bin/sh\ncase "$*" in *tracery.json*) if [ -e "%s/slow-dd" ]; then rm -f "%s/slow-dd"; [ -e "%s/slow-dd-again" ] && /usr/bin/mv "%s/slow-dd-again" "%s/slow-dd"; sleep 4; elif [ -e "%s/busy-dd" ]; then rm -f "%s/busy-dd"; sleep 1; fi ;; esac\ncase "$*" in *run/tracery/state*) if [ -e "%s/slow-record" ]; then rm -f "%s/slow-record"; /usr/bin/dd "$@"; s=$?; sleep 1; exit $s; fi ;; esac\ncase "$*" in *looknfeel.lua*) if [ -e "%s/slow-line" ]; then rm -f "%s/slow-line"; sleep 0.8; fi ;; esac\nexec /usr/bin/dd "$@"\n' "$dir" "$dir" "$dir" "$dir" "$dir" "$dir" "$dir" "$dir" "$dir" "$dir" "$dir" > "$dir/bin/dd"; chmod +x "$dir/bin/dd"
 printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 0.9; cp "$cfg" "$dir/cfg-good"
 # The shell still answers (a file read whole in it would stall it for good;
 # 10 s leaves room for a busy machine).
@@ -1274,6 +1327,13 @@ check "tracery.json created empty, then written in place: read once it's written
 p0=$(grep -c "settings file has a problem" "$dir/calls.txt"); : > "$dir/slow-dd"
 printf '{"motion": {"moves": "spring", "open": "fade"}}\n' > "$cfg"; settle 8
 check "a read of tracery.json past its deadline: tried again 3 s later, nothing said, the change taken" "$(( $(grep -c "settings file has a problem" "$dir/calls.txt") - p0 )),$(st .open)" "0,fade"
+# Twice too slow (a busy login): counts as a problem, and the next reload
+# reads it again rather than wait for a change to the file.
+: > "$dir/slow-dd"; : > "$dir/slow-dd-again"
+printf '{"motion": {"moves": "spring", "open": "slide"}}\n' > "$cfg"; settle 9.5
+check "a read of tracery.json too slow twice: said as a problem" "$(st .problem | grep -c 'took too long'),$(st .open)" "1,fade"
+tt reloaded >/dev/null; settle 1.2
+check "...and the next reload reads it again: the problem gone, the change taken" "$(st .problem),$(st .open)" ",slide"
 # A save's own read past its deadline: tried once more, then saved.
 : > "$dir/slow-dd"
 check "a save whose read of tracery.json passed its deadline: read again 3 s later, saved" "$(ipc set motion.open '"grow"'),$(file .motion.open),$(st .saveError)" 'saved,"grow",'
@@ -1283,11 +1343,11 @@ check "a save whose read of tracery.json passed its deadline: read again 3 s lat
 cp "$cfg" "$dir/cfg-ok"; : > "$dir/busy-dd"; printf '{"motion": {"moves": "spring",}}\n' > "$cfg"; cp "$cfg" "$dir/cfg-broken"; sleep 0.3
 check "a file broken just before a save reads it: not saved, the file as it was typed" "$(ipc set motion.open '"fade"' | grep -c '^not saved: .*valid JSON'),$(cmp -s "$dir/cfg-broken" "$cfg" && echo same)" "1,same"
 cp "$dir/cfg-ok" "$cfg"; settle 2
-# Bytes that aren't UTF-8 in a value Tracery doesn't know (kept on save):
-# the swap compares the file's own bytes, not the text Qt made of them, so
-# it's saved (the unknown value as Qt read it).
-printf '{"motion": {"moves": "spring"}, "_x": "\377"}\n' > "$cfg"; settle 0.9
-check "a tracery.json with bytes that aren't UTF-8: still saved (the file's bytes compared, not the text)" "$(ipc set motion.open '"fade"'),$(file .motion.open)" 'saved,"fade"'
+# Bytes that aren't UTF-8 in a value Tracery doesn't know: read (the look
+# applies), but never saved, since they'd go back as U+FFFD: byte for byte
+# or no change.
+printf '{"motion": {"moves": "spring"}, "_x": "\377"}\n' > "$cfg"; cp "$cfg" "$dir/cfg-latin"; settle 0.9
+check "a tracery.json with bytes that aren't UTF-8: read, but not saved, the file kept byte for byte" "$(st .moves),$(ipc set motion.open '"fade"' | grep -c "^not saved: .*aren't UTF-8"),$(cmp -s "$dir/cfg-latin" "$cfg" && echo same)" "spring,1,same"
 cp "$dir/cfg-good" "$cfg"; settle 0.9
 # What a change answers at once, and what the status says when it's done.
 : > "$dir/busy-dd"; a=$(ipcraw set motion.open '"slide"'); b=$(ipcraw status | jq -r .busy); settle 1.6
@@ -1320,6 +1380,24 @@ check "...a disk that can't swap files atomically: not saved (a plain replace co
 rm -f "$dir/mv-noexchange"
 check "...and saved once it can (owner-only: it lists app classes)" "$(ipc set motion.open '"grow"'),$(stat -c %a "$cfg")" "saved,600"
 cp "$dir/cfg-good" "$cfg"; settle 0.9
+# The wider race: another program saving tracery.json after Tracery's read
+# but before its check (exit 8): read again, the change on top of it.
+printf '%s' "$cfg" > "$dir/help-meddle-json"
+check "a save landing before Tracery's check of tracery.json: read again, the change on top of it" "$(ipc set motion.open '"slide"'),$(file '[._saved, .motion.open]')" 'saved,["before","slide"]'
+rm -f "$dir/help-meddle-json"; cp "$dir/cfg-good" "$cfg"; settle 0.9
+# An edit landing right after Tracery's save, while the save is still
+# finishing (the watch's read waits for it): read once the save ends.
+printf '{"motion": {"moves": "spring", "open": "grow"}, "_saved": "after"}\n' > "$dir/cfg-after"; printf '%s' "$dir/cfg-after" > "$dir/mv-after"
+check "an edit landing just after Tracery's save: read once the save ends" "$(ipc set motion.open '"slide"' >/dev/null; settle 1; st .open),$(file ._saved)" 'grow,"after"'
+rm -f "$dir/mv-after"; cp "$dir/cfg-good" "$cfg"; settle 0.9
+# A save stopped by its deadline right after the exchange: its last line is
+# lost with the group, so the file left is one Tracery couldn't check, and
+# said as such, not as another program's save.
+k0=$(grep -c "settings save didn't finish" "$dir/calls.txt"); o0=$(grep -c "kept another program's save to its settings" "$dir/calls.txt"); : > "$dir/mv-hang"
+a=$(ipc set motion.open '"slide"'); left=$(ipcraw status | jq -r .settingsKept)
+check "a tracery.json save stopped by its deadline: not counted as saved, said as a file Tracery couldn't check, where it is" \
+  "$(cut -c1-9 <<< "$a"),$(( $(grep -c "settings save didn't finish" "$dir/calls.txt") - k0 )),$(( $(grep -c "kept another program's save to its settings" "$dir/calls.txt") - o0 )),$(case "$left" in "$(dirname "$cfg")"/.tracery-*) [ -f "$left" ] && echo there ;; esac)" "not saved,1,0,there"
+rm -f "$left" "$dir/mv-hang"; cp "$dir/cfg-good" "$cfg"; settle 0.9
 # looknfeel.lua and the menu file, the same ways.
 cp "$lnf" "$dir/lnf-aside"; cp "$menufile" "$dir/menu-aside" 2>/dev/null || printf '{\n}\n' > "$dir/menu-aside"
 for kind in fifo zero folder big nul; do

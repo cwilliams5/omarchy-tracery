@@ -55,6 +55,7 @@ function runSuite(dir, at, mutantFile) {
   let commands = [
     ["node", ["--test", "--test-reporter=tap", "tests/"]],
     ["bash", ["tests/read.test.sh"]],
+    ["bash", ["tests/queues.test.sh"]],
     ["bash", ["tests/service.test.sh"]],
     ["bash", ["tests/panel.test.sh"]],
     ["bash", ["tests/widget.test.sh"]]
@@ -62,7 +63,8 @@ function runSuite(dir, at, mutantFile) {
   if (all) commands.push(["bash", ["tests/nested.test.sh"]])
   // The suite that drives the mutated file goes first (the panel's and the
   // widget's would otherwise wait for the service suite, a quarter hour).
-  const first = !mutantFile ? -1 : /Panel\.qml$/.test(mutantFile) ? 3 : /BarWidget\.qml$/.test(mutantFile) ? 4 : /^bin\//.test(mutantFile) ? 1 : -1
+  const first = !mutantFile ? -1 : /Panel\.qml$/.test(mutantFile) ? 4 : /BarWidget\.qml$/.test(mutantFile) ? 5 : /^bin\//.test(mutantFile) ? 1
+    : /(TraceryRead|TraceryWrite|Runner)\.qml$/.test(mutantFile) ? 2 : -1
   if (first > 0) commands = [commands[first]].concat(commands.filter((c, i) => i !== first))
   if (at !== undefined) commands = [commands[at]]
   const failures = []

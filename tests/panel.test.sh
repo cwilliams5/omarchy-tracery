@@ -163,6 +163,14 @@ ShellRoot {
     function description(name: string): string { var c = find(panel, name); return c ? String(c.description) : "none" }
     function value(name: string): string { var c = find(panel, name); return c ? String(c.value !== undefined ? c.value : c.checked) : "none" }
     function open(): string { return String(svc.openPanel()) }
+    // The files newer than the running service (after omarchy plugin
+    // update, before the shell restarts): the manifest the panel is given
+    // says another version. "" puts the harness's own back.
+    function newerFiles(version: string): string {
+      panel.manifest = version === "" ? ({ id: "io.github.cwilliams5.tracery" }) : ({ id: "io.github.cwilliams5.tracery", version: version })
+      return panel.restartFor
+    }
+    function trySet(path: string, json: string): string { panel.set(path, JSON.parse(json)); return "ok" }
     function esc(): string { if (panel) panel.dismiss(); return "ok" }
     // The top-bar widget's copies, as BarWidget.qml counts them.
     function widgets(n: int): string { while (svc.widgetCopies < n) svc.widgetAdded(); while (svc.widgetCopies > n) svc.widgetRemoved(); return String(svc.widgetCopies) }
@@ -525,6 +533,16 @@ pt esc >/dev/null; sleep 0.3; pt open >/dev/null; sleep 0.4
 check "an earlier release's startup line: Update and Remove beside it" "$(pt text line),$(pt visible lineRemoveOld)" "Update,lineRemoveOld"
 check "...Update puts this version's lines in its place" "$(pt click line),$(sleep 0.5; pt text line),$(pt visible lineRemoveOld),$(grep -c 'if h then h:close(); dofile(f) end' "$home/.config/hypr/looknfeel.lua")" "ok,Remove,,0"
 pt click line >/dev/null; sleep 0.4; rm -f "$home/.config/hypr/looknfeel.lua"
+
+# Files newer than the running service (after an update, before the shell
+# restarts): the panel says to restart and changes nothing, since the old
+# service may not have what it would call.
+printf '{ "motion": { "moves": "spring" } }\n' > "$cfg"; sleep 1; cp "$cfg" "$dir/cfg-before-update"
+pt esc >/dev/null; sleep 0.3; pt open >/dev/null; sleep 0.4
+check "files newer than the service: the panel says restart the shell" "$(pt newerFiles 9.9.9),$(pt text message | grep -c 'Tracery 9.9.9 is installed: restart the shell')" "9.9.9,1"
+pt trySet motion.open '"fade"' >/dev/null; pt click switch:tiled.dim.enabled >/dev/null; sleep 0.8
+check "...and saves nothing" "$(cmp -s "$dir/cfg-before-update" "$cfg" && echo same)" "same"
+check "...its own version again: back to normal" "$(pt newerFiles ''),$(pt text message | grep -c 'restart the shell')" ",0"
 
 printf '{ "motion": { "moves": "spring", } }\n' > "$cfg"; sleep 1
 pt click switch:tiled.dim.enabled >/dev/null; sleep 0.3

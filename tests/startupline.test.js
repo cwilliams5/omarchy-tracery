@@ -433,6 +433,13 @@ test("outside Hyprland (Omarchy 4.6's keybindings scan, a plain lua) the look fi
   assert.notStrictEqual(look.tree.windowsMove.curve && look.tree.windowsMove.curve.type, "spring", "nothing applied")
   assert.strictEqual(fs.readFileSync(path.join(dir, "state"), "utf8"), "before\n", "the record untouched")
   assert.strictEqual(fs.readFileSync(path.join(dir, "shadow"), "utf8"), "before\n", "the shadow record kept")
+  // Only Hyprland runs it, whatever else runs the config: any other name
+  // (another Lua, the menu's own script, a shell) does nothing either.
+  for (const other of ["lua5.4", "luajit", "omarchy-menu-ke", "bash", "qs"]) {
+    const o = run(["dofile:" + OMARCHY_LOOK, "dofile:" + lookFile(LOOK)], Object.assign({}, env, { TRACERY_TEST_COMM: other }))
+    assert.strictEqual(o.tracery, undefined, other + ": no tracery global")
+    assert.strictEqual(fs.readFileSync(path.join(dir, "state"), "utf8"), "before\n", other + ": the record untouched")
+  }
   // The eval runs only inside Hyprland, so no guard: a Hyprland under
   // another name still takes the look.
   assert.ok(!chunk(LOOK).includes("/proc/self/comm"), "no guard in the eval")
