@@ -111,6 +111,9 @@ rm -f "$kept" second
 mkdir old; printf '#!/bin/sh\n[ "$1" = --help ] && { echo "Usage: mv SOURCE DEST"; exit 0; }\nexec /usr/bin/mv "$@"\n' > old/mv; chmod +x old/mv
 PATH="$D/old:$PATH" swap 'x' live.txt "$(md5 live.txt)" >/dev/null; rc=$?
 is "an mv without an atomic exchange: 4, nothing written" "$rc,$(tail -1 live.txt)" "4,saved meanwhile"
+mkdir nocopy; printf '#!/bin/sh\n[ "$1" = --help ] && { echo "Usage: mv [OPTION]... SOURCE DEST"; echo "      --no-copy  do not copy if renaming fails"; exit 0; }\nexec /usr/bin/mv "$@"\n' > nocopy/mv; chmod +x nocopy/mv
+PATH="$D/nocopy:$PATH" swap 'x' live.txt "$(md5 live.txt)" >/dev/null; rc=$?
+is "...one with --no-copy but no --exchange (before coreutils 9.5): 4 too" "$rc,$(tail -1 live.txt)" "4,saved meanwhile"
 
 # --- writing: put -----------------------------------------------------------
 put() { printf %s "$1" | timeout -k 1 5 "$W" put "$2" "$3" "$(printf %s "$1" | wc -c)" "$(printf %s "$1" | md5sum | cut -c1-32)"; }
