@@ -51,14 +51,19 @@ function copyRepo() {
 
 // Runs the suite in dir (or only its command `at`): { passed, failures:
 // [names of failed checks], failedAt: the command that failed first }.
-function runSuite(dir, at) {
+function runSuite(dir, at, mutantFile) {
   let commands = [
     ["node", ["--test", "--test-reporter=tap", "tests/"]],
+    ["bash", ["tests/read.test.sh"]],
     ["bash", ["tests/service.test.sh"]],
     ["bash", ["tests/panel.test.sh"]],
     ["bash", ["tests/widget.test.sh"]]
   ]
   if (all) commands.push(["bash", ["tests/nested.test.sh"]])
+  // The suite that drives the mutated file goes first (the panel's and the
+  // widget's would otherwise wait for the service suite, a quarter hour).
+  const first = !mutantFile ? -1 : /Panel\.qml$/.test(mutantFile) ? 3 : /BarWidget\.qml$/.test(mutantFile) ? 4 : /^bin\//.test(mutantFile) ? 1 : -1
+  if (first > 0) commands = [commands[first]].concat(commands.filter((c, i) => i !== first))
   if (at !== undefined) commands = [commands[at]]
   const failures = []
   let failedAt
@@ -67,7 +72,9 @@ function runSuite(dir, at) {
     const before = failures.length
     const run = spawnSync(command, commandArgs, {
       cwd: dir, encoding: "utf8", timeout: 1500000,  // the service suite alone takes about 12 minutes
-      env: Object.assign({}, process.env, { TRACERY_NESTED: process.env.TRACERY_NESTED || "tracery-nested-mutant" })
+      // A suite stops at its first failed check (one kills the mutant),
+      // unless --full counts them all.
+      env: Object.assign({}, process.env, { TRACERY_NESTED: process.env.TRACERY_NESTED || "tracery-nested-mutant" }, full ? {} : { TRACERY_FAIL_FAST: "1" })
     })
     const out = (run.stdout || "") + (run.stderr || "")
     for (const line of out.split("\n")) {
@@ -117,8 +124,8 @@ for (const mutant of mutants) {
       survivors++
       continue
     }
-    const result = runSuite(dir)
-    if (!result.passed && confirm && !runSuite(dir, result.failedAt).failures.length) {
+    const result = runSuite(dir, undefined, mutant.file)
+    if (!result.passed && confirm && !runSuite(dir, result.failedAt, mutant.file).failures.length) {
       survivors++
       console.log("FLAKY    " + mutant.name + ": killed once by " + result.failures[0] + ", not on the second run")
     } else if (result.passed) {

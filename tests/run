@@ -6,6 +6,7 @@
 cd "$(dirname "$0")/.." || exit 1
 status=0
 node --test tests/ 2>&1 | grep -E '^(not ok|ℹ (pass|fail))|^# (pass|fail)|✖' ; [ "${PIPESTATUS[0]}" = 0 ] || status=1
+bash tests/read.test.sh | grep -v '^ok'; [ "${PIPESTATUS[0]}" = 0 ] || status=1
 if [ "${1:-}" != quick ]; then
   bash tests/service.test.sh | grep -v '^ok'; [ "${PIPESTATUS[0]}" = 0 ] || status=1
   bash tests/panel.test.sh | grep -v '^ok'; [ "${PIPESTATUS[0]}" = 0 ] || status=1

@@ -6,13 +6,14 @@ How Tracery works is in CLAUDE.md. History is in git: the full development
 record (phases A to E, strict-review rounds 1 to 11, the redesign, the
 release review) is this file at 1.0.1, `git show v1.0.1:docs/PLAN.md`.
 
-## Status (2026-12-14)
+## Status (2026-12-15)
 
 1.0.5 is listed on the Omarchy plugin marketplace (2026-12-05, #16663,
 verified at c1a96e2). Omarchy 4.6.1 arrived on the maintainer's machine
 2026-12-14 with Hyprland 0.57.2 and a newer Quickshell build; the work
 below answers it. The next release is 1.1: Cody tried wobbly windows and
-kept them, and motion blur (2026-12-14). Any push to
+kept them, and motion blur (2026-12-14), and every file through a bounded
+read (2026-12-15, for the marketplace's December rules). Any push to
 main shows "Update unverified" on the listing until a verification
 request: one batched release.
 
@@ -138,14 +139,97 @@ against the code and Hyprland's source:
   does gets one stale record until the next apply). Omarchy's own
   `no_anim` windows (Omaview) can wobble when moved (Tracery doesn't
   match Omarchy's windows by class).
-- [ ] For Cody (December marketplace rules, older code; the prediction's
-  "likely Medium"): tracery.json, looknfeel.lua and the menu file are
-  read whole in the shell (`marketplace.md` section 1 names Tracery). The
-  fix is a capped helper read and asynchronous saves (Overherd's
-  `bin/overherd-read` and Transom 0.3's queue are the worked examples);
-  with it, the save-past-the-cap check (#17761) and the other section-4
-  items (`timeout -k`, capped helper output, notifications as a deadlined
-  process, a held Enter repeating a file edit).
+- [x] For Cody (December marketplace rules, older code; the prediction's
+  "likely Medium"): tracery.json, looknfeel.lua and the menu file were
+  read whole in the shell (`marketplace.md` section 1 names Tracery).
+  Done as "Every file through a bounded read" below (Cody chose option C,
+  2026-12-15).
+
+### Every file through a bounded read (2026-12-15)
+
+The design (kept outside the repo: `tracery-bounded-read-design.md`),
+option C, as Cody chose it: everything in one change, section 4
+included; limits 256 KB tracery.json, 1 MB looknfeel.lua and the menu
+file, 2 MB shell.json, 64 KB runtime files; commands answer "saving"
+("adding", "removing") and `status` holds the outcome; tracery.json made
+0600 when saved; no atomic exchange, no save; the runtime-folder reads
+converted too; a held Enter's repeats ignored on anything that writes a
+file. CLAUDE.md rule 12 and "How it works" say how.
+
+- [x] Reads: `bin/tracery-read` (Overherd's `overherd-read`, plus NULs
+  counted as \001, as Transom's `read-capped` does, and `--digest`) and
+  `TraceryRead.qml`, three readers (the settings watch, the user's files
+  and saves, the runtime folder), one run at a time, in order. Watch-only
+  FileViews on tracery.json, looknfeel.lua, the menu file and shell.json.
+  A slow tracery.json read is tried once more 3 s later. An unreadable
+  record is unknown, never "nothing in Hyprland".
+- [x] Writes: `bin/tracery-write` `swap` (the automatic update's script,
+  moved out of the QML with its steps, md5 checks and exit codes as they
+  were, plus: a missing file made by `ln -T`, `sync -d` before the
+  exchange, the live file's md5 over at most its limit plus one byte, a
+  last line saying what a kept temp file holds, `--private`) and `put`
+  (Tracery's own files, into a folder checked private at every write,
+  never made). `TraceryWrite.qml`, one run at a time, in order; look.lua
+  writes collapse (the newest waiting one wins).
+- [x] tracery.json's saves are Transom's queue (read, edit each change in
+  order, refuse past 256 KB, swap, read again and retry once when another
+  save met it); the line and the menu row one job each, the panel's
+  buttons and the automatic update alike, decided from the disk. PLAN's
+  accepted "one save in the instant between the read and the rename can
+  be lost" is gone with it.
+- [x] Reload events judged only with a read of the record asked for after
+  them (`judgeReloads`); the record's counts taken at start; apply.lua and
+  the reload's emptied look.lua written inside the hyprctl slot.
+- [x] Section 4: `timeout -k` on every helper (the reload request under
+  an outer `timeout -k 1 10`, the teardown `-k 2 60`), output capped at
+  the producer (64 KB hyprctl, 256 KB configerrors), watchdogs that stop
+  their run, the marker under `timeout -k` (the shell's pid from
+  `/proc/$PPID/stat`), notifications and `putBarWidget` through
+  `Runner.qml` (Transom's); the teardown is the one detached run.
+- [x] A held Enter (r6 #2): the panel's switches and buttons, its looks
+  row and the widget's dropdown forward their keys to a guard that takes
+  the repeats of Return, Enter and Space (`PanelModel.heldRepeat`).
+- [x] Tests: `tests/read.test.sh` (the helpers: FIFOs, links to
+  /dev/zero, over the limit, NULs, the digest, the swap's meddles, `-`,
+  `put` into a folder gone, open or swapped for a link, a short write, a
+  full disk); the service suite's wrappers wait for `busy` and print the
+  outcome; new checks for each file as a FIFO, a link to /dev/zero, a
+  folder, over its limit and with NULs, a BOM'd tracery.json, created
+  empty then written in place, a slow read (twice), saves past the
+  limits, swap meddles on tracery.json, the up-front answers and
+  `status`, queue order, a record read from before a reload, the counts
+  taken at start, answers and error lists over their caps, folders
+  swapped for links; the panel's busy buttons and a refusal arriving
+  later; the widget's refusal said after its save ends; static rules
+  (FileViews only watch, `timeout -k`, capped collectors, one detached
+  run, the held-key guard on every control that writes).
+- [ ] Mutants: MUTANT_COUNTS
+- Accepted (the design's risks and what the build found):
+  - A plugin reload mid-save: Quickshell kills `timeout`, whose child
+    carries on, so that save lands (or is put back) with nobody told; the
+    new copy reads afresh at start, and the panel is gone with it anyway.
+  - More processes per change (a read, a swap and a read back for a line
+    or menu edit; a read of looknfeel.lua before each look.lua write; the
+    record after each "ok"): still event-driven, nothing polls.
+  - A save stopped by its deadline: GNU timeout signals the whole group,
+    so the swap's last line (what a kept temp file holds) can be lost;
+    then it's said as "a file Tracery couldn't check" and taken for
+    someone's save.
+  - `put` checks the folder it writes into, not that folder's parents
+    (checked at start, links resolved then).
+  - A looknfeel.lua or menu file that starts with a byte-order mark could
+    now be written back byte for byte (the read keeps it), but is still
+    left to be edited by hand, as before.
+  - A held Enter on a dropdown isn't guarded (Omarchy's Dropdown handles
+    its keys inside: its list opens and closes, and the same choice saves
+    nothing). A real auto-repeated key can't be sent offscreen (QtTest has
+    no auto-repeat): the guard's rule is node-tested, its wiring checked by
+    the static test.
+  - A watch that met a link to a device or a folder at its path sees
+    nothing more until the next read of that file (a panel opening, a
+    reload, a change asked for), which points it at the path again.
+  - At start, a reload that lands before the first read of the record is
+    taken as from before this copy (one eval), as before.
 
 ### Marketplace review (#16663, closed 2026-12-05)
 
@@ -263,26 +347,13 @@ marketplace prediction; the round in brackets.
   per-instance runtime folders accumulate on tmpfs until logout; with the
   runtime folder deleted by hand, the shell-exited check is skipped
   (R11-N, R7-L3).
-- Reads of the user's own `looknfeel.lua` and menu file have no size limit
-  (Quickshell already refuses a non-regular file, so a FIFO can't block
-  them). What's left is size, and these are the user's own config files,
-  in the user's own folders: only the user's own process could make them
-  huge, and Hyprland itself reads looknfeel.lua on every reload. (That
-  covers the read after each Hyprland reload without the line, and the
-  read-backs of Tracery's own writes; round 4 prediction.) Temporary names
-  in the private runtime folder are predictable (the reviewer accepted
-  the same in Kumiko, #16118) (R11 prediction).
-- The panel's own edits of looknfeel.lua and the menu file (Add, Remove,
-  Update, pressed by the user) re-read the file just before an atomic
-  rename: a save made before that read is refused, one in the instant
-  between the read and the rename can be lost (QML can't wait for a
-  process, so the compare-and-swap is kept for the automatic update,
-  which runs unasked at start; an editor's save works the same way).
-  Not covered by a mutant: the panel refusing while the automatic update
-  runs (a window of milliseconds), the run nonce, and a copy that finds
-  the line already replaced staying quiet (two copies at once). An atomic replace keeps the file's mode
-  and follows a link to its target, but not ACLs or extra hard links
-  (round 4 prediction).
+- Temporary names in the private runtime folder are predictable (the
+  reviewer accepted the same in Kumiko, #16118) (R11 prediction).
+- The swap (every edit of the user's files): not covered by a mutant, the
+  run nonce, and a copy that finds the line already replaced staying
+  quiet (two copies at once). An exchange keeps the file's mode (copied
+  with `chmod --reference`) and follows a link to its target, but not
+  ACLs or extra hard links (round 4 prediction).
 - Not covered by a mutant: the teardown's overall deadline, and the
   prototype-free maps (no behaviour a test can tell apart cheaply). Nor,
   from round 3: `chmod -h` against a link swapped in between (a race no
@@ -290,7 +361,11 @@ marketplace prediction; the round in brackets.
   10 s), the look.lua-only re-check of the runtime folder (look.lua is
   written after an apply, which re-checks first), and the teardown's
   second takeover check under the lock (it only matters in the moment
-  between the wait's last look and the removal).
+  between the wait's last look and the removal). Nor, from the bounded
+  read (2026-12-15): `sync -d` before the exchange (no test can cut the
+  power), the save queue's limit of 100, and a `markRunning` while the
+  check still runs (Quickshell runs it again after the first exits all the
+  same).
   `r10-teardown-lock-fatal` is retired: the lock is opened only in a
   folder that passed its check. Nor, from round 4: that the
   automatic update writes the real look only after its swap is in (any

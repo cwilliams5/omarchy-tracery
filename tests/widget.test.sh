@@ -155,7 +155,8 @@ ShellRoot {
     // command line won't pass "show" or "hide" as an argument at all;
     // omarchy-shell goes through Omarchy's socket, where they work. That
     // dispatch isn't covered here.)
-    function iconCmd(on: bool): string { return svc.setIcon(on) }
+    // (A change answers "saving"; its outcome comes when the save ends.)
+    function iconCmd(on: bool): string { return svc.setIcon(on, "") }
   }
 }
 EOF
@@ -176,7 +177,8 @@ ipc() { XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" --any-display call trace
 st() { wt state | jq -r "$1"; }
 cfg="$home/xdg-config/omarchy/tracery.json"
 file() { jq -c "$1" "$cfg" 2>/dev/null; }
-check() { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "not ok - $1"; echo "    got:  $2"; echo "    want: $3"; fail=1; fi; }
+# (TRACERY_FAIL_FAST, set by tests/mutate.js: stop at the first failure.)
+check() { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "not ok - $1"; echo "    got:  $2"; echo "    want: $3"; fail=1; [ -n "${TRACERY_FAIL_FAST:-}" ] && exit 1; fi; }
 for _ in $(seq 1 60); do [ "$(st .ready 2>/dev/null)" = "true" ] && break; sleep 0.25; done
 sleep 0.4
 
@@ -198,14 +200,14 @@ check "Open Tracery's panel summons it and closes the dropdown" "$(st .summons),
 wt openDropdown >/dev/null; wt click icon-switch >/dev/null; sleep 0.4
 check "the switch hides the icon: saved, invisible and zero-sized both ways, still on the bar" "$(file .icon),$(st .visible),$(st .width),$(st .height),$(st .copies)" "false,false,0,0,1"
 check "...without putting anything on the bar (it's there)" "$(cat "$dir/calls.txt" 2>/dev/null | grep -c putBarWidget)" "0"
-check "icon show brings it back" "$(wt iconCmd true),$(sleep 0.4; st .visible),$(file .icon)" "saved,true,true"
+check "icon show brings it back" "$(wt iconCmd true),$(sleep 0.4; st .visible),$(file .icon)" "saving,true,true"
 
 wt widget false >/dev/null; sleep 0.3
 check "the widget gone (dragged off): it uncounts itself" "$(st .copies),$(ipc icon state)" "0,shown, off the bar"
 wt iconCmd false >/dev/null; sleep 0.3
 r=$(wt iconCmd true); sleep 0.4   # the put-back is a detached command: let it run
-check "icon show with no widget on a bar puts it back with Omarchy's own command" \
-  "$r,$(grep -c 'omarchy-shell shell putBarWidget io.github.cwilliams5.tracery {}' "$dir/calls.txt")" "saved,1"
+check "icon show with no widget on a bar puts it back with Omarchy's own command (once it's saved)" \
+  "$r,$(grep -c 'omarchy-shell shell putBarWidget io.github.cwilliams5.tracery {}' "$dir/calls.txt")" "saving,1"
 wt widget true >/dev/null; sleep 0.6
 check "...and the widget back counts itself again" "$(st .copies),$(st .visible)" "1,true"
 
@@ -260,6 +262,16 @@ wt openDropdown >/dev/null; wt pick looks lively >/dev/null; sleep 0.4
 check "...in Tracery's own words: no value from the settings file reaches the notification (round 3)" \
   "$(( $(grep -c "couldn't wear that look" "$dir/calls.txt") - n0 )),$(grep -c 'tq-secret-7731' "$dir/calls.txt")" "3,0"
 check "...while the command's answer gives the reason" "$(ipc look lively | grep -c 'tq-secret-7731')" "1"
+cat "$dir/cfg-before" > "$cfg"; sleep 0.8
+# Refused when the save ends, not at once (the copy of one's own settings
+# can't be made: the backups folder is a file here): said all the same,
+# though the dropdown is closed by then.
+printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; sleep 0.8
+mv "$home/.local/state/tracery/backups" "$dir/backups-aside"; : > "$home/.local/state/tracery/backups"
+wt openDropdown >/dev/null; wt pick looks lively >/dev/null; wt keyClose >/dev/null; sleep 0.8
+check "a look refused when its save ends: said, the dropdown closed by then, the settings unchanged" \
+  "$(( $(grep -c "couldn't wear that look" "$dir/calls.txt") - n0 )),$(st .opened),$(file .motion.moves),$(file .look)" '4,false,"spring",null'
+rm -f "$home/.local/state/tracery/backups"; mv "$dir/backups-aside" "$home/.local/state/tracery/backups"
 cat "$dir/cfg-before" > "$cfg"; sleep 0.8
 printf '{nope' > "$home/.config/omarchy/shell.json"; sleep 0.6
 check "shell.json unreadable: no warning (assume listed)" "$(st .warn)" "false"

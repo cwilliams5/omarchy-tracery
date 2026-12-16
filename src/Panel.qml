@@ -20,7 +20,11 @@ import "Generator.js" as Generator
 // friends), so every change goes through the same checks as the command
 // line: read again first, refused while the file has a problem. What it
 // shows follows the service's settings, so an edit by hand shows up here.
-// Sliders save once they stop (a touchpad flick sends many releases).
+// Sliders save once they stop (a touchpad flick sends many releases). A
+// save lands a moment after the call: what the service refuses at once is
+// shown straight away, the rest when the save ends (the service's
+// `answered` signal: this panel may be gone by then, and then nothing is
+// told).
 Item {
   id: root
 
@@ -37,10 +41,15 @@ Item {
   onTabChanged: if (root.service) root.service.panelTab = root.tab
   // The last thing a change said, when it wasn't saved.
   property string message: ""
-  // Appearance > Tracery in the Omarchy menu: "ours", "theirs" or "none".
-  property string menuState: "none"
-  // The startup line in looknfeel.lua: "ours", "theirs" or "none".
-  property string lineState: "none"
+  // Appearance > Tracery in the Omarchy menu: "ours", "theirs", "none"
+  // ("checking" until the service has read the file; "unreadable").
+  readonly property string menuState: root.service ? root.service.menuState : "none"
+  // The startup line in looknfeel.lua: "ours", "old", "theirs", "none"
+  // (likewise).
+  readonly property string lineState: root.service ? root.service.lineState : "none"
+  // The repeats of a held key (Omarchy's Button and Toggle act on each), for
+  // every control that writes a file: one press, one change.
+  readonly property var heldKeys: heldKeysGuard
 
   readonly property var s: root.service && root.service.settings ? root.service.settings : null
   readonly property bool hasSettings: root.s !== null
@@ -64,11 +73,10 @@ Item {
   function open(payloadJson) {
     root.opened = true
     root.message = ""
-    root.menuState = root.service ? root.service.menuRowState() : "none"
-    root.lineState = root.service ? root.service.startupLineState() : "none"
-    // A state folder refused before is checked again, so one put right
-    // meanwhile takes a backup at the first press.
-    if (root.service && typeof root.service.recheckStateFolderIfRefused === "function") root.service.recheckStateFolderIfRefused()
+    // looknfeel.lua and the menu file read again; a state folder refused
+    // before is checked again, so one put right meanwhile takes a backup at
+    // the first press.
+    if (root.service && typeof root.service.refreshFileStates === "function") root.service.refreshFileStates()
     // The window list's classes come from Hyprland's IPC: fetched again, so
     // windows opened since show in "Add an open app".
     if (typeof Hyprland.refreshToplevels === "function") Hyprland.refreshToplevels()
@@ -88,21 +96,29 @@ Item {
     else root.close()
   }
 
+  // What the service said straight away: a refusal is shown, anything else
+  // clears the message (how it went comes later, by `answered`).
+  function said(result) {
+    root.message = result.indexOf("not saved") === 0 || result.indexOf("not changed") === 0 ? result : ""
+  }
+  Connections {
+    target: root.service
+    function onAnswered(what, answer, from) { if (from === "panel") root.said(answer) }
+  }
+
   // One setting, now (a slider still waiting is saved first, so the two
   // land in the order they were made).
   function set(path, value) {
     if (!root.service) return
     if (saveSoon.running) root.flush()
-    var result = root.service.setSetting(path, value)
-    root.message = result.indexOf("not saved") === 0 ? result : ""
+    root.said(root.service.setSetting(path, value, "panel"))
   }
 
   // Several settings, in one save (a wobble slider moved off a preset).
   function setMany(changes) {
     if (!root.service) return
     if (saveSoon.running) root.flush()
-    var result = root.service.setSettings(changes)
-    root.message = result.indexOf("not saved") === 0 ? result : ""
+    root.said(root.service.setSettings(changes, "panel"))
   }
 
   // A slider's setting, once the slider has stopped.
@@ -121,8 +137,7 @@ Item {
     var list = []
     for (var path in waiting) list.push([path, waiting[path]])
     if (list.length === 0 || !root.service) return
-    var result = root.service.setSettings(list)
-    root.message = result.indexOf("not saved") === 0 ? result : ""
+    root.said(root.service.setSettings(list, "panel"))
   }
   Timer {
     id: saveSoon
@@ -157,8 +172,7 @@ Item {
   function look(id) {
     if (!root.service) return
     root.flush()
-    var result = root.service.wearLook(id)
-    root.message = result.indexOf("not saved") === 0 ? result : ""
+    root.said(root.service.wearLook(id, "panel"))
   }
 
   // While a slider is held, the card doesn't take the drag (a few pixels of
@@ -200,27 +214,19 @@ Item {
     return Model.openApps(classes, root.s ? root.s.apps : [])
   }
 
+  // The menu row's and the line's buttons: their state follows the
+  // service's reads of the files, and they wait while the file is being
+  // read or changed.
   function setMenu(on) {
     if (!root.service) return
-    var result = root.service.setMenuRow(on)
-    root.message = result.indexOf("not changed") === 0 ? result : ""
-    root.menuState = on && (result === "added" || result === "already there") ? "ours"
-      : (!on && (result === "removed" || result === "not there") ? "none" : root.service.menuRowState())
+    root.said(root.service.setMenuRow(on, "panel"))
   }
-
-  // The line changed while the panel is open (Tracery replacing an earlier
-  // release's): shown.
-  Connections {
-    target: root.service
-    function onLineEditsChanged() { root.lineState = root.service.startupLineState() }
-  }
-
   function setLine(on) {
     if (!root.service) return
-    var result = root.service.setStartupLine(on)
-    root.message = result.indexOf("not changed") === 0 ? result : ""
-    root.lineState = root.service.startupLineState()
+    root.said(root.service.setStartupLine(on, "panel"))
   }
+  readonly property bool menuReady: !!root.service && !root.service.menuBusy && root.menuState !== "checking"
+  readonly property bool lineReady: !!root.service && !root.service.lineBusy && root.lineState !== "checking"
 
   // What the header says under the title.
   // The header's line: a few words (Omarchy's PanelHero draws it on one
@@ -367,6 +373,15 @@ Item {
     }
   }
 
+  // Takes a held key's repeats (Return, Enter, Space) before the control
+  // does: Omarchy's Button and Toggle act on every repeat, so a held Enter
+  // on a control that writes a file would write it again and again (Add
+  // under "Load with Hyprland", a switch). Such controls forward their keys
+  // here first (Keys.forwardTo); everything but a repeat goes on to them.
+  component HeldKeys: Item {
+    Keys.onPressed: function(event) { event.accepted = Model.heldRepeat(event.isAutoRepeat, event.key) }
+  }
+
   // A switch row for one boolean setting.
   component SwitchRow: Toggle {
     id: sw
@@ -374,6 +389,7 @@ Item {
     property string path: ""
     property bool on: false
     objectName: "switch:" + sw.path
+    Keys.forwardTo: sw.panel ? [sw.panel.heldKeys] : []
     checked: sw.on
     foreground: sw.panel ? sw.panel.fg : Commons.Color.popups.text
     Layout.fillWidth: true
@@ -402,6 +418,7 @@ Item {
       anchors.fill: parent
       focus: true
       Keys.onEscapePressed: root.dismiss()
+      HeldKeys { id: heldKeysGuard }
       // Whatever Tab reaches stays in view.
       property var focused: Window.activeFocusItem
       onFocusedChanged: if (focused && focused !== keyCatcher) root.ensureVisible(focused)
@@ -484,6 +501,7 @@ Item {
               ButtonGroup {
                 id: looks
                 objectName: "looks"
+                Keys.forwardTo: [heldKeysGuard]
                 options: Looks.LOOKS.map(function(l) { return { value: l.id, label: l.name, tooltip: l.description } })
                 value: root.service ? root.service.wornLook : ""
                 foreground: root.fg
@@ -498,6 +516,7 @@ Item {
             PanelSectionHeader { text: "Motion"; foreground: root.fg; Layout.fillWidth: true }
             Toggle {
               objectName: "switch:motion.moves"
+              Keys.forwardTo: [heldKeysGuard]
               foreground: root.fg
               Layout.fillWidth: true
               label: "Spring motion"
@@ -813,6 +832,7 @@ Item {
                   Label { text: appRow.app.class || ""; font.bold: true; elide: Text.ElideRight; wrapMode: Text.NoWrap }
                   Button {
                     objectName: "app-remove:" + appRow.index
+                    Keys.forwardTo: [heldKeysGuard]
                     text: "Remove"
                     focusable: true
                     foreground: root.fg
@@ -828,6 +848,7 @@ Item {
                 }
                 Toggle {
                   objectName: "app-animate:" + appRow.index
+                  Keys.forwardTo: [heldKeysGuard]
                   foreground: root.fg
                   Layout.fillWidth: true
                   label: "Animates"
@@ -836,6 +857,7 @@ Item {
                 }
                 Toggle {
                   objectName: "app-dim:" + appRow.index
+                  Keys.forwardTo: [heldKeysGuard]
                   foreground: root.fg
                   Layout.fillWidth: true
                   label: "Dims when unfocused"
@@ -844,6 +866,7 @@ Item {
                 }
                 Toggle {
                   objectName: "app-wobble:" + appRow.index
+                  Keys.forwardTo: [heldKeysGuard]
                   // An app that never animates never wobbles either.
                   visible: root.wobbleOn && appRow.app.animate
                   foreground: root.fg
@@ -866,6 +889,7 @@ Item {
             PanelSectionHeader { text: "Top-bar icon"; foreground: root.fg; Layout.fillWidth: true }
             Toggle {
               objectName: "switch:icon"
+              Keys.forwardTo: [heldKeysGuard]
               foreground: root.fg
               Layout.fillWidth: true
               label: "Show Tracery's icon on the top bar"
@@ -878,7 +902,7 @@ Item {
                 ? "Hide it here, not by dragging it off: on this install, dragging it off the bar turns Tracery off (omarchy plugin enable io.github.cwilliams5.tracery brings it back)."
                 : "Hidden, Tracery keeps working; this switch, or omarchy-shell tracery icon show, brings it back."
               checked: onBar
-              onClicked: if (root.service) root.message = (function(r) { return r.indexOf("not saved") === 0 ? r : "" })(root.service.setIcon(!onBar))
+              onClicked: if (root.service) root.said(root.service.setIcon(!onBar, "panel"))
             }
 
             // --- the Omarchy menu ---
@@ -894,6 +918,9 @@ Item {
               Button {
                 objectName: "menu"
                 visible: root.menuState !== "theirs"
+                enabled: root.menuReady
+                opacity: enabled ? 1 : 0.5
+                Keys.forwardTo: [heldKeysGuard]
                 text: root.menuState === "ours" ? "Remove" : "Add"
                 bordered: true
                 focusable: true
@@ -915,6 +942,9 @@ Item {
               Button {
                 objectName: "line"
                 visible: root.lineState !== "theirs"
+                enabled: root.lineReady
+                opacity: enabled ? 1 : 0.5
+                Keys.forwardTo: [heldKeysGuard]
                 text: root.lineState === "ours" ? "Remove" : root.lineState === "old" ? "Update" : "Add"
                 bordered: true
                 focusable: true
@@ -925,6 +955,9 @@ Item {
               Button {
                 objectName: "lineRemoveOld"
                 visible: root.lineState === "old"
+                enabled: root.lineReady
+                opacity: enabled ? 1 : 0.5
+                Keys.forwardTo: [heldKeysGuard]
                 text: "Remove"
                 bordered: true
                 focusable: true

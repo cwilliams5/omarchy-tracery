@@ -40,7 +40,8 @@ ln -s /usr/share/omarchy/shell/Ui "$dir/cfg/Ui"
 # Every command Tracery runs, logged instead of run. The stand-in hyprctl
 # acts as Hyprland would from a little state the test sets:
 #   reply-eval      what eval answers (default "ok"); an ok eval writes the
-#                   record the real chunk writes ($dir/run/tracery/state),
+#                   record the real chunk writes ($dir/run/tracery/state,
+#                   renamed into place as the chunk does it),
 #                   its status from reply-status if there, its count of
 #                   reload events carried from the record before it
 #   hang / slow     eval hangs (until killed) / takes a second
@@ -99,11 +100,11 @@ case "\$1" in
     # an eval keeps it), then "applied <steps>".
     if [ "\$reply" = ok ]; then
       mkdir -p "$dir/run/tracery"
-      ev=\$(sed -n '1s/^[a-z]* [^ ]* [0-9]* \([0-9]*\) .*/\1/p' "$dir/run/tracery/state" 2>/dev/null)
+      ev=; [ -f "$dir/run/tracery/state" ] && ev=\$(sed -n '1s/^[a-z]* [^ ]* [0-9]* \([0-9]*\) .*/\1/p' "$dir/run/tracery/state" 2>/dev/null)
       if [ -e "$dir/reply-status" ]; then st=\$(cat "$dir/reply-status"); else st="applied \$(printf '%s' "\$2" | grep -o '{ key = "' | wc -l)"; fi
       keys=\$(printf '%s' "\$st" | sed -n 's/^applied \([0-9]*\).*/\1/p')
       sg=\$(printf '%s' "\$2" | sed -n 's/^  local look = "\(.*\)"\$/\1/p' | head -1)
-      printf 'plugin %s %s %s %s ok\n%s\n' "\${sg:--}" "\${keys:-0}" "\${ev:-0}" "\$(date +%s)" "\$st" > "$dir/run/tracery/state"
+      printf 'plugin %s %s %s %s ok\n%s\n' "\${sg:--}" "\${keys:-0}" "\${ev:-0}" "\$(date +%s)" "\$st" > "$dir/run/tracery/state.tmp" && mv -fT "$dir/run/tracery/state.tmp" "$dir/run/tracery/state"
     fi
     echo "\$reply" ;;
   repl)
@@ -129,7 +130,8 @@ done
 #   (holding a path), a save lands in that file first (before the check);
 # - an exchange (mv ... --exchange -- NEW LIVE): logged; with mv-meddle, a
 #   save lands in LIVE just before it (another program saving
-#   looknfeel.lua at that moment); with mv-noexchange, it fails, as on a
+#   looknfeel.lua at that moment; with mv-meddle-json, tracery.json, a
+#   valid one, written in place); with mv-noexchange, it fails, as on a
 #   filesystem without it; the exchange after a meddled one (the swap-back)
 #   fails with mv-fail-second, or meets a second save with mv-meddle2; with
 #   mv-kill, the script is stopped right after the exchange (as timeout's
@@ -149,6 +151,7 @@ case " \$* " in *" --exchange "*)
     [ -e "$dir/mv-fail-second" ] && { rm -f "$dir/mv-fail-second"; exit 1; }
     [ -e "$dir/mv-meddle2" ] && { rm -f "$dir/mv-meddle2"; printf -- '-- second save\n' >> "\$live"; }
   elif [ -e "$dir/mv-meddle" ]; then rm -f "$dir/mv-meddle"; printf -- '-- saved meanwhile\n' >> "\$live"; : > "$dir/mv-second"
+  elif [ -e "$dir/mv-meddle-json" ]; then rm -f "$dir/mv-meddle-json"; printf '{"motion": {"moves": "spring"}, "_saved": "meanwhile"}\n' > "\$live"; : > "$dir/mv-second"
   fi
   if [ -e "$dir/mv-kill" ]; then rm -f "$dir/mv-kill"; /usr/bin/mv "\$@"; kill -TERM \$PPID; exit 0; fi
 ;; esac
@@ -174,31 +177,44 @@ ShellRoot {
   }
   Loader { id: svcLoader; active: true; sourceComponent: Component { T.Service { shell: fakeShell } } }
   readonly property var svc: svcLoader.item
+  property string manySaid: ""
   ShellIpc {
     target: "tracery.test"
     function state(): string {
       if (!svc) return JSON.stringify({ loaded: false })
-      return JSON.stringify({ loaded: true, version: svc.version, state: svc.applyState, status: svc.statusText,
+      return JSON.stringify({ loaded: true, version: svc.version, state: svc.applyState, status: svc.statusText, warn: svc.onlyThroughWidget,
         problem: svc.settingsProblem, settingsError: svc.settingsError, saveError: svc.saveError,
         hasSettings: svc.settings !== null, moves: svc.settings ? svc.settings.motion.moves : "", open: svc.settings ? svc.settings.motion.open : "",
         notes: svc.notes.length, lastGood: svc.lastGoodCode.length, iconShown: svc.topBarIconShown,
-        stateChecked: svc.stateFolderDone, statePrivate: svc.statePrivate })
+        stateChecked: svc.stateFolderDone, statePrivate: svc.statePrivate,
+        busy: svc.busy, lastChange: svc.lastChange, manySaid: manySaid })
     }
     function service(on: bool): string { svcLoader.active = on; return String(!!svc) }
     function reloaded(): string { svc.configReloaded(); return "ok" }
     function event(name: string): string { svc.hyprEvent(name); return "ok" }
     // (qs ipc reads "show" as its own word: the icon command by its function.)
-    function iconShow(): string { return svc.setIcon(true) }
+    function iconShow(): string { return svc.setIcon(true, "") }
+    // A request that can't be answered (its helper hangs), straight to the
+    // hyprctl slot; and the config-errors check alone.
+    function reloadNow(): string { svc.send({ kind: "reload" }); return "ok" }
+    function errorsNow(): string { svc.checkConfigErrors(); return "ok" }
+    // Changes queued in one tick land in the order they were made.
+    function inOrder(): string {
+      svc.setSetting("motion.open", "fade", ""); svc.setSetting("motion.open", "grow", "")
+      svc.setSetting("tiled.glow.range", 20, ""); return svc.wearLook("calm", "")
+    }
     // What the panel does when it opens: a refused state folder checked again.
     function panelOpens(): string { svc.recheckStateFolderIfRefused(); return "ok" }
     // Saves in one tick, as the panel makes them (R5-M1): eight keys, each
     // set once, so a save built on a stale read loses one for good. (Two
-    // saves alone lost the race only under load.)
+    // saves alone lost the race only under load.) What each said at once is
+    // returned; what each said when it was done, in manySaid.
     function manySaves(): string {
       var ps = [["motion.duration", 0.47], ["tiled.glow.range", 23], ["motion.bounce", 0.31], ["tiled.glow.power", 4],
                 ["floating.shadow.range", 41], ["tiled.glow.opacity", 0.33], ["floating.shadow.power", 1], ["floating.shadow.opacity", 0.66]]
       var said = {}
-      for (var i = 0; i < ps.length; i++) said[svc.setSetting(ps[i][0], ps[i][1])] = true
+      manySaid = ""
+      for (var i = 0; i < ps.length; i++) said[svc.setSettings([ps[i]], "", function(a) { manySaid = manySaid === "" ? a : manySaid + "," + a })] = true
       return Object.keys(said).join(",")
     }
     function setting(path: string, json: string): string { return svc.setSetting(path, JSON.parse(json)) }
@@ -239,9 +255,22 @@ launch() {
 launch log.txt
 
 fail=0
-tt() { XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" --any-display call tracery.test "$@" 2>/dev/null; }
-st() { tt state | jq -r "$1"; }
-check() { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "not ok - $1"; echo "    got:  $2"; echo "    want: $3"; fail=1; fi; }
+# A change answers "saving" ("adding", "removing"), and how it went comes
+# when it's done: waited for (up to 10 s: a change that never ends fails
+# its check), then printed as the status has it. Anything else is printed
+# as it is.
+settled() {
+  case "$1" in saving|adding|removing) ;; *) printf '%s\n' "$1"; return ;; esac
+  local s
+  for _ in $(seq 100); do s=$("$2"); [ "$(jq -r .busy <<< "$s")" = false ] && break; sleep 0.1; done
+  jq -r 'if .busy then "still busy" else (.lastChange.answer // "none") end' <<< "$s"
+}
+ttraw() { XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" --any-display call tracery.test "$@" 2>/dev/null; }
+tt() { settled "$(ttraw "$@")" ttstate; }
+ttstate() { ttraw state; }
+st() { ttraw state | jq -r "$1"; }
+# (TRACERY_FAIL_FAST, set by tests/mutate.js: stop at the first failure.)
+check() { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "not ok - $1"; echo "    got:  $2"; echo "    want: $3"; fail=1; [ -n "${TRACERY_FAIL_FAST:-}" ] && exit 1; fi; }
 for _ in $(seq 1 60); do [ "$(st .loaded 2>/dev/null)" = "true" ] && break; sleep 0.25; done
 
 evals() { [ -e "$dir/evals.bin" ] || { echo 0; return; }; tr -cd '\0' < "$dir/evals.bin" | wc -c; }
@@ -250,8 +279,8 @@ calls() { grep -c "^$1" "$dir/calls.txt" 2>/dev/null || true; }
 cfg="$home/xdg-config/omarchy/tracery.json"
 file() { jq -c "$1" "$cfg" 2>/dev/null; }
 settle() { sleep "${1:-0.6}"; }
-# Until the state folder's check has left its token (the step after a start).
-checked() { for _ in $(seq 50); do [ -e "$home/xdg-state/tracery/backups/.checked" ] && break; sleep 0.1; done; }
+# Until the state folder's check has settled (the step after a start).
+checked() { for _ in $(seq 50); do [ "$(st .stateChecked)" = true ] && [ -d "$home/xdg-state/tracery/backups" ] && break; sleep 0.1; done; }
 
 check "the service loads" "$(st .loaded)" "true"
 check "the test's Quickshell is sealed (private bus that starts nothing, scratch home, no display)" "$(sealed_problems "$qs_pid" "$home" "$SEALED_BUS")" ""
@@ -491,7 +520,9 @@ check "a typo keeps the last good value, and the look is sent unchanged" "$(st .
 printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 0.9
 
 # Looks: worn through the command and cycled; the apps stay.
-ipc() { XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" --any-display call tracery "$@" 2>/dev/null; }
+ipcraw() { XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" --any-display call tracery "$@" 2>/dev/null; }
+ipc() { settled "$(ipcraw "$@")" ipcstatus; }
+ipcstatus() { ipcraw status; }
 printf '{"motion": {"open": "grow"}, "apps": [{"class": "mpv", "dim": false}], "_mine": 1}\n' > "$cfg"; settle 0.9
 before=$(cat "$cfg")
 check "a look is worn" "$(ipc look lively)" "saved"
@@ -536,9 +567,10 @@ check "the looks are listed" "$(ipc looks | jq -r '[.[].id] | join(",")')" "omar
 
 # Saves in one tick keep every change (R5-M1).
 printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 0.9
-check "eight saves in one tick: each said saved, all kept" \
-  "$(tt manySaves),$(file '[.motion.duration,.tiled.glow.range,.motion.bounce,.tiled.glow.power,.floating.shadow.range,.tiled.glow.opacity,.floating.shadow.power,.floating.shadow.opacity]')" \
-  "saved,[0.47,23,0.31,4,41,0.33,1,0.66]"
+said=$(ttraw manySaves); for _ in $(seq 100); do [ "$(st .busy)" = false ] && break; sleep 0.1; done
+check "eight saves in one tick: each said saving, then saved, all kept" \
+  "$said,$(st .manySaid),$(file '[.motion.duration,.tiled.glow.range,.motion.bounce,.tiled.glow.power,.floating.shadow.range,.tiled.glow.opacity,.floating.shadow.power,.floating.shadow.opacity]')" \
+  "saving,saved,saved,saved,saved,saved,saved,saved,saved,[0.47,23,0.31,4,41,0.33,1,0.66]"
 # The shadow after a window opens or floats (R3-G8, R4-L2): compared with
 # what the chunk recorded setting, all of it, the colour too.
 printf '{"floating": {"shadow": {"enabled": true, "range": 16, "power": 3, "colors": ["red"], "opacity": 0.5}}}\n' > "$cfg"; settle 0.9
@@ -565,10 +597,20 @@ check "no shadow styled: a window opening costs no shadow check" "$(( $(calls 'h
 # counts it as a failed request, and the next request still goes (R3-L2).
 # What fails to start is `timeout`, which every one of Tracery's helper
 # processes runs under: here a stand-in whose interpreter doesn't exist.
+# (Every helper then fails: the request goes straight to the hyprctl slot.)
 unstartable() { printf '#!/nonexistent/sh\n' > "$dir/bin/timeout"; chmod +x "$dir/bin/timeout"; }
 startable() { rm -f "$dir/bin/timeout"; }
-unstartable; ipc apply >/dev/null; settle 7.6; startable
-check "a hyprctl that couldn't start: counted as failed, not left as applied" "$(st .state),$(st .status | cut -c1-14)" "error,hyprctl failed"
+# A helper whose deadline never fires (a `timeout` that hangs, for the
+# helpers whose command holds PATTERN; the rest run as usual): only its
+# watchdog ends it.
+real_timeout=$(command -v timeout)
+hang_for() { printf '#!/bin/sh\ncase "$*" in *"%s"*) exec sleep 12 ;; esac\nexec %s "$@"\n' "$1" "$real_timeout" > "$dir/bin/timeout"; chmod +x "$dir/bin/timeout"; }
+unstartable; tt reloadNow >/dev/null; settle 13.6; startable
+check "a hyprctl that couldn't start: counted as failed, not left as it was" "$(st .state),$(st .status | grep -c 'exit 127')" "error,1"
+n=$(evals); tt reloaded >/dev/null; settle 0.6
+check "...and the next request still goes" "$(( $(evals) - n )),$(st .state)" "1,applied"
+hang_for eval; ipc apply >/dev/null; settle 8.6; startable
+check "a hyprctl whose deadline never fires: stopped by its watchdog, counted as no answer" "$(st .state),$(st .status)" "error,Hyprland didn't answer"
 n=$(evals); tt reloaded >/dev/null; settle 0.6
 check "...and the next request still goes" "$(( $(evals) - n )),$(st .state)" "1,applied"
 # The look reaches Hyprland as a file, never as an argument (R11): an app
@@ -801,7 +843,8 @@ check "...a byte-order mark: left at start, said; the panel's Update refuses, th
 cp "$dir/lnf-old" "$lnf"
 # An earlier release's line that turns up while Tracery runs (no check to
 # update it): the panel's Remove takes it out byte for byte.
-ipc line remove >/dev/null; cp "$dir/lnf-old" "$lnf"
+# (line state answers from the last read: the watch reads the copy a moment after.)
+ipc line remove >/dev/null; cp "$dir/lnf-old" "$lnf"; settle 0.4
 check "...or Remove: the file byte for byte as it was before the old lines" "$(ipc line state),$(ipc line remove),$(cmp -s "$dir/lnf-plain" "$lnf" && echo same)" "old,removed,same"
 cp "$dir/lnf-keep" "$lnf"; ipc line add >/dev/null; tt reloaded >/dev/null; settle 0.6
 check "...line state says ours; adding again changes nothing" "$(ipc line state),$(ipc line add)" "ours,already there"
@@ -826,7 +869,7 @@ rm -f "$dir/config-errors"
 # no line: no note and an unrelated error listed, and it applies as without
 # the line (R8-L3).
 cp "$home/.config/hypr/looknfeel.lua" "$dir/lnf-ours"
-sed -i 's/^do local ok, err = pcall/-- &/' "$home/.config/hypr/looknfeel.lua"
+sed -i 's/^do local ok, err = pcall/-- &/' "$home/.config/hypr/looknfeel.lua"; settle 0.4
 echo '["autostart.lua:2: something unrelated"]' > "$dir/config-errors"; n=$(evals)
 check "a block changed by hand reads as theirs, and gets no look (round 4)" "$(ipc line state),$(cp "$cfg" "$dir/cfg-theirs"; printf '{"motion": {"moves": "spring", "open": "fade"}}\n' > "$cfg"; sleep 1.2; grep -c 'its current startup line' "$lookfile"),$(grep -c '{ key = "' "$lookfile")" "theirs,1,0"
 cp "$dir/cfg-theirs" "$cfg"; sleep 0.9; n=$(evals)
@@ -870,7 +913,9 @@ ipc line remove >/dev/null; cp "$cfg" "$dir/cfg-aside"; printf '{"motion": {"mov
 rm -rf "$home/xdg-state/tracery"
 check "...and a look worn over one's own settings: refused the same way, the settings untouched" \
   "$(ipc look lively | grep -c 'try again'),$(cmp -s "$dir/cfg-own" "$cfg" && echo same)" "1,same"
-checked; cp "$dir/cfg-aside" "$cfg"; settle 0.9
+checked
+check "...that refusal had the folder checked again: private, at once" "$(stat -c %a "$home/xdg-state/tracery" "$home/xdg-state/tracery/backups" 2>/dev/null | tr '\n' ' ')" "700 700 "
+cp "$dir/cfg-aside" "$cfg"; settle 0.9
 rm -rf "$home/xdg-state/tracery/backups"
 check "...and backups/ alone deleted: refused the same way (the token is in it)" \
   "$(ipc line add | grep -c 'try again'),$(cmp -s "$dir/lnf-before" "$lnf" && echo same)" "1,same"
@@ -978,13 +1023,15 @@ check "...under a private one: made, 0700, and backups go" "$(stat -c %a "$home/
 ipc line remove >/dev/null; tt service false >/dev/null; settle 1.2
 rm -rf "$home/xdg-state"; mv "$dir/xdg-state-aside" "$home/xdg-state"
 tt service true >/dev/null; settle 1.2
-chmod 500 "$home/xdg-state/tracery/backups"
-check "a backup that can't be made: line add refused, looknfeel.lua untouched" "$(ipc line add | cut -c1-11),$(cmp -s "$dir/lnf-before" "$lnf" && echo same)" "not changed,same"
+# (Something in the way of each backup's name: its folder stays as checked.)
+rm -f "$home/xdg-state/tracery/backups/looknfeel.lua" "$home/xdg-state/tracery/backups/omarchy-menu.jsonc"
+mkdir -p "$home/xdg-state/tracery/backups/looknfeel.lua/x" "$home/xdg-state/tracery/backups/omarchy-menu.jsonc/x"
+check "a backup that can't be made: line add refused, looknfeel.lua untouched" "$(ipc line add | grep -c "its backup couldn't be made"),$(cmp -s "$dir/lnf-before" "$lnf" && echo same)" "1,same"
 cp "$menufile" "$dir/menu-now"
-check "...and menu add refused, the menu file untouched" "$(ipc menu add | cut -c1-11),$(cmp -s "$dir/menu-now" "$menufile" && echo same)" "not changed,same"
-chmod 700 "$home/xdg-state/tracery/backups"
+check "...and menu add refused, the menu file untouched" "$(ipc menu add | grep -c "its backup couldn't be made"),$(cmp -s "$dir/menu-now" "$menufile" && echo same)" "1,same"
+rm -rf "$home/xdg-state/tracery/backups/looknfeel.lua" "$home/xdg-state/tracery/backups/omarchy-menu.jsonc"
 chmod 555 "$home/.config/hypr"
-check "a looknfeel.lua that can't be saved: line add answers not changed, at once" "$(ipc line add | cut -c1-11),$(chmod 755 "$home/.config/hypr"; ipc line state)" "not changed,none"
+check "a looknfeel.lua that can't be saved: line add answers not changed, said why, the line not there" "$(ipc line add | grep -c "couldn't be saved"),$(chmod 755 "$home/.config/hypr"; ipc line state)" "1,none"
 check "line add" "$(ipc line add)" "added"
 cp "$lnf" "$dir/lnf-added"
 said() { echo $(( $(grep -c 'lists an error in looknfeel.lua' "$dir/calls.txt") - t0 )); }
@@ -1016,18 +1063,18 @@ ipc line remove >/dev/null; ipc line add >/dev/null
 echo '["'"$lnf"':212: something"]' > "$dir/config-errors"; tt reloaded >/dev/null; settle 0.8
 check "a config-errors read that fails isn't an empty list: the line just added is still checked at the next reload (round 3)" "$(said)" "2"
 rm -f "$dir/config-errors"; tt reloaded >/dev/null; settle 0.6
-# Helpers that can't start are settled by their deadlines (R11): the
-# config-errors check after a reload the line didn't load...
+# Helpers whose deadline never fires are settled by their watchdogs (R11):
+# the config-errors check after a reload the line didn't load...
 a0=$(grep -c 'applying (config reloaded)' "$dir/log.txt")
-unstartable; tt reloaded >/dev/null; settle 5.6; startable
-check "a config-errors check that couldn't start: after its deadline, applied as with none listed" "$(( $(grep -c 'applying (config reloaded)' "$dir/log.txt") - a0 ))" "1"
-settle 7; tt reloaded >/dev/null; settle 0.6
+hang_for configerrors; tt errorsNow >/dev/null; settle 5.6; startable
+check "a config-errors check that never answered: after its watchdog, applied as with none listed" "$(( $(grep -c 'applying (config reloaded)' "$dir/log.txt") - a0 ))" "1"
+settle 1; tt reloaded >/dev/null; settle 0.6
 ipc line remove >/dev/null; settle 0.4
 # ...and the state folder at start: a change that needs a backup waits for
 # it, and when it never says the folder is private, none is made: no
 # backup, no change (R11 review: fail closed).
-tt service false >/dev/null; settle 1.2; unstartable; tt service true >/dev/null; settle 0.8
-check "a state folder step that couldn't start: a change needing a backup isn't made meanwhile" "$(ipc line add | cut -c1-11),$(ipc line state)" "not changed,none"
+tt service false >/dev/null; settle 1.2; hang_for 'backups is a link'; tt service true >/dev/null; settle 0.8
+check "a state folder step that never answered: a change needing a backup isn't made meanwhile" "$(ipc line add | cut -c1-11),$(ipc line state)" "not changed,none"
 settle 7.2; startable
 check "...nor after its deadline: the folder was never checked private" "$(ipc line add | cut -c1-11),$(ipc line state)" "not changed,none"
 # (That refusal had the step run again; able to start now, it passes, and
@@ -1121,12 +1168,12 @@ tt service false >/dev/null; settle 3
 check "...turned off while it's held: the marker is left as it is" "$(cat "$marker")" "$m0"
 wait "$holder"; settle 2.5; rm -f "$marker"
 tt service true >/dev/null; settle 1.5; tt reloaded >/dev/null; settle 0.6
-# A check that can't start (sh itself, here): settled by its deadline, as
-# not private.
+# A check that never answers (its deadline didn't fire): settled by its
+# watchdog, as not private.
 tt service false >/dev/null; settle 1.2
-printf '#!/nonexistent/sh\n' > "$dir/bin/sh"; chmod +x "$dir/bin/sh"; n=$(evals)
-tt service true >/dev/null; settle 7.6; rm -f "$dir/bin/sh"
-check "a runtime folder check that couldn't start: settled by its deadline, nothing applied" "$(( $(evals) - n )),$(st .state)" "0,error"
+hang_for '(timeout)'; n=$(evals)
+tt service true >/dev/null; settle 8.6; startable
+check "a runtime folder check that never answered: settled by its watchdog, nothing applied" "$(( $(evals) - n )),$(st .state)" "0,error"
 tt service false >/dev/null; settle 1.2; tt service true >/dev/null; settle 1.5; tt reloaded >/dev/null; settle 0.6
 # The runtime folder deleted while Tracery runs: the next apply would make
 # it again, open and with no marker. The marker's gone, so it's checked
@@ -1185,6 +1232,171 @@ p0=$(grep -c "settings file has a problem" "$dir/calls.txt")
 printf '{"apps": [{"class": "SECRETAPP\\u0001x"}]}\n' > "$cfg"; settle 0.9
 check "a settings problem: said, but the notification doesn't quote the value" "$(( $(grep -c "settings file has a problem" "$dir/calls.txt") - p0 )),$(grep -c SECRETAPP "$dir/calls.txt")" "1,0"
 printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 0.9; tt reloaded >/dev/null; settle 0.6
+
+# --- every file through a bounded read, every write through a helper -------
+# (The marketplace's rule: a pipe, a device or a huge file read whole in the
+# shell would stall every bar.) For each file Tracery reads: a FIFO, a link
+# to /dev/zero, a folder, a file over its limit, NUL bytes; the shell keeps
+# answering, and each read fails within its deadline. A stand-in dd slows a
+# read on purpose: slow-dd (tracery.json, past the 3 s deadline, once),
+# busy-dd (tracery.json, 1 s, once), slow-record (the record: read, then
+# held a moment).
+printf '#!/bin/sh\ncase "$*" in *tracery.json*) if [ -e "%s/slow-dd" ]; then rm -f "%s/slow-dd"; sleep 4; elif [ -e "%s/busy-dd" ]; then rm -f "%s/busy-dd"; sleep 1; fi ;; esac\ncase "$*" in *run/tracery/state*) if [ -e "%s/slow-record" ]; then rm -f "%s/slow-record"; /usr/bin/dd "$@"; s=$?; sleep 1; exit $s; fi ;; esac\nexec /usr/bin/dd "$@"\n' "$dir" "$dir" "$dir" "$dir" "$dir" "$dir" > "$dir/bin/dd"; chmod +x "$dir/bin/dd"
+printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 0.9; cp "$cfg" "$dir/cfg-good"
+answers() { local t0; t0=$(date +%s%N); ipcraw status >/dev/null && echo "$(( ($(date +%s%N) - t0) / 1000000 < 2000 ))"; }
+for kind in fifo zero folder big nul; do
+  rm -f "$cfg"
+  case $kind in fifo) mkfifo "$cfg" ;; zero) ln -s /dev/zero "$cfg" ;; folder) mkdir "$cfg" ;; big) head -c 300000 /dev/zero | tr '\0' ' ' > "$cfg" ;; nul) printf '{"motion": {"moves": "\0spring"}}\n' > "$cfg" ;; esac
+  settle 0.8; ipcraw apply >/dev/null; settle 0.8
+  want=$(case $kind in fifo|zero|folder) echo "isn't a regular file" ;; big) echo "over 256 KB" ;; nul) echo "valid JSON" ;; esac)
+  check "tracery.json as a $kind: the shell answers, said ($want), the look kept, nothing saved over it" \
+    "$(answers),$(st .problem | grep -c "$want"),$(st .moves),$(ipcraw set motion.open '"fade"' | cut -c1-9)" "1,1,spring,not saved"
+  rm -rf "$cfg"; cp "$dir/cfg-good" "$cfg"; settle 0.9
+done
+check "...put right, it's read again" "$(st .problem),$(st .moves)" ",spring"
+# A byte-order mark (an editor's): read as JSON, and a save leaves it out.
+{ printf '\357\273\277'; cat "$dir/cfg-good"; } > "$cfg"; settle 0.9
+check "tracery.json with a byte-order mark: read; a save goes, leaving the mark out" "$(st .problem),$(ipc set motion.open '"fade"'),$(head -c 1 "$cfg")" ',saved,{'
+cp "$dir/cfg-good" "$cfg"; settle 0.9
+# Created empty, then written in place: the watch sees the write, and the
+# empty moment is never the settings.
+rm -f "$cfg"; settle 0.6; : > "$cfg"; sleep 0.1; printf '{"motion": {"moves": "spring", "open": "grow"}}\n' >> "$cfg"; settle 1
+check "tracery.json created empty, then written in place: read once it's written" "$(st .open),$(st .problem)" "grow,"
+# A read past its deadline is tried once more before it counts (a busy
+# login): nothing said, the change taken.
+p0=$(grep -c "settings file has a problem" "$dir/calls.txt"); : > "$dir/slow-dd"
+printf '{"motion": {"moves": "spring", "open": "fade"}}\n' > "$cfg"; settle 8
+check "a read of tracery.json past its deadline: tried again 3 s later, nothing said, the change taken" "$(( $(grep -c "settings file has a problem" "$dir/calls.txt") - p0 )),$(st .open)" "0,fade"
+# A save's own read past its deadline: tried once more, then saved.
+: > "$dir/slow-dd"
+check "a save whose read of tracery.json passed its deadline: read again 3 s later, saved" "$(ipc set motion.open '"grow"'),$(file .motion.open),$(st .saveError)" 'saved,"grow",'
+# A file broken after the change was asked for, before the save reads it
+# (the watch's read held up here, so Tracery doesn't know yet): the save's
+# own read finds the problem, and nothing is written over it.
+cp "$cfg" "$dir/cfg-ok"; : > "$dir/busy-dd"; printf '{"motion": {"moves": "spring",}}\n' > "$cfg"; cp "$cfg" "$dir/cfg-broken"; sleep 0.3
+check "a file broken just before a save reads it: not saved, the file as it was typed" "$(ipc set motion.open '"fade"' | grep -c '^not saved: .*valid JSON'),$(cmp -s "$dir/cfg-broken" "$cfg" && echo same)" "1,same"
+cp "$dir/cfg-ok" "$cfg"; settle 2
+# Bytes that aren't UTF-8 in a value Tracery doesn't know (kept on save):
+# the swap compares the file's own bytes, not the text Qt made of them, so
+# it's saved (the unknown value as Qt read it).
+printf '{"motion": {"moves": "spring"}, "_x": "\377"}\n' > "$cfg"; settle 0.9
+check "a tracery.json with bytes that aren't UTF-8: still saved (the file's bytes compared, not the text)" "$(ipc set motion.open '"fade"'),$(file .motion.open)" 'saved,"fade"'
+cp "$dir/cfg-good" "$cfg"; settle 0.9
+# What a change answers at once, and what the status says when it's done.
+: > "$dir/busy-dd"; a=$(ipcraw set motion.open '"slide"'); b=$(ipcraw status | jq -r .busy); settle 1.6
+check "set answers saving; status: busy, then the outcome" "$a,$b,$(ipcraw status | jq -c '[.busy, .lastChange]')" 'saving,true,[false,{"what":"set motion.open","answer":"saved"}]'
+check "...refusals Tracery can tell without the file, at once: an unknown setting, a bad value, an unknown look" \
+  "$(ipcraw set motion.wobble 1 | cut -c1-9),$(ipcraw set motion.duration 9 | cut -c1-9),$(ipcraw look sparkly | cut -c1-9)" "not saved,not saved,not saved"
+check "...line and menu changes answer adding or removing" "$(ipcraw line add),$(sleep 1; ipcraw line remove),$(sleep 1; ipcraw menu add),$(sleep 1; ipcraw menu remove)" "adding,removing,adding,removing"
+settle 1
+# Changes queued in one tick land in the order they were made: the later
+# open style over the earlier one, a look worn after a slider over it.
+said=$(ttraw inOrder); for _ in $(seq 100); do [ "$(st .busy)" = false ] && break; sleep 0.1; done
+# (A look worn before the glow's range was set would have lost its name.)
+check "changes made in one tick land in order: the look worn after the others is the one on" "$said,$(file .look)" 'saving,"calm"'
+cp "$dir/cfg-good" "$cfg"; settle 0.9
+# A save that would make the file bigger than Tracery reads back (a compact
+# file of unknown keys under 256 KB pretty-prints over it): refused, the
+# file kept.
+python3 -c 'import json; print(json.dumps({"motion": {"moves": "spring"}, "zz": {"k%d" % i: [i, i] for i in range(11000)}}, separators=(",", ":")))' > "$cfg"; cp "$cfg" "$dir/cfg-compact"; settle 1
+check "a tracery.json save that would land past 256 KB: refused, the file kept" \
+  "$([ "$(stat -c %s "$cfg")" -lt 262144 ] && echo under),$(st .problem),$(ipc set motion.open '"fade"' | grep -c 'would be over 256 KB'),$(cmp -s "$dir/cfg-compact" "$cfg" && echo same)" "under,,1,same"
+cp "$dir/cfg-good" "$cfg"; settle 0.9
+check "...and a smaller one saves after it" "$(ipc set motion.open '"fade"'),$(st .saveError)" "saved,"
+# Another program saving tracery.json between Tracery's read and its swap:
+# that save is put back, read again, and the change goes on top of it.
+: > "$dir/mv-meddle-json"
+check "a save landing between Tracery's read and its swap of tracery.json: kept, the change on top of it" "$(ipc set motion.open '"grow"'),$(file '[._saved, .motion.open]')" 'saved,["meanwhile","grow"]'
+rm -f "$dir/mv-second"; cp "$dir/cfg-good" "$cfg"; settle 0.9
+: > "$dir/mv-noexchange"
+check "...a disk that can't swap files atomically: not saved (a plain replace could lose another program's save), the file kept" "$(ipc set motion.open '"grow"' | grep -c "can't swap files atomically"),$(cmp -s "$dir/cfg-good" "$cfg" && echo same)" "1,same"
+rm -f "$dir/mv-noexchange"
+check "...and saved once it can (owner-only: it lists app classes)" "$(ipc set motion.open '"grow"'),$(stat -c %a "$cfg")" "saved,600"
+cp "$dir/cfg-good" "$cfg"; settle 0.9
+# looknfeel.lua and the menu file, the same ways.
+cp "$lnf" "$dir/lnf-aside"; cp "$menufile" "$dir/menu-aside" 2>/dev/null || printf '{\n}\n' > "$dir/menu-aside"
+for kind in fifo zero folder big nul; do
+  for f in "$lnf" "$menufile"; do
+    rm -rf "$f"
+    case $kind in fifo) mkfifo "$f" ;; zero) ln -s /dev/zero "$f" ;; folder) mkdir "$f" ;; big) head -c 1100000 /dev/zero | tr '\0' '-' > "$f" ;; nul) printf '{\n  \0\n}\n' > "$f" ;; esac
+  done
+  settle 0.8
+  want=$(case $kind in fifo|zero|folder) echo "isn't a regular file" ;; big) echo "over 1 MB" ;; nul) echo "can't write back" ;; esac)
+  state=$([ $kind = nul ] && echo "none none" || echo "unreadable unreadable")
+  check "looknfeel.lua and the menu file as a $kind: the shell answers, line and menu add refused ($want), nothing written" \
+    "$(answers),$(ipc line add | grep -c "$want"),$(ipc menu add | grep -c "$want"),$(ipc line state) $(ipc menu state)" "1,1,1,$state"
+  rm -rf "$lnf" "$menufile"
+done
+cp "$dir/lnf-aside" "$lnf"; cp "$dir/menu-aside" "$menufile"; settle 0.6
+# A change that would push the file past what Tracery reads: refused.
+head -c $((1048576 - 1024)) /dev/zero | tr '\0' '-' > "$lnf"; cp "$lnf" "$dir/lnf-near"
+{ printf '//'; head -c $((1048576 - 100)) /dev/zero | tr '\0' 'x'; printf '\n{\n}\n'; } > "$menufile"; cp "$menufile" "$dir/menu-near"; settle 0.6
+check "a looknfeel.lua 1 KB under 1 MB and line add: refused (it would be over), the file kept" "$(ipc line add | grep -c 'would be over 1 MB'),$(cmp -s "$dir/lnf-near" "$lnf" && echo same)" "1,same"
+check "...a menu file just under it and menu add too" "$(ipc menu add | grep -c 'would be over 1 MB'),$(cmp -s "$dir/menu-near" "$menufile" && echo same)" "1,same"
+cp "$dir/lnf-aside" "$lnf"; cp "$dir/menu-aside" "$menufile"
+# Created empty, then written in place: the watch reads it again.
+rm -f "$lnf"; settle 0.4; : > "$lnf"; settle 0.3; { cat "$dir/lnf-before"; node -e 'process.stdout.write(require(process.argv[1]).BLOCK)' "$repo/src/StartupLine.js"; } >> "$lnf"; settle 0.6
+check "looknfeel.lua created empty, then written in place: its line read once it's there" "$(ipc line state)" "ours"
+cp "$dir/lnf-aside" "$lnf"; settle 0.4
+# shell.json (Omarchy's, read for the --enable warning): unreadable in any
+# of these ways counts as listed (no warning), never as a stall.
+sj="$home/.config/omarchy/shell.json"; printf '{ "plugins": [] }\n' > "$sj"; settle 0.6
+check "shell.json without Tracery in plugins: the warning" "$(st .warn)" "true"
+for kind in fifo zero folder big; do
+  rm -rf "$sj"
+  case $kind in fifo) mkfifo "$sj" ;; zero) ln -s /dev/zero "$sj" ;; folder) mkdir "$sj" ;; big) { printf '{ "plugins": [], "pad": "'; head -c 2200000 /dev/zero | tr '\0' x; printf '" }\n'; } > "$sj" ;; esac
+  settle 0.8
+  check "shell.json as a $kind: the shell answers, no warning (unread counts as listed)" "$(answers),$(st .warn)" "1,false"
+done
+rm -rf "$sj"
+# The record of the last load: unreadable is unknown, never "nothing in
+# Hyprland", so an empty look isn't skipped on its strength.
+printf '{}\n' > "$cfg"; settle 0.9; tt reloaded >/dev/null; settle 0.6
+for kind in fifo zero folder big; do
+  rec="$dir/run/tracery/state"; rm -rf "$rec"
+  case $kind in fifo) mkfifo "$rec" ;; zero) ln -s /dev/zero "$rec" ;; folder) mkdir "$rec" ;; big) { printf 'plugin - 0 0 %s ok\napplied 0\n' "$(date +%s)"; head -c 70000 /dev/zero | tr '\0' x; } > "$rec" ;; esac
+  n=$(evals); tt reloaded >/dev/null; settle 0.8
+  check "the record as a $kind: the shell answers; unknown, so the empty look is sent, not skipped" "$(answers),$(( $(evals) - n ))" "1,1"
+  rm -rf "$rec"
+done
+n=$(evals); tt reloaded >/dev/null; settle 0.8
+check "...no record at all: nothing in Hyprland, so the empty look is skipped" "$(( $(evals) - n ))" "0"
+# A read of the record that started before a reload is never used to judge
+# it: the reload's line load (a count ahead, the current look) is seen by
+# the read asked for after it, so nothing is sent for it.
+printf '{"motion": {"moves": "spring", "workspaces": "slide"}}\n' > "$cfg"; settle 0.9; tt reloaded >/dev/null; settle 0.6
+sig=$(sed -n 's/^  local look = "\(.*\)"$/\1/p' "$lookfile" 2>/dev/null)
+n=$(evals); : > "$dir/slow-record"; tt reloaded >/dev/null; sleep 0.4; line_load "$sig"; tt reloaded >/dev/null; settle 2
+check "a reload judged only with a read of the record from after it: the first applied, the line's load not taken for nothing" "$(( $(evals) - n ))" "1"
+# A new copy takes the record's counts at its start: a load by the line
+# after it started (a count ahead, the current look) is the line's.
+tt service false >/dev/null; settle 1.2; tt service true >/dev/null; settle 1.5
+n=$(evals); line_load "$sig"; tt reloaded >/dev/null; settle 0.8
+check "a line's load after a new copy started: taken for the line's (its counts taken at start), nothing sent" "$(( $(evals) - n ))" "0"
+# An answer past its cap counts as no answer (its producer's output capped,
+# never collected whole).
+head -c 70000 /dev/zero | tr '\0' x > "$dir/reply-eval"; ipc apply >/dev/null; settle 1
+check "a hyprctl answer over 64 KB: counted as no answer" "$(st .state),$(st .status)" "error,Hyprland didn't answer"
+rm -f "$dir/reply-eval"; tt reloaded >/dev/null; settle 0.6
+# Hyprland's error list over its cap counts as unread (unknown, not
+# empty): with the line in place and not run, the look is applied, and a
+# line just added stays to be checked.
+ipc line add >/dev/null; rm -f "$dir/run/tracery/state"
+python3 -c 'import json; print(json.dumps(["looknfeel.lua:1: " + "x" * 300000]))' > "$dir/config-errors"; n=$(evals)
+tt reloaded >/dev/null; settle 0.8
+check "Hyprland's error list over 256 KB: unread, so the look is applied (never taken for errors listed)" "$(( $(evals) - n )),$(st .state)" "1,applied"
+rm -f "$dir/config-errors"; ipc line remove >/dev/null; tt reloaded >/dev/null; settle 0.6
+# Tracery's own folders swapped for a link mid-session: nothing written
+# through it (tracery-write checks the folder at every write).
+mv "$dir/run/tracery" "$dir/tracery-real"; ln -s "$dir/tracery-real" "$dir/run/tracery"; cp "$dir/tracery-real/apply.lua" "$dir/apply-before"; n=$(evals)
+printf '{"motion": {"moves": "spring", "workspaces": "fade"}}\n' > "$cfg"; settle 1.5
+check "the runtime folder swapped for a link mid-session: nothing written through it, nothing applied, said" \
+  "$(cmp -s "$dir/apply-before" "$dir/tracery-real/apply.lua" && echo same),$(( $(evals) - n )),$(st .state)" "same,0,error"
+rm "$dir/run/tracery"; mv "$dir/tracery-real" "$dir/run/tracery"; tt service false >/dev/null; settle 1.2; tt service true >/dev/null; settle 1.5; tt reloaded >/dev/null; settle 0.6
+bk="$home/xdg-state/tracery/backups"; mv "$bk" "$dir/backups-other"; ln -s "$dir/backups-other" "$bk"; f0=$(ls -A "$dir/backups-other" | wc -l)
+check "the backups folder swapped for a link mid-session: no backup written through it, no change" "$(ipc line add | cut -c1-11),$(ls -A "$dir/backups-other" | wc -l),$(cmp -s "$dir/lnf-aside" "$lnf" && echo same)" "not changed,$f0,same"
+rm "$bk"; mv "$dir/backups-other" "$bk"; tt panelOpens >/dev/null; checked
+rm -f "$dir/bin/dd"; printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 0.9; tt reloaded >/dev/null; settle 0.6
 
 # Round 2 regressions (docs/PLAN.md, R2).
 # A refused look never reaches the startup line's file (R2-F1).
@@ -1345,16 +1557,16 @@ for _ in $(seq 1 60); do [ "$(st .loaded 2>/dev/null)" = "true" ] && break; slee
 check "...and the next copy, unable to read tracery.json, leaves the look in the line's file (R8-L2)" \
   "$(st .hasSettings),$(cmp -s "$dir/look-before-restart" "$lookfile" && echo kept)" "false,kept"
 
-# Writes that "saved" but never reached the disk (round 3). Quickshell's
-# FileView reports a write as saved when its atomic commit failed, and for
-# a small file a full disk or a quota shows up only at the commit. A second
-# shell on the same files, with a file-size limit, stands in for the full
-# disk: `ulimit -f 12` (12 KiB), SIGXFSZ ignored (that's inherited across
-# exec), so a write past the limit fails with EFBIG instead of ending the
-# shell. Qt buffers 16 KiB, so a file of 12 to 16 KiB fails exactly at the
-# commit, while a smaller one goes through. Each such write must count as
-# failed: no change after a backup that didn't land, no "added", no eval of
-# an apply.lua that isn't the look.
+# Writes that never fully reached the disk (round 3). A full disk or a
+# quota: a second shell on the same files, with a file-size limit, stands
+# in for it: `ulimit -f 12` (12 KiB), SIGXFSZ ignored (that's inherited
+# across exec), so a write past the limit fails with EFBIG instead of
+# ending the process. Tracery's write helpers inherit the limit: a file
+# over 12 KiB can't be written in full, a smaller one goes through. Each
+# such write must count as failed (the helpers check the size and md5 of
+# what they wrote): no change after a backup that didn't land, no "added",
+# no eval of an apply.lua that isn't the look. (Quickshell's own FileView
+# reported such a write as saved; Tracery no longer writes through it.)
 limit=12288
 tt service false >/dev/null; settle 1.2
 kill "$qs_pid" 2>/dev/null; wait "$qs_pid" 2>/dev/null; qs_pid=""
@@ -1409,28 +1621,28 @@ check "a shell with a 12 KiB file-size limit: sealed, and a small look goes thro
   "$(sealed_problems "$qs_pid" "$home" "$SEALED_BUS"),$(st .state),$([ "$(calls "hyprctl eval")" -ge 1 ] && echo sent),$([ "$n1" -gt 0 ] && [ "$n2" -gt 0 ] && echo sized)" ",applied,sent,sized"
 padded "$dir/lnf-before" 13500 "-- " > "$lnf"; cp "$lnf" "$dir/lnf-padded"
 check "...a backup that didn't land (failed at the commit): line add refused, looknfeel.lua untouched" \
-  "$(ipc line add | grep -c "its backup couldn't be made (it didn't read back"),$(cmp -s "$dir/lnf-padded" "$lnf" && echo same)" "1,same"
+  "$(ipc line add | grep -c "its backup couldn't be made (it couldn't be written in full"),$(cmp -s "$dir/lnf-padded" "$lnf" && echo same)" "1,same"
 padded "$dir/lnf-before" $((limit - 300)) "-- " > "$lnf"; cp "$lnf" "$dir/lnf-padded"
 check "...a looknfeel.lua save that didn't land: not changed, said, the file as it was" \
-  "$(ipc line add | grep -c "couldn't be saved (it didn't read back"),$(cmp -s "$dir/lnf-padded" "$lnf" && echo same),$(ipc line state)" "1,same,none"
+  "$(ipc line add | grep -c "couldn't be saved (it couldn't be written in full"),$(cmp -s "$dir/lnf-padded" "$lnf" && echo same),$(ipc line state)" "1,same,none"
 mkdir -p "$(dirname "$menufile")"; padded - $((limit - 190)) "// " $'{\n}\n' > "$menufile"; cp "$menufile" "$dir/menu-padded"
 check "...a menu file save that didn't land: not changed, said, the file as it was" \
-  "$(ipc menu add | grep -c "couldn't be saved (it didn't read back"),$(cmp -s "$dir/menu-padded" "$menufile" && echo same),$(ipc menu state)" "1,same,none"
+  "$(ipc menu add | grep -c "couldn't be saved (it couldn't be written in full"),$(cmp -s "$dir/menu-padded" "$menufile" && echo same),$(ipc menu state)" "1,same,none"
 cp "$dir/lnf-before" "$lnf"; rm -f "$menufile"
 check "...while small files still go through: line add" "$(ipc line add)" "added"
 n=$(calls "hyprctl eval"); appsjson "$n1" > "$cfg"; settle 1.2
 check "...an apply.lua that didn't land: nothing sent to Hyprland (it would run the file before it), said" \
-  "$(( $(calls "hyprctl eval") - n )),$(st .state),$(st .status | grep -c "didn't read back"),$(grep -c "couldn't apply your look" "$dir/calls.txt")" "0,error,1,1"
+  "$(( $(calls "hyprctl eval") - n )),$(st .state),$(st .status | grep -c "couldn't be written in full"),$(grep -c "couldn't apply your look" "$dir/calls.txt")" "0,error,1,1"
 n=$(calls "hyprctl eval"); f0=$(grep -c "couldn't write its look file" "$dir/calls.txt"); appsjson "$n2" > "$cfg"; settle 1.2
 check "...a look.lua that didn't land (apply.lua did): the look applied, the look file's failure said (the line is in)" \
   "$(( $(calls "hyprctl eval") - n )),$(st .state),$(( $(grep -c "couldn't write its look file" "$dir/calls.txt") - f0 )),$(grep -c '"app'$((n2 - 1))'"' "$lookfile")" "1,applied,1,0"
 appsjson "$n2" 13000 > "$cfg"; cp "$cfg" "$dir/cfg-padded"; settle 1.2
 check "...a copy of one's own settings that didn't land: the look isn't worn, the file untouched" \
-  "$(ipc look lively | grep -c "couldn't be copied to .* first (it didn't read back"),$(cmp -s "$dir/cfg-padded" "$cfg" && echo same)" "1,same"
+  "$(ipc look lively | grep -c "couldn't be copied to .* first (it couldn't be written in full"),$(cmp -s "$dir/cfg-padded" "$cfg" && echo same)" "1,same"
 check "...a tracery.json save that didn't land: not saved, said, the file untouched" \
-  "$(ipc set motion.bounce 0.3 | grep -c "it couldn't be saved (it didn't read back"),$(cmp -s "$dir/cfg-padded" "$cfg" && echo same),$(st .saveError | grep -c "didn't read back")" "1,same,1"
+  "$(ipc set motion.bounce 0.3 | grep -c "it couldn't be saved (it couldn't be written in full"),$(cmp -s "$dir/cfg-padded" "$cfg" && echo same),$(st .saveError | grep -c "couldn't be written in full")" "1,same,1"
 appsjson "$n2" > "$cfg"; settle 1.2
-check "...and once there's room, the same change saves (the view was pointed at the file afresh)" "$(ipc set motion.bounce 0.3),$(file .motion.bounce)" "saved,0.3"
+check "...and once there's room, the same change saves (a failed write isn't remembered as written)" "$(ipc set motion.bounce 0.3),$(file .motion.bounce)" "saved,0.3"
 check "...the stand-ins' log stayed under the limit (no call went unlogged)" "$([ "$(stat -c %s "$dir/calls.txt")" -lt "$limit" ] && echo under)" "under"
 tt service false >/dev/null; settle 1.2
 kill "$qs_pid" 2>/dev/null; wait "$qs_pid" 2>/dev/null; qs_pid=""; wait "$logcat" 2>/dev/null

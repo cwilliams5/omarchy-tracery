@@ -18,7 +18,10 @@ second round and three pre-reviews' worth more, 1.0.3 (2026-12-04) its
 third round, 1.0.4 and 1.0.5 (2026-12-05) its fourth and fifth (PLAN,
 "Open"), listed on the marketplace 2026-12-05 (#16663, verified at
 c1a96e2). Omarchy 4.6.1 / Hyprland 0.57.2 arrived 2026-12-14 (PLAN, "Open":
-the fixes for it, and the wobbly-windows spike). Built and tested, and
+the fixes for it, and the wobbly-windows spike). On 2026-12-15, for the
+marketplace's December rules, every file goes through a bounded read and
+every write through a helper (rule 12; PLAN, "Every file through a
+bounded read"). Built and tested, and
 installed on the maintainer's machine: phase A (its last step, A8, the first deploy, with Cody on
 2026-12-02), phase B's engine (border, glow
 colours, dim, floating overrides, shadow style, per-app rules, missing
@@ -181,6 +184,17 @@ manifest.json        the plugin: kinds service, panel and bar-widget,
 src/Service.qml      the service: reads tracery.json, applies the look,
                      re-applies after reloads, undoes it, the menu row and
                      its marker; IPC `tracery`
+src/TraceryRead.qml  bounded reads through bin/tracery-read, one run at a
+                     time, in order (rule 12)
+src/TraceryWrite.qml writes through bin/tracery-write (swap, put), one run at
+                     a time, in order, the text on stdin
+src/Runner.qml       one-shot commands (notify-send, putBarWidget), one at a
+                     time, each under a deadline (Transom's)
+bin/tracery-read     the only way a file reaches the shell: regular files,
+                     a size limit, non-blocking, NULs counted, md5 on ask
+bin/tracery-write    swap (the user's files: compare-and-swap by mv
+                     --exchange) and put (Tracery's own: a private folder,
+                     checked at every write)
 src/Panel.qml        the panel (opened by `omarchy-shell tracery open`)
 src/BarWidget.qml    the optional top-bar icon: looks, the panel, hide
 src/TraceryMark.qml  the mark (branding/framed) drawn in QML, in theme colours:
@@ -193,10 +207,12 @@ src/Settings.js      tracery.json: schema, reading (problems, notes, last
 src/Generator.js     settings -> the one Lua chunk for `hyprctl eval` (pure)
 src/Looks.js         the shipped looks, wear and next (pure)
 src/MenuRow.js       the Omarchy menu row: add/remove byte for byte (pure)
-tests/run            every test that needs no Hyprland (node + offscreen QML)
+tests/run            every test that needs no Hyprland (node, the helpers,
+                     offscreen QML)
+tests/read.test.sh   bin/tracery-read and bin/tracery-write on a scratch folder
 tests/*.test.js      node tests (the Lua runs in lua5.5 against tests/lua/):
                      settings, generator, decoration, wobble, motionblur, looks, panelmodel,
-                     menurow, startupline, static (rule 9 over the QML),
+                     menurow, startupline, static (rules 9 and 12 over the QML),
                      rig (media/make/rig.sh ends only its own processes)
 tests/lua/           a stand-in for Hyprland's `hl` API (its options list is
                      generated from Hyprland's source), and its runner
@@ -348,11 +364,30 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
 11. **Test in a nested Hyprland, never on the live desktop,** and never open
     a test window on a hidden workspace (it never draws, and Hyprland shows
     a "not responding" dialog).
+12. **No file is opened in the shell** (the marketplace's reviewer, December
+    2026: a pipe, a device or a huge file read there stalls every bar, and a
+    size check before an unbounded read isn't a bound). Every file is read
+    by `bin/tracery-read` (a regular file, under its size limit, opened
+    non-blocking, under `timeout -k`), and what the shell parses is exactly
+    what it printed; every file is written by `bin/tracery-write`, the text
+    on stdin, never in argv. FileViews only watch (`preload: false`), never
+    read or write. Every helper runs under `timeout -k`, its output capped
+    where it's made (`| head -c` inside the `sh -c`, the deadline around
+    the whole pipeline), one run at a time per queue; nothing is run
+    detached but the teardown (it has to outlive the service). Controls
+    that write a file take a held key's repeats out first (Omarchy's
+    Button and Toggle act on each). `tests/static.test.js` checks the
+    shapes.
 
 ## How it works, in one screen
 
 - **`tracery.json`** (`~/.config/omarchy/`) holds only what the user set;
-  every key is optional and a missing one is Omarchy's look. `Settings.js`
+  every key is optional and a missing one is Omarchy's look. It's read
+  through `bin/tracery-read` (rule 12), at most 256 KB, at start and
+  whenever its watch fires; a read past its 3 s deadline is tried once
+  more 3 s later before it counts (a busy login), and a pipe, a device, a
+  folder or a file over the limit is a problem like bad JSON (a leading
+  byte-order mark is dropped, as an editor's). `Settings.js`
   reads it into a full set of values plus problems (a bad value keeps that
   key's last good value, or its default at start-up, and pauses saving;
   an empty read of a file that had text, an editor saving in place, is
@@ -395,7 +430,8 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   re-made rule's effects). Options are checked with `hl.get_config` and a
   missing one skipped (rule 7).
 - **`Service.qml`** sends one hyprctl at a time (latest wins, under
-  `timeout 5`): the chunk on start, on every `configreloaded`, and when
+  `timeout -k 1 5`, its answer capped at 64 KB: past it, no answer): the
+  chunk on start, on every `configreloaded`, and when
   `tracery.json` settles (250 ms after a change). An empty look is never
   sent when nothing of Tracery's is in Hyprland (the last look applied was
   empty: the record is missing or says 0 keys: the runtime
@@ -445,36 +481,41 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   (even one that can't read tracery.json) keeps the look through the line.
   The marker is written, and read and removed, only under the lock: no
   lock within 2 s, no marker (and at start that's said).
-  A hyprctl that can't start (Quickshell sends no "exited") is caught by a
-  7 s watchdog; the runtime folder check, the state folder step and the
-  config-errors check have deadlines of their own (a test makes `sh` or
-  `timeout` unstartable for each).
-  **The look goes to Hyprland as a file, never as an argument:** written,
-  blocking, to `apply.lua` in the instance's runtime folder just before
-  `hyprctl eval 'return dofile("...")'` (`Generator.evalFile`), since every
-  account can read a process's arguments in /proc and app classes (a web
-  app's holds its site) are in the look. One hyprctl at a time, so the file
-  isn't rewritten while Hyprland reads it. Rule fingerprints are hashes.
+  A hyprctl that can't start (Quickshell sends no "exited") is caught by an
+  8 s watchdog, which also stops one still running and takes its late exit
+  for no one's; the runtime folder check, the state folder step, the
+  config-errors check and every read and write have deadlines and
+  watchdogs of their own (the tests make `timeout` unstartable, or hang
+  for one helper's command). The reload request runs under an outer
+  `timeout -k 1 10` (its guard asks Hyprland first, through `jq`).
+  **The look goes to Hyprland as a file, never as an argument:** written
+  by `tracery-write put` to `apply.lua` in the instance's runtime folder,
+  in the hyprctl slot, just before `hyprctl eval 'return dofile("...")'`
+  (`Generator.evalFile`), since every account can read a process's
+  arguments in /proc and app classes (a web app's holds its site) are in
+  the look. One hyprctl at a time, so the file isn't rewritten while
+  Hyprland reads it. Rule fingerprints are hashes.
   **Files Hyprland runs live only in a folder checked private:**
   `$XDG_RUNTIME_DIR/tracery/<instance>` (apply.lua, look.lua), no other
   place (no `~/.cache` stand-in: without XDG_RUNTIME_DIR, which Hyprland
   needs anyway, nothing is applied and that's said). At start, before the
-  marker, one `sh` (not under `timeout`: the marker names its parent, the
-  shell; a deadline instead) checks that XDG_RUNTIME_DIR, its `tracery`
+  marker, one `sh` under `timeout -k` (the marker names the shell: the
+  parent of its parent, timeout, read from `/proc/$PPID/stat` once that
+  process is known to be timeout) checks that XDG_RUNTIME_DIR, its `tracery`
   folder and the instance's folder are each a real folder (not a link),
   owned by the user, 0700 (the last two made so first; the permission
   bits compared masked, so a setgid bit doesn't fail it; `chmod -h
   00700`, which never follows a link and clears a setgid bit), with no
-  linked lock or marker in it; look.lua and apply.lua are made 0600 there
-  while there's none (Qt keeps a file's mode when it replaces it and makes
-  a new one by the umask: with 002, a look.lua the group could write,
-  which the line rightly refuses). Applies wait for
+  linked lock or marker in it; look.lua and apply.lua are written 0600
+  (`tracery-write put`: a 0600 temp file renamed over the name, whatever
+  the umask; a group-writable look.lua would be refused by the line).
+  Applies wait for
   that check; when it fails, nothing is handed to Hyprland, look.lua isn't
   written, and the reason is said once (marketplace review, #16663).
-  Checked once, but a folder deleted since would be made again, open, by
-  the next write (FileView makes missing folders 0755): before writing
-  apply.lua or look.lua the service reads the marker its check wrote;
-  when it's gone, the folder is checked again and the apply made after.
+  `tracery-write put` checks the folder again at every write (a real
+  folder, the user's own, 0700) and never makes it: one deleted or
+  swapped for a link since is answered 3 or 4, and the service checks it
+  again (`recheckRunDir`) and makes the apply, or writes look.lua, after.
   Environment folders count only when absolute (the XDG spec ignores
   relative ones); without an absolute HOME nothing under it is touched.
 - **Undo is a config reload**, measured 2026-11-25 in nested Hyprland: a
@@ -568,14 +609,43 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
 - **The panel and the widget** edit `tracery.json` only through the
   service (`setSetting`, `wearLook`, `setIcon`), so every change gets the
   same checks as a hand edit or the command line; the menu file and
-  `looknfeel.lua` only through `setMenuRow` and `setStartupLine`. Each
-  writes its backup first (blocking) and makes no change when the backup
-  can't be made; its own write blocks too, so "added" or "removed" means
-  on disk, and a failed save is the answer ("not changed: ..."), not a
-  notification after. Each reads the file again just before replacing it
-  and refuses if it changed since the first read (an editor's save, an
-  Omarchy migration appending to looknfeel.lua), so no save is lost or
-  missing from the backup. A line just added is checked at the next reload: if
+  `looknfeel.lua` only through `setMenuRow` and `setStartupLine`. Every
+  change is asynchronous (rule 12): what can be refused without the file
+  is answered at once (no settings file, a file with a problem, an
+  unknown setting or a bad value, an unknown look, Tracery already
+  changing that file); otherwise the answer is "saving" ("adding",
+  "removing"), and the outcome comes when it's done: the change's own
+  callback, the service's `answered(what, answer, from)` signal (the
+  panel's message line; never a callback into the panel, which Omarchy
+  destroys when it's hidden), and `lastChange` in `status` (with `busy`).
+  **tracery.json's saves are a queue** (Transom's): a change shows in
+  memory at once and is queued (at most 100); a save takes every plain
+  change waiting (a look is a save of its own), reads the file afresh
+  with its md5, applies each change to what it read, in order (a refused
+  one gets its own "not saved"; a missing file starts from {}; one with
+  a problem is never written: memory takes what was read), refuses a
+  text past 256 KB (pretty-printing can grow a compact file past what's
+  read back), and swaps it in with `tracery-write swap --private` (0600:
+  it lists app classes). A save that met another program's (5, 7, 8) is
+  read again and the same changes applied once more; no atomic exchange
+  (4, 9) means no save; a write that didn't land is "couldn't be saved".
+  Any failure puts memory back to the disk and is said until a save
+  works. A look over settings of one's own copies them first (`put`, the
+  file as read for the save), and the look waits for the copy. **The
+  line and the menu row are one job each** (`readJob` to `jobJudged`, one
+  at a time for each file), the same steps for the panel's buttons and
+  for Tracery's own update of an earlier release's line: read (with its
+  md5), check it writes back byte for byte (`roundTrips`: its UTF-8 size
+  is the file's, no U+FFFD, no \001, no byte-order mark), edit, refuse a
+  text past 1 MB, a backup first (`put`; none, no change), for the
+  panel's line look.lua first (the look for the line as it will be),
+  swap it in (`tracery-write swap`), then read the file again and decide
+  from what's there (the exit code only giving the reason; a save that
+  landed meanwhile is put back and kept, never lost); not changed, look.lua
+  is put back for the line as it is. The panel's buttons wait while their
+  file is being read or changed, and show the service's `lineState` and
+  `menuState`, kept current by watches and read again when the panel
+  opens, at reloads and before each look.lua write. A line just added is checked at the next reload: if
   the line didn't run there and Hyprland lists an error naming
   `looknfeel.lua` while the file is still exactly as Tracery wrote it,
   that's said once (a notification in Tracery's own words, and the
@@ -592,24 +662,27 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   and says so; the rest of the file is untouched (rule 2's one
   exception). A copy of the file first (the state folder's backups, else
   the private runtime folder, cleared at logout), or no change unasked.
-  Because it runs unasked, at start, the swap is a compare-and-swap: the
-  file is checked (md5) against what Tracery read, the new text is
-  written beside it (its real folder; over stdin; checked by md5), then
+  The swap is a compare-and-swap (`bin/tracery-write swap`, for every
+  edit of the user's files since 1.1): the
+  file is checked (md5, over at most its size limit plus one byte) against what Tracery read, the new text is
+  written beside it (its real folder; over stdin; checked by md5; flushed
+  with `sync -d`, which an exchange doesn't do), then
   `mv -T --no-copy --exchange` (renameat2 `RENAME_EXCHANGE`) swaps them
   atomically and what came out is compared with what Tracery read; a
   save that landed in between is exchanged back in. The temp file's path
   is printed first (tagged with the run's nonce), and from the exchange
   on it's removed only where its md5 shows Tracery's own text: never by
-  the clean-up, which also runs when `timeout` stops the script. The
-  service then decides from the disk (the line's state, and what the
-  temp file holds if it's still there: the file as it was, Tracery's own
-  text, or someone's save, kept and said where), the exit code only
-  giving the reason. Without an atomic exchange (an mv before coreutils
-  9.5, a filesystem refusing it), or a file Tracery can't write back byte
-  for byte (a byte-order mark, text that isn't UTF-8: Qt changes them on
-  reading), no change unasked: said, and the panel's Update does it (the
-  panel's buttons refuse a file that doesn't round-trip). A read-only
-  file is left. (The marketplace review's round 5, and a review after it:
+  the clean-up, which also runs when `timeout` stops the script; when it's
+  left, the script's last line says what it holds (`<nonce> out
+  read|new|other <path>`, so the shell never reads it; a run stopped by
+  its deadline may not say: "a file Tracery couldn't check"). A missing
+  file (the menu file) is made only if it's still missing (`ln -T` of the
+  temp file), its folder first. The service then decides from the disk
+  (the line's state read again, and what the temp file holds), the exit
+  code only giving the reason. Without an atomic exchange (an mv before
+  coreutils 9.5, a filesystem refusing it), or a file Tracery can't write
+  back byte for byte, no change: said (the panel's buttons say to add the
+  lines by hand: `line text` prints them). A read-only file is left. (The marketplace review's round 5, and a review after it:
   a first version fell back to a plain rename, swapped without a copy,
   deleted a displaced save whose swap-back failed, checked the swap-back
   on one side only, and let its clean-up delete what the exchange moved
@@ -619,10 +692,7 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   copy), and meanwhile look.lua holds no look. **look.lua holds the look
   only for this version's block exactly**: an old block, or one changed
   by hand (an old one with CRLF endings, say), gets a fixed comment, and
-  the look goes in by eval after each reload, as without a line. The
-  panel's Update and Remove (user edits) re-read the file just before an
-  atomic rename: a save before that read is refused; one in the instant
-  between the read and the rename can still be lost. 1.0.0 kept its
+  the look goes in by eval after each reload, as without a line. 1.0.0 kept its
   look.lua in the state folder: the state step removes it, a regular file
   or a link (the link itself, never what it points to).
 - **Notices said once** are remembered in `Registry.js` (a `.pragma
@@ -678,8 +748,9 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   Omarchy's own back. A look worn over settings of one's own first copies
   the file to
   `~/.local/state/tracery/backups/tracery.json` (one slot, no UI; a look
-  over a look doesn't touch it). The copy is written first, blocking, and
-  when it can't be made the look isn't worn. One slot: tune, wear a look,
+  over a look doesn't touch it). The copy is written first (the file as
+  read for the save), the look waits for it, and when it can't be made
+  the look isn't worn. One slot: tune, wear a look,
   nudge it, wear another, and the first tuning is gone (no undo, by
   design). The panel says so; `nextLook` from settings of one's own starts
   at Spring, not at Omarchy's look.
@@ -688,25 +759,34 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   (`Generator.js`: 3.03/3.28/1.19, easeOutQuint), since Lua can't read an
   animation leaf back. A test compares them with Omarchy's installed
   looknfeel.lua, so a retune fails it.
-- **Every file Tracery writes goes through a FileView pointed at it
-  afresh** (`freshPath`; the settings file re-attached after a failed
-  save): a FileView keeps the text of a write that failed and skips the
-  same text later without a word, so a retry would answer "saved" and
-  write nothing. **And every write counts only once it reads back as
-  written** (`readsBack`, through a blocking view of its own): Quickshell
-  0.3.2's FileView says "saved" after an atomic commit that failed, and
-  for a file under 16 KiB a full disk or a quota shows up only at the
-  commit. A mismatch is a failed write: no change after a backup that
-  didn't land, "not changed" rather than "added", no eval of an apply.lua
-  that isn't the look, look.lua forgotten (written again next time),
-  tracery.json's memory back to the disk. A view pointed afresh holds "",
-  and FileView skips a write of the text it holds, so a backup of an
-  empty file goes in as one character first, then "" (else no backup was
-  written at all, or an older one stayed).
-- **`tracery.json` is written with blocking writes,** so the re-read
-  before each save finds the last save on disk: with asynchronous writes a
-  second save straight after a first found the old text and reverted the
-  first.
+- **Every file is read through `bin/tracery-read` and written through
+  `bin/tracery-write`** (rule 12). Limits: tracery.json 256 KB,
+  looknfeel.lua and the menu file 1 MB, shell.json 2 MB, Tracery's
+  runtime files 64 KB, 4 MB a batch. A read prints `<code>\0<size[ md5]>\0<bytes>\0`
+  for each file (0 read, 3 missing, 4 not a regular file, 5 over the
+  limit, 6 unreadable, 7 past the batch); a run that fails or runs late
+  answers nothing, never "no file". Each NUL becomes \001 before the count
+  (bash drops NULs from a substitution: a file over the limit read as
+  within it), and the shell never writes back a text with \001 in it, so
+  the md5 of what was read is the file's for every file written. Three
+  readers (the settings watch, the user's files and saves, the runtime
+  folder) and one writer, each one run at a time, in the order asked: a
+  read asked for after something happened never finds the file from
+  before it, and writes land in the order they were asked for. Every
+  write counts only once the helper has checked what it wrote (size and
+  md5): a full disk or a quota is a failed write (no change after a
+  backup that didn't land, "not changed" rather than "added", no eval of
+  an apply.lua that isn't the look, look.lua forgotten and written again
+  next time, tracery.json's memory back to the disk). `put` (Tracery's
+  own files) writes only into a folder that is, at that moment, a real
+  folder of the user's, 0700, and never makes one: 3 gone, 4 not private,
+  and the service checks that folder again. Watch-only FileViews (a
+  create, an in-place write, a replace and a delete each fire them) say
+  when to read; each is pointed at its path afresh whenever a read finds
+  the file in another state than the last one (a watch follows a link, and
+  one that met a link to a device or a folder at its path stops seeing the
+  path at all: measured), and after a change it missed (a replaced
+  symlink).
 - **The state folder** (`~/.local/state/tracery/`: `backups/`, copies of
   the user's files) is made private (0700) at start and checked: a real
   folder (not a link), owned by the user, 0700, `backups/` too; its
@@ -715,8 +795,8 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   the user's own or root's and never writable by every account (sticky
   ones excepted), checked before anything is made in it (a missing parent
   is made, one level, only when its own parent passes) (one `sh` under
-  `timeout`, and a deadline). Everything after the check (making,
-  chmodding, the token, removing 1.0.0's look.lua) happens in the
+  `timeout -k`, its output capped, and a watchdog). Everything after the check (making,
+  chmodding, removing 1.0.0's look.lua) happens in the
   resolved folder, which the step prints; the backups are written there
   too (`stateDirResolved`), never through the path as given (the
   reviewer's round 3: a link re-pointed after the check). Group-writable is fine when the group is
@@ -727,22 +807,21 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   setup every backup was refused, for good, and the answer never named
   the folder.) A refusal prints the folder and the reason, and the
   answers give it ("Tracery keeps no backups in ...: ~/.local is
-  writable by its group (users). Fix that, then try again"). The check
-  leaves a token (this copy's) in `backups/.checked`, read back before
-  each backup: a folder deleted since (the state folder or `backups/`) is
-  checked again and that backup refused ("try again in a moment": there,
-  retrying does help). After a check that failed, each refused write, and
+  writable by its group (users). Fix that, then try again"). Each backup
+  is a `put`, which checks `backups/` again: a folder deleted or swapped
+  since is checked again and that backup refused ("try again in a
+  moment": there, retrying does help). After a check that failed, each refused write, and
   the panel opening, runs it again, so a folder put right is used without
   restarting Tracery. The backups and a look's copy of one's
   own settings wait for that check, and are never written when it fails:
   no backup, so no change that needs one, and the answer says why
-  (marketplace review, #16663: fail closed). (FileView makes missing
-  parent folders on write, 0755, so nothing may be written there before
-  the check.)
-- **`look.lua` has one writer** (a blocking file write, so the emptied file
-  is in place before the reload that follows it; written only once the
-  runtime folder is checked private, never otherwise; with the line in
-  place, a look file that can't be written is said once); the running
+  (marketplace review, #16663: fail closed).
+- **`look.lua` has one writer** (`writeLookFile`: every write reads
+  looknfeel.lua first, so writes land in the order asked, and the reload
+  that takes something away empties it inside the hyprctl slot, going
+  only once it's in place; written only once the runtime folder is
+  checked private, never otherwise; with the line in place, a look file
+  that can't be written is said once); the running
   marker is written and removed under `flock` on the runtime folder's
   lock, since a plugin reload runs the old copy's teardown and the new
   copy's start at once.
@@ -760,9 +839,12 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   what Tab reaches scrolls into view. The widget's dropdown takes the
   arrows, Enter and Tab as Omarchy's bar panels do. It opens again on the
   tab it was closed on (kept by the service: Omarchy destroys a hidden
-  panel). A look the dropdown can't wear is notified in Tracery's own
+  panel). A look the dropdown can't wear is notified by the service, when
+  its save ends (the dropdown may be closed by then), in Tracery's own
   words (the reason can quote tracery.json, and a notification is
   notify-send's argument): the panel and the `look` command give it.
+  Notifications and Omarchy's `putBarWidget` go through `Runner.qml`, one
+  at a time, each under a deadline.
   Backups of `looknfeel.lua` and the menu file (the file before
   Tracery's last change to it), and of `tracery.json` before a look
   replaces settings of one's own, go to `~/.local/state/tracery/backups/`.
@@ -772,6 +854,11 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   add|remove|state`, `line add|remove|state|text` (`text` prints the
   lines, for a looknfeel.lua that can't take them at its end). (`qs ipc` reads the words
   `show` and `hide` as its own, so no command takes them as its name.)
+  A command that changes something answers "saving" ("adding",
+  "removing") or a refusal Tracery can give at once; `status` holds the
+  outcome (`lastChange`, `busy`, and `lineState`, `menuState`); `line
+  state` and `menu state` answer from the last read ("checking" before the
+  first).
 
 ## Platform facts this depends on (re-check after updates)
 
@@ -938,18 +1025,42 @@ Qt 6.12.1, 2026-12-14; first written for Omarchy 4.5.0-3 and Hyprland
   lost wakeups", 2026-11-23); Arch has 0.5.1. Not Tracery's, but its
   tests show the error bar many times, so the nested config turns it off.
   The same could freeze a desktop showing a config error under load.
-- **Quickshell 0.3.2's FileView** (on the r7 snapshot too: the service
-  suite's real commit failures still read back as failed) reports `saved` after an atomic commit
-  that failed (`fileview.cpp` only prints "Atomic commit failed"); Qt
-  buffers 16 KiB, so a smaller file's full disk shows only at the commit.
-  `setText` skips a write of the text the view holds (a view pointed
-  afresh holds ""). Tracery reads every write back.
+- **Quickshell 0.3.2's FileView** reports `saved` after an atomic commit
+  that failed (`fileview.cpp` only prints "Atomic commit failed"), and
+  `setText` skips a write of the text the view holds: two reasons, besides
+  rule 12, that Tracery writes nothing through it. A watch-only view
+  (`preload: false`, `watchChanges: true`) never opens its file and fires
+  on a create, an in-place write, a replace and a delete; once its path
+  was a link to a device or a folder, it fires no more until it's pointed
+  at the path again (measured 2026-12-15).
+- **Quickshell's Process** (`process.cpp`, `datastream.cpp`): one that
+  fails to start (`FailedToStart`) sends no `exited` (hence the
+  watchdogs); `running = false` sends SIGTERM, and a `running = true` while
+  the old process lives starts the new run once it has exited, with the
+  old run's `exited` first (hence the "stale exits" counters); a
+  `StdioCollector` is emptied at each start and gets the whole output
+  before `exited`, but keeps the last run's when a start fails. Its
+  `text` is the output as UTF-8: bytes that aren't become U+FFFD, a NUL
+  stays U+0000, and a byte-order mark is dropped only at the very start
+  of the output (a file's own, behind tracery-read's code and size, is
+  kept as U+FEFF: tracery.json's is dropped by the service, and
+  looknfeel.lua or a menu file that starts with one is left as before).
+  Checked 2026-12-15 in an offscreen Quickshell.
 - **`mv --exchange`** (coreutils 9.5 and later; Arch has 9.12) swaps two
   paths atomically (renameat2's `RENAME_EXCHANGE`), on filesystems that
-  support it (ext4, btrfs, xfs, tmpfs): the compare-and-swap of the
-  automatic line update; `--no-copy` keeps a later mv from doing it by
-  copying, `-T` from moving into a folder. QML can't wait for a process, so the panel's own
-  edits, which answer at once, use a re-read and QSaveFile's rename.
+  support it (ext4, btrfs, xfs, tmpfs): the compare-and-swap of every
+  save of the user's files (`tracery-write swap`); `--no-copy` keeps a
+  later mv from doing it by copying, `-T` from moving into a folder. An
+  exchange doesn't get the flush a rename over a file gets (hence `sync
+  -d` first). No exchange, no save (a plain replace could lose another
+  program's save): said, never a fallback.
+- **GNU timeout** signals its whole process group at the deadline, so a
+  helper's pipeline is stopped with it (and a stopped swap's last line,
+  through `head`, can be lost: then "a file Tracery couldn't check"). Bash
+  runs its EXIT trap when TERM ends it. A command that can't be run under
+  timeout (a script whose interpreter is missing) makes timeout look
+  further along the PATH, so the tests make `timeout` itself unstartable
+  or hang.
 - **`stat -c %F` is translated** (`LANGUAGE=de` prints "Verzeichnis"):
   file types come from the raw mode (`%f`).
 - **Omarchy 4.6's keybindings scan** (`omarchy-menu-keybindings`) runs
@@ -989,18 +1100,22 @@ Qt 6.12.1, 2026-12-14; first written for Omarchy 4.5.0-3 and Hyprland
 
 ## Working on it
 
-- **Tests:** `tests/run` (node, the service and the panel offscreen, ~6 min,
+- **Tests:** `tests/run` (node, `tests/read.test.sh` for the helpers, the
+  service, panel and widget offscreen, ~15 min,
   nothing near the desktop: see "Sealed tests" below); `tests/nested.test.sh` (the real service
   against a private nested Hyprland with Omarchy's look, ~30 s, a minute
   or more on a busy machine). Run both
   before a commit that touches the service, the panel or the generator.
   `node tests/mutate.js` (and `--all` for the nested-only mutants) after a
-  review round: every entry in `tests/mutations.json` must be killed.
-  A write that fails at its commit is tested for real: the service suite
-  ends with a second sealed shell under `ulimit -f 12` (SIGXFSZ ignored),
-  so a file of 12 to 16 KiB fails exactly at the commit while smaller ones
-  go through (the stand-ins inherit the limit: that section counts evals
-  from calls.txt).
+  review round: every entry in `tests/mutations.json` must be killed (it
+  sets `TRACERY_FAIL_FAST`, so a suite stops at its first failed check,
+  and runs the panel's or widget's suite first for their files; a full
+  run is most of a day). A full disk is tested for real: the service
+  suite ends with a second sealed shell under `ulimit -f 12` (SIGXFSZ
+  ignored), so the helpers can't write a file over 12 KiB in full while
+  smaller ones go through (the stand-ins inherit the limit: that section
+  counts evals from calls.txt). Never edit a suite while it runs (bash
+  reads a script as it goes): run a copy.
 - **Sealed tests** (omarchy-plugin skill, testing.md, "Sealing a test";
   added 2026-12-03 after test desktops across Cody's projects crashed the
   real session's portals 41 times): every test that starts a Quickshell or

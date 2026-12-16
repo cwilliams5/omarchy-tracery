@@ -3,6 +3,7 @@ import Quickshell
 import qs.Ui
 import qs.Commons as Commons
 import "Looks.js" as Looks
+import "PanelModel.js" as Model
 import "Registry.js" as Registry
 
 // The optional top-bar icon: the looks, and Tracery's panel, from the bar.
@@ -75,21 +76,18 @@ Panel {
   }
 
   // A look refused (the settings file broken, or the copy of one's own
-  // settings couldn't be made) is said: the dropdown has no message line.
-  // In Tracery's own words only: the reason can quote tracery.json (a bad
-  // value, an app class), and a notification is notify-send's argument,
-  // which every account can read. The panel's message line and the
-  // command's answer give the reason.
+  // settings couldn't be made) is said by the service, when the save ends
+  // (the dropdown may be closed by then, and has no message line), in
+  // Tracery's own words only. The panel's message line and the command's
+  // answer give the reason.
   function wear(id) {
-    if (!root.serviceReady) return
-    var r = root.service.wearLook(id)
-    if (r.indexOf("not saved") === 0) root.service.notify("Tracery couldn't wear that look", "Wear it from Tracery's panel, or with omarchy-shell tracery look, to see why.")
+    if (root.serviceReady) root.service.wearLook(id, "dropdown")
   }
 
   // The switch hangs off the icon: close the dropdown first, then hide.
   function hideIcon() {
     root.close()
-    if (root.serviceReady) root.service.setIcon(false)
+    if (root.serviceReady) root.service.setIcon(false, "dropdown")
   }
 
   Item {
@@ -140,6 +138,9 @@ Panel {
     // Enter or Space acts; Tab goes to the next bar panel; Esc closes.
     content: PanelKeyCatcher {
       objectName: "keys"
+      // A held key's repeats taken first: Omarchy's catcher acts on each, and
+      // each would save tracery.json again.
+      Keys.forwardTo: [heldKeys]
       implicitHeight: column.implicitHeight
       anchors.fill: parent
       onCloseRequested: root.close()
@@ -153,6 +154,10 @@ Panel {
       onActivateRequested: root.activateCursor()
       onTabRequested: function(direction) {
         if (root.bar && typeof root.bar.switchPanelFrom === "function") root.bar.switchPanelFrom(root, direction)
+      }
+      Item {
+        id: heldKeys
+        Keys.onPressed: function(event) { event.accepted = Model.heldRepeat(event.isAutoRepeat, event.key) }
       }
 
       Column {

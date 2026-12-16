@@ -164,9 +164,17 @@ function openApps(classes, apps) {
   return out
 }
 
+// A held key's repeats of the keys that press a control (Return, Enter,
+// Space): Omarchy's Button and Toggle act on each one, so a control that
+// writes a file (a switch, Add under "Load with Hyprland") takes the first
+// press only. Qt's key codes: Key_Return, Key_Enter, Key_Space.
+function heldRepeat(isAutoRepeat, key) {
+  return isAutoRepeat === true && (key === 0x01000004 || key === 0x01000005 || key === 0x20)
+}
+
 if (typeof module !== "undefined") {
   module.exports = {
-    openApps: openApps,
+    openApps: openApps, heldRepeat: heldRepeat,
     WOBBLE: WOBBLE, WOBBLE_DETAIL: WOBBLE_DETAIL, BLUR_DETAIL: BLUR_DETAIL, lasts: lasts,
     WORKSPACES: WORKSPACES, OPEN: OPEN, APP_OPEN: APP_OPEN, COLORS: COLORS, SWEEPS: SWEEPS, BORDER_SWEEPS: BORDER_SWEEPS,
     colorValue: colorValue, colorOptions: colorOptions, ms: ms, percent: percent, springPoints: springPoints, peak: peak,

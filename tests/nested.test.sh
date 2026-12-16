@@ -86,7 +86,8 @@ anim() { h animations -j | jq -c --arg n "$1" '.[0][] | select(.name == $n) | {o
 opt() { h getoption "$1" -j | jq -r "${2:-.int // .bool // .custom // .gradient}"; }
 applied() { h repl 'type(rawget(_G, "tracery")) == "table" and #tracery.keys or "none"'; }
 tt() { qs ipc -p "$dir/cfg" call tracery.nestedtest "$@" 2>/dev/null; }
-check() { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "not ok - $1"; echo "    got:  $2"; echo "    want: $3"; fail=1; fi; }
+# (TRACERY_FAIL_FAST, set by tests/mutate.js: stop at the first failure.)
+check() { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "not ok - $1"; echo "    got:  $2"; echo "    want: $3"; fail=1; [ -n "${TRACERY_FAIL_FAST:-}" ] && exit 1; fi; }
 wait_for() { # wait_for <seconds> <command...>: until the command succeeds
   local n=$(( $1 * 20 )); shift
   for _ in $(seq "$n"); do "$@" >/dev/null 2>&1 && return 0; sleep 0.05; done; return 1
@@ -373,7 +374,15 @@ check "...and back on, it's applied again" "$(applied)" "14"
 # The startup line (PLAN D): added through Tracery's command; Hyprland
 # reloads on the save and loads the look itself; Tracery sends nothing
 # after that reload, so a config error stays listed even with a look on.
-ipc() { qs ipc -p "$dir/cfg" call tracery "$@" 2>/dev/null; }
+# A change answers "adding" ("removing", "saving"); how it went is in the
+# status once it's done: waited for, up to 10 s.
+ipcraw() { qs ipc -p "$dir/cfg" call tracery "$@" 2>/dev/null; }
+ipc() {
+  local r s; r=$(ipcraw "$@")
+  case "$r" in saving|adding|removing) ;; *) printf '%s\n' "$r"; return ;; esac
+  for _ in $(seq 100); do s=$(ipcraw status); [ "$(jq -r .busy <<< "$s")" = false ] && break; sleep 0.1; done
+  jq -r 'if .busy then "still busy" else (.lastChange.answer // "none") end' <<< "$s"
+}
 loaded_by() { h repl 'type(rawget(_G, "tracery")) == "table" and tracery.loaded_by or "none"'; }
 check "line add" "$(ipc line add)" "added"
 by_line() { [ "$(loaded_by)" = line ]; }

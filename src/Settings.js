@@ -454,6 +454,30 @@ function serialize(data) {
   return JSON.stringify(out, null, 2) + "\n"
 }
 
+// The text's size in UTF-8 bytes, as it's written to the disk (a character
+// past U+FFFF is a surrogate pair here and four bytes there; a lone
+// surrogate goes out as U+FFFD, three). A file is never written past the
+// size Tracery reads back: the next read would refuse the file Tracery
+// wrote.
+function byteLength(text) {
+  var s = String(text)
+  var n = 0
+  for (var i = 0; i < s.length; i++) {
+    var c = s.charCodeAt(i)
+    if (c < 0x80) n += 1
+    else if (c < 0x800) n += 2
+    else if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length && (s.charCodeAt(i + 1) & 0xfc00) === 0xdc00) {
+      n += 4
+      i++
+    }
+    else n += 3
+  }
+  return n
+}
+function overCap(text, cap) {
+  return byteLength(text) > cap
+}
+
 // obj[key] = value as an own, plain key, whatever the key: assigning to
 // "__proto__" would set obj's prototype (and JSON.stringify would drop it).
 function setOwn(obj, key, value) {
@@ -469,6 +493,8 @@ if (typeof module !== "undefined") {
     read: read,
     fieldAt: fieldAt,
     withChange: withChange,
-    serialize: serialize
+    serialize: serialize,
+    byteLength: byteLength,
+    overCap: overCap
   }
 }

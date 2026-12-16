@@ -1,0 +1,118 @@
+#!/bin/sh
+# Tracery's file writes: the shell never writes a file itself. The text
+# always comes on stdin, never in the arguments (every account can read a
+# process's arguments, and the look holds app classes, a web app's naming
+# its site). The caller runs it under `timeout -k`.
+#
+#   tracery-write swap <file> <md5-of-read|-> <bytes> <md5-of-new> <nonce> <cap> [--private]
+#   tracery-write put <folder> <name> <bytes> <md5>
+#
+# swap: the user's files (tracery.json, looknfeel.lua, the menu file), which
+# other programs save too (an editor, a dotfiles tool, an Omarchy
+# migration). A compare-and-swap: the file must still be byte for byte what
+# Tracery read (<md5-of-read>, from tracery-read --digest; "-": it was
+# missing, so it must still be), the new text is written beside it (its
+# real folder, links resolved) and checked, then the two are exchanged
+# atomically (mv --exchange: renameat2's RENAME_EXCHANGE) and what came out
+# compared with what Tracery read. A save that landed between the read and
+# the exchange comes back out and is exchanged back in. The temp file's path
+# is printed first (tagged with the run's nonce); it's removed only where it
+# holds Tracery's own text (checked by md5), and kept wherever it might hold
+# someone's save, a script stopped midway included: then a last line says
+# what it holds, "<nonce> out read|new|other <path>" (the file as Tracery
+# read it, Tracery's own new text, or someone else's save), so the shell
+# never reads it. Exit codes give the reason; the shell decides from the
+# disk:
+#   0 swapped; 5 changed meanwhile, put back (or, for a missing file, made
+#   meanwhile); 6 the swap-back failed; 7 put back, but a second save came
+#   out (kept); 8 the file isn't byte for byte what Tracery read; 4 no atomic
+#   exchange in this mv (coreutils 9.5 or later), 9 the exchange refused (a
+#   filesystem without it): nothing is written, since a plain replace could
+#   lose another program's save; 3 anything else (a file that isn't the
+#   user's own, regular and writable: a read-only one stays as it is; or the
+#   new text couldn't be written in full: a full disk).
+# The live file's md5 is taken over at most <cap>+1 bytes, so a file grown
+# huge can't hold the deadline up (it can't match either). --private makes
+# the file owner-only (tracery.json: it lists app classes); otherwise the
+# file keeps its mode.
+#
+# put: Tracery's own files (its backups, apply.lua and look.lua for
+# Hyprland, a copy of looknfeel.lua), only ever in a folder of Tracery's
+# that is a real folder, the user's own, 0700, checked at every write (never
+# made here: the service makes and checks its folders). The text goes to a
+# 0600 temp file beside the name, is checked (size and md5), then renamed
+# over the name (a link there is replaced, never followed).
+#   0 put; 3 the folder is gone; 4 the folder isn't private; 6 couldn't
+#   write it (a full disk, a quota, a short write, a folder in the way);
+#   2 bad arguments.
+export LC_ALL=C
+mode=${1-}
+shift
+case "$mode" in
+swap)
+  [ $# -ge 6 ] && [ $# -le 7 ] || exit 2
+  cap=$6
+  case "$cap" in ''|*[!0-9]*) exit 2 ;; esac
+  private=
+  [ "${7-}" = --private ] && private=1
+  sum() { head -c "$((cap + 1))" -- "$1" | md5sum | cut -c1-32; }
+  # A file that was missing is made only if it's still missing, its folder
+  # first if need be (the menu's extensions/), never through a link that
+  # leads nowhere.
+  if [ "$2" = - ]; then
+    umask 077; [ -L "$1" ] && exit 3
+    d=$(dirname -- "$1"); [ -d "$d" ] || mkdir -p -- "$d" || exit 3
+    t=$(mktemp -p "$d" ".tracery-$(basename -- "$1" | cut -d. -f1).XXXXXX") || exit 3
+    trap 'rm -f -- "$t"' EXIT
+    head -c "$3" > "$t" && [ "$(sum "$t")" = "$4" ] && sync -d -- "$t" || exit 3
+    ln -T -- "$t" "$1" 2>/dev/null && exit 0
+    [ -e "$1" ] || [ -L "$1" ] && exit 5
+    exit 3
+  fi
+  umask 077; f=$(realpath -e -- "$1") || exit 3; [ -f "$f" ] && [ -O "$f" ] && [ -w "$f" ] || exit 3
+  h=$(mv --help 2>/dev/null); case "$h" in *--exchange*) ;; *) exit 4 ;; esac; case "$h" in *--no-copy*) ;; *) exit 4 ;; esac
+  # The file byte for byte as Tracery read it, or no change (a save since,
+  # or bytes Tracery can't write back as they were: a byte-order mark, text
+  # that isn't UTF-8).
+  [ "$(sum "$f")" = "$2" ] || exit 8
+  t=$(mktemp -p "$(dirname -- "$f")" ".tracery-$(basename -- "$f" | cut -d. -f1).XXXXXX") || exit 3
+  # Its path first, so the service knows where to look whatever happens.
+  printf '%s %s\n' "$5" "$t"; keep=
+  # Kept from the exchange on, and then what it holds is said last (the
+  # clean-up runs on a stop too: timeout's TERM).
+  trap '[ -n "$keep" ] || rm -f -- "$t"; [ -n "$keep" ] && [ -e "$t" ] && { s=$(sum "$t"); w=other; [ "$s" = "$2" ] && w=read; [ "$s" = "$4" ] && w=new; printf "%s out %s %s\n" "$5" "$w" "$t"; }' EXIT
+  ref=--reference=$f; [ -n "$private" ] && ref=600
+  head -c "$3" > "$t" && [ "$(sum "$t")" = "$4" ] && chmod "$ref" -- "$t" || exit 3
+  # On the disk before it replaces anything (an exchange doesn't get the
+  # flush a rename over a file gets).
+  sync -d -- "$t" || exit 3
+  # From the exchange on, $t may hold someone's save: removed only where
+  # it's known to hold Tracery's own text, never by the clean-up (which
+  # also runs when the script is stopped).
+  keep=1; mv -T --no-copy --exchange -- "$t" "$f" || { rm -f -- "$t"; exit 9; }
+  [ "$(sum "$t")" = "$2" ] && { rm -f -- "$t"; exit 0; }
+  # A save landed between the check and the exchange: it's in $t. Put
+  # back; $t removed only if what came out is Tracery's own new text.
+  mv -T --no-copy --exchange -- "$t" "$f" || exit 6
+  [ "$(sum "$t")" = "$4" ] && { rm -f -- "$t"; exit 5; }
+  exit 7
+  ;;
+put)
+  [ $# -eq 4 ] || exit 2
+  dir=$1 name=$2 bytes=$3 want=$4
+  case "$name" in ''|.|..|*/*) exit 2 ;; esac
+  case "$bytes" in ''|*[!0-9]*) exit 2 ;; esac
+  # The folder as the service checked it: a real folder (not a link), the
+  # user's own, 0700 (only the permission bits: a setgid bit doesn't open
+  # it). Gone, it's never made again here, open.
+  if [ ! -e "$dir" ] && [ ! -L "$dir" ]; then exit 3; fi
+  [ -d "$dir" ] && [ ! -L "$dir" ] && [ -O "$dir" ] && m=$(stat -c %a -- "$dir") && [ $((0$m & 0777)) -eq 448 ] || exit 4
+  umask 077
+  t=$(mktemp -p "$dir" ".$name.XXXXXX") || exit 6
+  trap 'rm -f -- "$t"' EXIT
+  head -c "$bytes" > "$t" && [ "$(stat -c %s -- "$t")" = "$bytes" ] && [ "$(md5sum < "$t" | cut -c1-32)" = "$want" ] || exit 6
+  mv -f -T -- "$t" "$dir/$name" 2>/dev/null || exit 6
+  exit 0
+  ;;
+esac
+exit 2

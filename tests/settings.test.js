@@ -310,3 +310,25 @@ test("with the last good settings given, a bad value keeps the last good value, 
   // Without last good settings (start-up), the default, as before.
   assert.strictEqual(S.read('{"motion": {"moves": "sprung"}}').settings.motion.moves, "omarchy")
 })
+
+test("a text's size is counted in UTF-8 bytes, as it's written: a character past U+FFFF four, a lone surrogate three (U+FFFD)", () => {
+  for (const text of ["", "plain", "é", "€", "😀", "a😀b€é", "x".repeat(1000) + "😀", "{\"apps\": [{\"class\": \"日本語\"}]}\n"]) {
+    assert.strictEqual(S.byteLength(text), Buffer.byteLength(text, "utf8"), JSON.stringify(text).slice(0, 40))
+  }
+  assert.strictEqual(S.byteLength("\ud800"), 3)
+  assert.strictEqual(S.byteLength("a\udc00b"), 5)
+})
+
+test("over the cap: a save that would make the file bigger than Tracery reads back is refused (a pretty-printed compact file grows)", () => {
+  assert.strictEqual(S.overCap("😀", 3), true)
+  assert.strictEqual(S.overCap("😀", 4), false)
+  // A compact file of unknown keys just under 256 KB pretty-prints over it.
+  const cap = 262144
+  const data = {}
+  for (let i = 0; i < 9000; i++) data["k" + i] = [i, i]
+  const compact = JSON.stringify(data)
+  assert.ok(S.byteLength(compact) < cap, "the compact file is under the cap (" + S.byteLength(compact) + ")")
+  const read = S.read(compact)
+  assert.strictEqual(read.readable, true)
+  assert.strictEqual(S.overCap(S.serialize(read.data), cap), true, "pretty-printed, it's over")
+})

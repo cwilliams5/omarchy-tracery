@@ -100,7 +100,7 @@
   {
     "name": "no-undo-on-destruction",
     "file": "src/Service.qml",
-    "find": "    + \"timeout 3 hyprctl reload >/dev/null 2>&1; sleep 0.3; \"",
+    "find": "    + \"timeout -k 1 3 hyprctl reload >/dev/null 2>&1; sleep 0.3; \"",
     "replace": "    + \"exit 0; \"",
     "why": "turning Tracery off leaves its look in Hyprland (rule 3)"
   },
@@ -114,16 +114,16 @@
   {
     "name": "no-reread-before-save",
     "file": "src/Service.qml",
-    "find": "    if (root.settingsPath === \"\") return \"not saved: neither XDG_CONFIG_HOME nor HOME is an absolute path, so Tracery has no settings file\"\n    root.refreshFromDisk()\n",
-    "replace": "    if (root.settingsPath === \"\") return \"not saved: neither XDG_CONFIG_HOME nor HOME is an absolute path, so Tracery has no settings file\"\n",
-    "why": "a change the watcher missed is saved over"
+    "find": "      var read = Settings.read(text, root.settings)\n      problem = read.problems.join(\"; \")",
+    "replace": "      var read = Settings.read(root.diskText, root.settings)\n      problem = read.problems.join(\"; \")",
+    "why": "a save goes on top of memory, not the file as read for it: a change the watch missed is saved over"
   },
   {
     "name": "save-while-broken",
     "file": "src/Service.qml",
-    "find": "    if (root.settingsError !== \"\") return \"not saved: \" + root.settingsPath + \": \" + root.settingsError",
-    "replace": "",
-    "why": "a click overwrites a file with a problem"
+    "find": "    if (root.settingsError !== \"\") {\n      // Read again",
+    "replace": "    if (false) {\n      // Read again",
+    "why": "a change to a file with a problem answers \"saving\" (refused only when its read finds the problem)"
   },
   {
     "name": "error-taken-as-ok",
@@ -135,8 +135,8 @@
   {
     "name": "no-reapply-after-reload",
     "file": "src/Service.qml",
-    "find": "    root.applyLook(\"config reloaded\")\n  }\n  Process {\n",
-    "replace": "  }\n  Process {\n",
+    "find": "    root.applyLook(\"config reloaded\", { look: look })\n  }",
+    "replace": "  }",
     "why": "every config reload silently drops the look"
   },
   {
@@ -164,15 +164,15 @@
   {
     "name": "r1-no-timeout",
     "file": "src/Service.qml",
-    "find": "    var argv = [\"timeout\", \"5\", \"hyprctl\"]",
-    "replace": "    var argv = [\"hyprctl\"]",
+    "find": "      hyprctl.command = [\"timeout\", \"-k\", \"1\", \"5\", \"sh\", \"-c\", \"set -o pipefail; hyprctl \\\"$@\\\" | head -c \" + (root.replyCap + 1), \"sh\", \"eval\"",
+    "replace": "      hyprctl.command = [\"sh\", \"-c\", \"set -o pipefail; hyprctl \\\"$@\\\" | head -c \" + (root.replyCap + 1), \"sh\", \"eval\"",
     "why": "a hung hyprctl stops Tracery for good (R1-T5)"
   },
   {
     "name": "r1-oldest-wins",
     "file": "src/Service.qml",
-    "find": "    if (hyprctl.running) {\n      root.queued = request",
-    "replace": "    if (hyprctl.running) {\n      if (!root.queued) root.queued = request",
+    "find": "    if (root.running !== null) {\n      root.queued = request",
+    "replace": "    if (root.running !== null) {\n      if (!root.queued) root.queued = request",
     "why": "an old request runs instead of the latest (R1-T8)"
   },
   {
@@ -192,15 +192,15 @@
   {
     "name": "r1-unreadable-is-missing",
     "file": "src/Service.qml",
-    "find": "      if (error !== FileViewError.FileNotFound) {",
-    "replace": "      if (false) {",
+    "find": "    } else if (code === 3) {\n      // Only a file",
+    "replace": "    } else if (code !== 0) {\n      // Only a file",
     "why": "an unreadable file counts as no file: Omarchy's look, saved over (R1-T8)"
   },
   {
     "name": "r1-typo-default",
     "file": "src/Service.qml",
-    "find": "    var read = Settings.read(text, root.settings)",
-    "replace": "    var read = Settings.read(text)",
+    "find": "    var read = Settings.read(text, root.settings)\n    root.memoryText = text",
+    "replace": "    var read = Settings.read(text)\n    root.memoryText = text",
     "why": "a typo switches that setting to Omarchy's (R1-M1)"
   },
   {
@@ -234,10 +234,9 @@
   {
     "name": "r1-empty-look-evals",
     "file": "src/Service.qml",
-    "find": "    if (empty && root.nothingInHyprland()) {\n",
+    "find": "    if (empty && root.nothingInHyprland(look)) {\n",
     "replace": "    if (false) {\n",
-    "why": "an empty look still evals after every reload, emptying config errors (R1-M2)",
-    "nested": true
+    "why": "an empty look still evals after every reload, emptying config errors (R1-M2)"
   },
   {
     "name": "r1-refused-never-retried",
@@ -284,15 +283,15 @@
   {
     "name": "c6-no-way-back",
     "file": "src/Service.qml",
-    "find": "    if (on && root.widgetCopies === 0 && result.indexOf(\"not saved\") !== 0) {",
-    "replace": "    if (false) {",
+    "find": "      if (on && root.widgetCopies === 0 && said.indexOf(\"not saved\") !== 0) {",
+    "replace": "      if (false) {",
     "why": "a widget dragged off can't be brought back"
   },
   {
     "name": "c6-putback-always",
     "file": "src/Service.qml",
-    "find": "    if (on && root.widgetCopies === 0 && result.indexOf(\"not saved\") !== 0) {",
-    "replace": "    if (on && result.indexOf(\"not saved\") !== 0) {",
+    "find": "      if (on && root.widgetCopies === 0 && said.indexOf(\"not saved\") !== 0) {",
+    "replace": "      if (on && said.indexOf(\"not saved\") !== 0) {",
     "why": "the way back writes Omarchy's layout even when the widget is on the bar"
   },
   {
@@ -383,16 +382,16 @@
   {
     "name": "r2-unreadable-looknfeel-empty",
     "file": "src/Service.qml",
-    "find": "    if (looknfeelFile.readError !== -1) return looknfeelFile.readError === FileViewError.FileNotFound ? null : undefined\n",
-    "replace": "",
-    "why": "an unreadable looknfeel.lua is taken for an empty one and written over"
+    "find": "    root.lineState = root.lineText === undefined ? \"unreadable\" : StartupLine.state(root.lineText)",
+    "replace": "    root.lineState = StartupLine.state(root.lineText)",
+    "why": "an unreadable looknfeel.lua reads as no line (and its line is handed the look)"
   },
   {
     "name": "r2-unreadable-menu-empty",
     "file": "src/Service.qml",
-    "find": "    if (menuFile.readError !== -1) return menuFile.readError === FileViewError.FileNotFound ? null : undefined\n",
-    "replace": "",
-    "why": "an unreadable menu file is taken for an empty one and written over"
+    "find": "    root.menuState = root.menuText === undefined ? \"unreadable\" : MenuRow.state(root.menuText)",
+    "replace": "    root.menuState = MenuRow.state(root.menuText)",
+    "why": "an unreadable menu file reads as no row"
   },
   {
     "name": "r2-no-takeover-wait",
@@ -530,7 +529,7 @@
   {
     "name": "r2-empty-start-evals",
     "file": "src/Service.qml",
-    "find": "    return look === null || look.keys === 0\n",
+    "find": "    return look === null || (look !== undefined && look.keys === 0)\n",
     "replace": "    return look === null\n",
     "why": "with nothing set, every shell start evals and empties Hyprland's config errors (R2 fit F6)"
   },
@@ -551,16 +550,16 @@
   {
     "name": "r3-reload-keeps-old-look",
     "file": "src/Service.qml",
-    "find": "      if (typeof request.lookText === \"string\") {",
-    "replace": "      if (false) {",
+    "find": "    if (request.kind === \"reload\" && typeof request.lookText === \"string\") {",
+    "replace": "    if (false) {",
     "why": "with the startup line, a change that takes something away never applies (R3-H1)",
     "nested": true
   },
   {
     "name": "r3-stale-note-trusted",
     "file": "src/Service.qml",
-    "find": "    var lineSaw = look !== null && look.events > root.seenEvents\n",
-    "replace": "    var lineSaw = look !== null\n",
+    "find": "    else lineSaw = !!look && look.events > root.seenEvents\n",
+    "replace": "    else lineSaw = !!look\n",
     "why": "a record that counted no new reload event (the line didn't run in this reload) is trusted, and the service stands aside"
   },
   {
@@ -629,7 +628,7 @@
   {
     "name": "r3-shadow-check-skipped",
     "file": "src/Service.qml",
-    "find": "      if (root.shadowReplaced(root.shadowLive(String(shadowOut.text || \"\")))) root.applyLook(\"Omarchy's floating set-up replaced the shadow\")\n",
+    "find": "        if (root.shadowReplaced(root.shadowLive(live), r.text)) root.applyLook(\"Omarchy's floating set-up replaced the shadow\")\n",
     "replace": "",
     "why": "an empty workspace floated at runtime keeps Omarchy's shadow (R3-G8)"
   },
@@ -678,15 +677,15 @@
   {
     "name": "r5-teardown-repl-after",
     "file": "src/Service.qml",
-    "find": "    + \"e=$(timeout 3 hyprctl -j configerrors 2>/dev/null | jq -r '.[]' 2>/dev/null | tr -d '[:space:]'); \"",
-    "replace": "    + \"r=$(timeout 3 hyprctl repl \\\"$q\\\" 2>/dev/null); e=; [ \\\"$r\\\" = true ] && e=x; \"",
+    "find": "    + \"e=$(timeout -k 1 3 hyprctl -j configerrors 2>/dev/null | head -c 262145 | jq -r '.[]' 2>/dev/null | tr -d '[:space:]'); \"",
+    "replace": "    + \"r=$(timeout -k 1 3 hyprctl repl \\\"$q\\\" 2>/dev/null); e=; [ \\\"$r\\\" = true ] && e=x; \"",
     "why": "turning Tracery off empties the config-error list (R5-L1)"
   },
   {
     "name": "r5-icon-before-save",
     "file": "src/Service.qml",
-    "find": "    if (on && root.widgetCopies === 0 && result.indexOf(\"not saved\") !== 0) {\n",
-    "replace": "    if (on && root.widgetCopies === 0) {\n",
+    "find": "      if (on && root.widgetCopies === 0 && said.indexOf(\"not saved\") !== 0) {\n",
+    "replace": "      if (on && root.widgetCopies === 0) {\n",
     "why": "a widget put back for a save that was refused stays hidden"
   },
   {
@@ -734,9 +733,9 @@
   {
     "name": "settings-writes-async",
     "file": "src/Service.qml",
-    "find": "    // it (two saves in one tick lost the first).\n    blockWrites: true\n",
-    "replace": "    // it (two saves in one tick lost the first).\n    blockWrites: false\n",
-    "why": "two saves in one tick lose the first: the second's re-read finds the old text on disk (R5-M1; the only guard since the `writing` flag was dropped)"
+    "find": "    if (!root.saveBusy) root.startSave()\n    return \"saving\"",
+    "replace": "    root.startSave()\n    return \"saving\"",
+    "why": "two saves run at once: the second's read can come before the first's write, and the queue loses changes (one save at a time)"
   },
   {
     "name": "r6-look-file-unsaid",
@@ -755,9 +754,9 @@
   {
     "name": "r6-failed-save-said-saved",
     "file": "src/Service.qml",
-    "find": "    if (root.saveError !== \"\") return \"not saved: \" + root.settingsPath + \": \" + root.saveError\n",
-    "replace": "",
-    "why": "R6-L1: a failed save answers saved, and icon show puts the widget back on it"
+    "find": "    if (code === 0 || code === 6) {\n      root.saveError = \"\"",
+    "replace": "    if (true) {\n      root.saveError = \"\"",
+    "why": "a swap that failed answers saved, and icon show puts the widget back on it"
   },
   {
     "name": "r6-shell-gone-reloads",
@@ -776,8 +775,8 @@
   {
     "name": "r6-lastgood-not-emptied",
     "file": "src/Service.qml",
-    "find": "        root.lastGoodCode = \"\"\n      }\n      root.reloadPending = true",
-    "replace": "      }\n      root.reloadPending = true",
+    "find": "      root.lastGoodCode = \"\"\n      root.writeLookFile(request.lookText, false,",
+    "replace": "      root.writeLookFile(request.lookText, false,",
     "why": "round 5 nit: a refused smaller look brings back the bigger one the user just reduced"
   },
   {
@@ -790,8 +789,8 @@
   {
     "name": "fit6-shelljson-xdg",
     "file": "src/Service.qml",
-    "find": "    path: root.home === \"\" ? \"\" : root.home + \"/.config/omarchy/shell.json\"",
-    "replace": "    path: root.underHome(\"XDG_CONFIG_HOME\", \"/.config\", \"/omarchy/shell.json\")",
+    "find": "  readonly property string shellJsonPath: root.home === \"\" ? \"\" : root.home + \"/.config/omarchy/shell.json\"",
+    "replace": "  readonly property string shellJsonPath: root.underHome(\"XDG_CONFIG_HOME\", \"/.config\", \"/omarchy/shell.json\")",
     "why": "R2-G5: shell.json read from XDG_CONFIG_HOME, where Omarchy doesn't keep it"
   },
   {
@@ -811,15 +810,15 @@
   {
     "name": "r7-wait-without-fresh-check",
     "file": "src/Service.qml",
-    "find": "    if (!lineSaw && root.startupLineState() === \"ours\") {\n",
-    "replace": "    if (root.startupLineState() === \"ours\") {\n",
+    "find": "    if (!lineSaw && root.lineState === \"ours\") {\n",
+    "replace": "    if (root.lineState === \"ours\") {\n",
     "why": "R7-M1: with the line, a take-away reload plus any unrelated listed error leaves the look off for good"
   },
   {
     "name": "r7-unreadable-line-file-kept",
     "file": "src/Service.qml",
-    "find": "        // either, so it never loads an earlier session's.\n        root.lineFileOmarchysIfNothingApplied()\n",
-    "replace": "        // either, so it never loads an earlier session's.\n",
+    "find": "    // so it never loads an earlier session's.\n    root.lineFileOmarchysIfNothingApplied()\n  }",
+    "replace": "    // so it never loads an earlier session's.\n  }",
     "why": "R7-L4: an unreadable tracery.json at start-up leaves an earlier session's look for the line"
   },
   {
@@ -839,8 +838,8 @@
   {
     "name": "r7-backup-before-look-skipped",
     "file": "src/Service.qml",
-    "find": "      ownCopy.setText(root.memoryText)\n",
-    "replace": "",
+    "find": "    if (!own || !c.edit(data).ok) {",
+    "replace": "    if (true) {",
     "why": "R7-F1: a look wipes hand-tuned settings with no copy anywhere"
   },
   {
@@ -923,15 +922,15 @@
   {
     "name": "r8-line-file-emptied-by-a-copy",
     "file": "src/Service.qml",
-    "find": "    // of Tracery's in Hyprland) empties it.\n    if (!root.nothingInHyprland()) return\n",
-    "replace": "    // of Tracery's in Hyprland) empties it.\n",
+    "find": "      if (root.settings !== null || root.lastGoodLook !== \"\" || !root.nothingInHyprland(look)) return\n",
+    "replace": "      if (root.settings !== null || root.lastGoodLook !== \"\") return\n",
     "why": "R8-L2: a plugin reload while tracery.json is broken empties the line's file under a look Hyprland still has"
   },
   {
     "name": "r8-hand-changed-block-waits",
     "file": "src/Service.qml",
-    "find": "    if (!lineSaw && root.startupLineState() === \"ours\") {\n",
-    "replace": "    if (!lineSaw && root.startupLineState() !== \"none\") {\n",
+    "find": "    if (!lineSaw && root.lineState === \"ours\") {\n",
+    "replace": "    if (!lineSaw && root.lineState !== \"none\") {\n",
     "why": "R8-L3: a block changed by hand makes Tracery wait with its look off"
   },
   {
@@ -951,14 +950,14 @@
   {
     "name": "r8-copy-failure-ignored",
     "file": "src/Service.qml",
-    "find": "      if (ownCopy.failed !== \"\") return \"not saved: your own settings couldn't be copied to \" + root.backupDir + \" first (\" + ownCopy.failed + \")\"\n",
-    "replace": "",
+    "find": "      if (code === 0) {\n        root.saveEdit(run, data)\n        return\n      }",
+    "replace": "      if (true) {\n        root.saveEdit(run, data)\n        return\n      }",
     "why": "R8-F-M2: a look is worn though the copy of one's own settings failed"
   },
   {
     "name": "r8-empty-read-taken",
     "file": "src/Service.qml",
-    "find": "      if (String(t || \"\").trim() === \"\" && root.memoryText !== \"\") {\n",
+    "find": "      if (!emptyOk && r.text.trim() === \"\" && root.memoryText !== \"\") {\n",
     "replace": "      if (false) {\n",
     "why": "R8-F-M3: an in-place save's empty moment becomes the last good settings; a typo then puts Omarchy's look on"
   },
@@ -993,16 +992,16 @@
   {
     "name": "r9-fresh-path-skipped",
     "file": "src/Service.qml",
-    "find": "  function freshPath(view, path) {\n    view.path = \"\"\n",
-    "replace": "  function freshPath(view, path) {\n",
-    "why": "R9: a write retried after a failure is skipped (the view kept the failed text) and called saved"
+    "find": "        // Forgotten, so the same look is written again next time.\n        root.lookWritten = \"\"\n",
+    "replace": "        // Forgotten, so the same look is written again next time.\n",
+    "why": "a look.lua write that failed is remembered as written: the same look is never written again once it can be"
   },
   {
     "name": "r9-settings-not-reattached",
     "file": "src/Service.qml",
-    "find": "      Qt.callLater(root.reattachSettingsFile)\n      root.saveError = \"it couldn't be saved",
-    "replace": "      root.saveError = \"it couldn't be saved",
-    "why": "R9-M1: the same change again after a failed save answers saved and writes nothing"
+    "find": "    if (text === run.text) {",
+    "replace": "    if (text === root.memoryText) {",
+    "why": "the same change again after a failed save answers saved (memory already shows it) and writes nothing"
   },
   {
     "name": "r9-plain-string-counted",
@@ -1012,17 +1011,10 @@
     "why": "a plain string in plugins taken as enabled (Omarchy counts objects with an id only)"
   },
   {
-    "name": "r9-copy-of-a-file-with-a-problem",
-    "file": "src/Service.qml",
-    "find": "    if (own && root.settingsError === \"\" && Looks.byId(id)) {\n",
-    "replace": "    if (own && Looks.byId(id)) {\n",
-    "why": "a look pressed while the file has a bad value replaces the copy of one's own settings with it"
-  },
-  {
     "name": "r9-widget-refusal-silent",
-    "file": "src/BarWidget.qml",
-    "find": "    if (r.indexOf(\"not saved\") === 0) root.service.notify(",
-    "replace": "    if (false) root.service.notify(",
+    "file": "src/Service.qml",
+    "find": "    if (c.notice && text.indexOf(\"not saved\") === 0) root.notify(",
+    "replace": "    if (false) root.notify(",
     "why": "a look refused from the dropdown does nothing, unsaid"
   },
   {
@@ -1035,8 +1027,8 @@
   {
     "name": "dr-seen-not-set-at-start",
     "file": "src/Service.qml",
-    "find": "    var look = root.hyprlandLook()\n    if (look !== null) root.seenEvents = look.events\n",
-    "replace": "",
+    "find": "    root.readRecord(root.takeCounts)\n    root.markRunning()",
+    "replace": "    root.markRunning()",
     "why": "a new copy takes reload events from before it started for its own, and stands aside"
   },
   {
@@ -1049,7 +1041,7 @@
   {
     "name": "dr-count-restart-ignored",
     "file": "src/Service.qml",
-    "find": "    if (look !== null && look.events < root.seenEvents) root.seenEvents = look.events\n",
+    "find": "    if (look && look.events < root.seenEvents) root.seenEvents = look.events\n",
     "replace": "",
     "why": "after the record starts again (its folder emptied), the line's loads count below the ones taken and are never stood aside for"
   },
@@ -1134,8 +1126,8 @@
   {
     "name": "r10-stand-aside-no-status",
     "file": "src/Service.qml",
-    "find": "      root.reloadedForApply = false\n      root.readStatus()\n      return\n    }\n    // The line is in place but no state",
-    "replace": "      root.reloadedForApply = false\n      return\n    }\n    // The line is in place but no state",
+    "find": "      root.reloadedForApply = false\n      root.takeStatus(look)\n      return\n    }",
+    "replace": "      root.reloadedForApply = false\n      return\n    }",
     "why": "R10-T: after a stand-aside the status text is stale (Animations Off still reads applied)"
   },
   {
@@ -1218,8 +1210,8 @@
   {
     "name": "r11-look-in-argv",
     "file": "src/Service.qml",
-    "find": "argv = argv.concat([\"eval\", Generator.evalFile(root.applyPath)])",
-    "replace": "argv = argv.concat([\"eval\", request.code])",
+    "find": "\"sh\", \"eval\", Generator.evalFile(root.applyPath)]",
+    "replace": "\"sh\", \"eval\", request.code]",
     "why": "the look (app classes, a web app's site among them) is a process argument again, readable by every account in /proc"
   },
   {
@@ -1232,23 +1224,16 @@
   {
     "name": "r11-line-backup-failure-ignored",
     "file": "src/Service.qml",
-    "find": "    if (kept !== \"\") return \"not changed: \" + root.looknfeelPath + \": its backup couldn't be made (\" + kept + \")\"\n",
-    "replace": "",
-    "why": "looknfeel.lua is changed though its backup couldn't be made"
-  },
-  {
-    "name": "r11-menu-backup-failure-ignored",
-    "file": "src/Service.qml",
-    "find": "      if (kept !== \"\") return \"not changed: \" + root.menuPath + \": its backup couldn't be made (\" + kept + \")\"\n",
-    "replace": "",
-    "why": "the menu file is changed though its backup couldn't be made"
+    "find": "        if (why === \"\") root.jobLook(job)\n        else root.endJob(job, \"not changed: \" + path + \": its backup couldn't be made (\" + why + \")\")",
+    "replace": "        root.jobLook(job)",
+    "why": "looknfeel.lua or the menu file is changed though its backup couldn't be made"
   },
   {
     "name": "r11-line-save-failure-unreported",
     "file": "src/Service.qml",
-    "find": "    if (looknfeelFile.failed !== \"\") {\n      root.writeLookFile(root.lastGoodLook)\n      return \"not changed: \" + root.looknfeelPath + \" couldn't be saved (\" + looknfeelFile.failed + \")\"\n    }\n",
-    "replace": "",
-    "why": "line add answers 'added' though looknfeel.lua couldn't be saved"
+    "find": "    if (state === (job.on ? \"ours\" : \"none\")) {",
+    "replace": "    if (true) {",
+    "why": "line or menu add answers 'added' though the file couldn't be saved (decided from the exit, or nothing, not the disk)"
   },
   {
     "name": "r11-line-ran-not-cleared",
@@ -1260,8 +1245,8 @@
   {
     "name": "r11-errors-watchdog-missing",
     "file": "src/Service.qml",
-    "find": "        configErrorsWatchdog.restart()\n",
-    "replace": "",
+    "find": "    configErrorsCheck.running = true\n    configErrorsWatchdog.restart()\n",
+    "replace": "    configErrorsCheck.running = true\n",
     "why": "a config-errors check that can't start leaves the look unapplied after every reload"
   },
   {
@@ -1281,15 +1266,15 @@
   {
     "name": "r11b-backup-not-private-allowed",
     "file": "src/Service.qml",
-    "find": "    if (!root.statePrivate) {\n      var why = root.stateFolderWhy\n      root.recheckStateFolder()\n      return \"Tracery keeps no backups in \" + root.stateDir + \": \" + why + \". Fix that, then try again\"\n    }\n",
+    "find": "    if (!root.statePrivate) {\n      var why = root.stateFolderWhy\n      root.recheckStateFolder()\n      return done(\"Tracery keeps no backups in \" + root.stateDir + \": \" + why + \". Fix that, then try again\")\n    }\n",
     "replace": "",
     "why": "backups are written into a state folder that couldn't be made private"
   },
   {
     "name": "r11b-owncopy-not-private-allowed",
     "file": "src/Service.qml",
-    "find": "      if (!root.statePrivate) {\n        var why = root.stateFolderWhy\n        root.recheckStateFolder()\n        return \"not saved: your own settings would be copied first, and Tracery keeps no backups in \" + root.stateDir + \": \" + why + \". Fix that, then try again\"\n      }\n",
-    "replace": "",
+    "find": "    if (refused === \"\" && !root.statePrivate) {",
+    "replace": "    if (false) {",
     "why": "a look copies one's own settings into a state folder that couldn't be made private"
   },
   {
@@ -1323,14 +1308,14 @@
   {
     "name": "r11b-look-not-private",
     "file": "src/Service.qml",
-    "find": "    if (!root.runDirPrivate) return\n    if (!root.runDirIntact(\"\")) {",
-    "replace": "    if (!root.runDirIntact(\"\")) {",
+    "find": "    if (!root.runDirPrivate) {\n      finish()\n      return\n    }\n",
+    "replace": "",
     "why": "the startup line's look file is written into a runtime folder that isn't private"
   },
   {
     "name": "r11b-rundir-watchdog-missing",
     "file": "src/Service.qml",
-    "find": "    markProc.running = true\n    runDirWatchdog.start()\n",
+    "find": "    markProc.running = true\n    runDirWatchdog.restart()\n",
     "replace": "    markProc.running = true\n",
     "why": "a runtime folder check that can't start leaves Tracery waiting for good"
   },
@@ -1455,9 +1440,9 @@
   },
   {
     "name": "r15-widget-notify-reason",
-    "file": "src/BarWidget.qml",
-    "find": "root.service.notify(\"Tracery couldn't wear that look\", \"Wear it from Tracery's panel, or with omarchy-shell tracery look, to see why.\")",
-    "replace": "root.service.notify(\"Tracery couldn't wear that look\", r.replace(/^not saved: /, \"\"))",
+    "file": "src/Service.qml",
+    "find": "root.notify(\"Tracery couldn't wear that look\", \"Wear it from Tracery's panel, or with omarchy-shell tracery look, to see why.\")",
+    "replace": "root.notify(\"Tracery couldn't wear that look\", text.replace(/^not saved: /, \"\"))",
     "why": "the widget's notification (notify-send's argument, readable by every account) quotes tracery.json again"
   },
   {
@@ -1470,7 +1455,7 @@
   {
     "name": "r15-line-error-blames-hand-edit",
     "file": "src/Service.qml",
-    "find": "    if (root.readLooknfeel() !== added) return false\n",
+    "find": "      if (root.lineText !== added) return done(false)\n",
     "replace": "",
     "why": "an error in a looknfeel.lua the user changed since Tracery's lines went in is put down to the lines"
   },
@@ -1484,51 +1469,37 @@
   {
     "name": "r15-unverified-backup",
     "file": "src/Service.qml",
-    "find": "    if (backupView.failed === \"\") backupView.failed = root.readsBack(path, text)\n",
-    "replace": "",
-    "why": "a backup that failed at its commit (FileView still says saved) lets the change go ahead"
+    "find": "      if (code === 0) return done(\"\")\n",
+    "replace": "      return done(\"\")\n",
+    "why": "a backup that couldn't be written in full (a full disk) lets the change go ahead"
   },
   {
     "name": "r15-unverified-line",
-    "file": "src/Service.qml",
-    "find": "    if (looknfeelFile.failed === \"\") looknfeelFile.failed = root.readsBack(root.looknfeelPath, result.text)\n",
-    "replace": "",
-    "why": "line add answers 'added' though looknfeel.lua's save failed at its commit"
-  },
-  {
-    "name": "r15-unverified-menu",
-    "file": "src/Service.qml",
-    "find": "    if (menuFile.failed === \"\") menuFile.failed = root.readsBack(root.menuPath, result.text)\n",
-    "replace": "",
-    "why": "menu add answers 'added' though the menu file's save failed at its commit"
+    "file": "bin/tracery-write",
+    "find": "  head -c \"$3\" > \"$t\" && [ \"$(sum \"$t\")\" = \"$4\" ] && chmod \"$ref\" -- \"$t\" || exit 3",
+    "replace": "  head -c \"$3\" > \"$t\"; chmod \"$ref\" -- \"$t\" || exit 3",
+    "why": "a swap's new text written short (a full disk) is swapped in: line or menu add, or a save, answers done on a cut file"
   },
   {
     "name": "r15-unverified-apply",
     "file": "src/Service.qml",
-    "find": "      if (applyFile.failed === \"\") applyFile.failed = root.readsBack(root.applyPath, request.code)\n",
-    "replace": "",
-    "why": "Hyprland is told to run an apply.lua whose write failed at its commit: it runs the file before it"
+    "find": "    if (code === 0) {\n      root.startHyprctl(request)\n      return\n    }\n    root.running = null",
+    "replace": "    if (true) {\n      root.startHyprctl(request)\n      return\n    }\n    root.running = null",
+    "why": "Hyprland is told to run an apply.lua whose write failed: it runs the file before it"
   },
   {
     "name": "r15-unverified-look",
     "file": "src/Service.qml",
-    "find": "    var why = lookFileView.failed !== \"\" ? lookFileView.failed : root.readsBack(root.lookPath, text)\n",
-    "replace": "    var why = lookFileView.failed\n",
-    "why": "a look.lua that failed at its commit counts as written: the line loads an older look, unsaid"
+    "find": "      } else if (code !== 0) {\n        // Forgotten",
+    "replace": "      } else if (false) {\n        // Forgotten",
+    "why": "a look.lua that failed to write counts as written: the line loads an older look, unsaid"
   },
   {
     "name": "r15-unverified-owncopy",
-    "file": "src/Service.qml",
-    "find": "      if (ownCopy.failed === \"\") ownCopy.failed = root.readsBack(root.backupDir + \"/tracery.json\", root.memoryText)\n",
-    "replace": "",
-    "why": "a look is worn though the copy of one's own settings failed at its commit"
-  },
-  {
-    "name": "r15-unverified-settings",
-    "file": "src/Service.qml",
-    "find": "      var back = root.readsBack(root.settingsPath, text)\n",
-    "replace": "      var back = \"\"\n",
-    "why": "a tracery.json save that failed at its commit answers 'saved'"
+    "file": "bin/tracery-write",
+    "find": "  head -c \"$bytes\" > \"$t\" && [ \"$(stat -c %s -- \"$t\")\" = \"$bytes\" ] && [ \"$(md5sum < \"$t\" | cut -c1-32)\" = \"$want\" ] || exit 6",
+    "replace": "  head -c \"$bytes\" > \"$t\" || true",
+    "why": "a put written short (a full disk: a backup, the copy of one's own settings, apply.lua, look.lua) counts as written"
   },
   {
     "name": "r15-teardown-not-skipped",
@@ -1553,24 +1524,24 @@
   },
   {
     "name": "r15-state-checked-once-backup",
-    "file": "src/Service.qml",
-    "find": "    if (!root.stateFolderIntact()) return \"Tracery's backup folder is being checked again; try again in a moment\"\n",
-    "replace": "",
-    "why": "a state folder deleted mid-session is made again open (0755) by the next backup, and the backup lands there"
+    "file": "bin/tracery-write",
+    "find": "  if [ ! -e \"$dir\" ] && [ ! -L \"$dir\" ]; then exit 3; fi",
+    "replace": "  if [ ! -e \"$dir\" ] && [ ! -L \"$dir\" ]; then mkdir -m 700 -p -- \"$dir\"; fi",
+    "why": "a state folder deleted mid-session is made again by the next backup (its parents open), and the backup lands there"
   },
   {
     "name": "r15-state-checked-once-owncopy",
     "file": "src/Service.qml",
-    "find": "      if (!root.stateFolderIntact()) return \"not saved: Tracery's folder for the copy of your own settings is being checked again; try again in a moment\"\n",
-    "replace": "",
-    "why": "a state folder deleted mid-session is made again open by the copy of one's own settings"
+    "find": "      if (code === 3 || code === 4) {\n        console.warn(\"tracery: \" + root.stateDir + \" changed since it was checked; checking it again\")\n        root.recheckStateFolder()\n        c.answerText",
+    "replace": "      if (code === 3 || code === 4) {\n        c.answerText",
+    "why": "a look whose copy found the state folder gone doesn't have it checked again: it stays gone until another press"
   },
   {
     "name": "r15-rundir-checked-once",
     "file": "src/Service.qml",
-    "find": "      if (!root.runDirIntact(\"the runtime folder checked again\")) {",
-    "replace": "      if (false) {",
-    "why": "a runtime folder deleted mid-session is made again open (0755, no marker) by apply.lua's write, and Hyprland runs the file from it"
+    "find": "      root.recheckRunDir(\"the runtime folder checked again\")",
+    "replace": "      void 0",
+    "why": "a runtime folder deleted mid-session isn't checked again: the look is never applied again"
   },
   {
     "name": "r15-priv-keeps-setgid",
@@ -1615,13 +1586,6 @@
     "why": "a relative XDG_STATE_HOME or XDG_CONFIG_HOME is used, so Tracery's folders land wherever the shell runs"
   },
   {
-    "name": "r15-empty-backup-skipped",
-    "file": "src/Service.qml",
-    "find": "    if (text === \"\") backupView.setText(\"\\n\")\n",
-    "replace": "",
-    "why": "the backup of an empty looknfeel.lua is never written (FileView skips it), and an older backup stays in its place"
-  },
-  {
     "name": "r15-rig-environ-pipe",
     "file": "media/make/rig.sh",
     "find": "    e=$( { tr '\\0' '\\n' < \"/proc/$p/environ\"; } 2>/dev/null ) || continue\n    grep -qxF \"HOME=$home\" <<< \"$e\" && echo \"$p\"\n",
@@ -1657,17 +1621,10 @@
     "why": "the teardown reads and removes the marker without the lock"
   },
   {
-    "name": "r16-look-files-umask",
-    "file": "src/Service.qml",
-    "find": "      + \"for f in look.lua apply.lua; do if [ -L \\\"$1/$f\\\" ]; then rm -f -- \\\"$1/$f\\\"; fi; if [ -f \\\"$1/$f\\\" ]; then chmod 600 -- \\\"$1/$f\\\"; else : > \\\"$1/$f\\\"; fi || exit 4; done\",",
-    "replace": "      + \"true\",",
-    "why": "under umask 002 look.lua is made group-writable, and the startup line refuses it for good"
-  },
-  {
     "name": "r16-errors-read-failure-ignored",
     "file": "src/Service.qml",
-    "find": "root.configErrorsRead(String(configErrorsOut.text || \"\"), exitCode !== 0)",
-    "replace": "root.configErrorsRead(String(configErrorsOut.text || \"\"), false)",
+    "find": "root.configErrorsRead(text.length > root.errorsCap ? \"\" : text, exitCode !== 0 || text.length > root.errorsCap)",
+    "replace": "root.configErrorsRead(text.length > root.errorsCap ? \"\" : text, text.length > root.errorsCap)",
     "why": "a config-errors read that fails is taken for an empty list, and a just-added line is no longer checked"
   },
   {
@@ -1708,8 +1665,8 @@
   {
     "name": "r17-refusal-without-why",
     "file": "src/Service.qml",
-    "find": "return \"Tracery keeps no backups in \" + root.stateDir + \": \" + why + \". Fix that, then try again\"",
-    "replace": "return \"Tracery keeps no backups in \" + root.stateDir + \". Fix that, then try again\"",
+    "find": "      return done(\"Tracery keeps no backups in \" + root.stateDir + \": \" + why + \". Fix that, then try again\")",
+    "replace": "      return done(\"Tracery keeps no backups in \" + root.stateDir + \". Fix that, then try again\")",
     "why": "a refused backup doesn't say which folder is at fault, or why"
   },
   {
@@ -1743,8 +1700,8 @@
   {
     "name": "r18-old-line-handed-look",
     "file": "src/Service.qml",
-    "find": "      if (line === \"old\" || line === \"theirs\" || line === \"unreadable\") text = root.lookForOtherLine\n",
-    "replace": "",
+    "find": "      var other = !lineChanging && (line === \"old\" || line === \"theirs\" || line === \"unreadable\")",
+    "replace": "      var other = false",
     "why": "an earlier release's startup line, which checks nothing, keeps being handed the look"
   },
   {
@@ -1813,36 +1770,36 @@
   {
     "name": "r20-theirs-handed-look",
     "file": "src/Service.qml",
-    "find": "      if (line === \"old\" || line === \"theirs\" || line === \"unreadable\") text = root.lookForOtherLine",
-    "replace": "      if (line === \"old\") text = root.lookForOtherLine",
+    "find": "      var other = !lineChanging && (line === \"old\" || line === \"theirs\" || line === \"unreadable\")",
+    "replace": "      var other = !lineChanging && (line === \"old\")",
     "why": "a Tracery block changed by hand (an earlier one with CRLF endings, say) still gets the look"
   },
   {
     "name": "r20-update-needs-state-folder",
     "file": "src/Service.qml",
-    "find": "    else if (root.runDirPrivate && root.runDirIntact(\"\") && root.writeCopy(",
-    "replace": "    else if (false && root.writeCopy(",
+    "find": "      if (!root.runDirPrivate) {\n        root.oldLineFailed(",
+    "replace": "      if (true) {\n        root.oldLineFailed(",
     "why": "with the state folder refused, no copy goes to the private runtime folder"
   },
   {
     "name": "r20-swap-no-compare",
-    "file": "src/Service.qml",
-    "find": "\"[ \\\"$(md5sum < \\\"$t\\\" | cut -c1-32)\\\" = \\\"$2\\\" ] && { rm -f -- \\\"$t\\\"; exit 0; }; \"",
-    "replace": "\"rm -f -- \\\"$t\\\"; exit 0; \"",
+    "file": "bin/tracery-write",
+    "find": "  [ \"$(sum \"$t\")\" = \"$2\" ] && { rm -f -- \"$t\"; exit 0; }",
+    "replace": "  rm -f -- \"$t\"; exit 0",
     "why": "the swap doesn't check what came out: a save landing between Tracery's read and the swap is lost"
   },
   {
     "name": "r20-swap-no-putback",
-    "file": "src/Service.qml",
-    "find": "\"mv -T --no-copy --exchange -- \\\"$t\\\" \\\"$f\\\" || exit 6; \"",
-    "replace": "\"exit 6; \"",
+    "file": "bin/tracery-write",
+    "find": "  mv -T --no-copy --exchange -- \"$t\" \"$f\" || exit 6",
+    "replace": "  exit 6",
     "why": "a save that landed before the swap is detected but not put back: it's lost"
   },
   {
     "name": "r20-swap-ignores-readonly",
-    "file": "src/Service.qml",
-    "find": " && [ -w \\\"$f\\\" ] || exit 3; \"",
-    "replace": " || exit 3; \"",
+    "file": "bin/tracery-write",
+    "find": " && [ -w \"$f\" ] || exit 3",
+    "replace": " || exit 3",
     "why": "the swap replaces a looknfeel.lua the user made read-only"
   },
   {
@@ -1854,16 +1811,16 @@
   },
   {
     "name": "r21-rollback-unverified",
-    "file": "src/Service.qml",
-    "find": "\"[ \\\"$(md5sum < \\\"$t\\\" | cut -c1-32)\\\" = \\\"$4\\\" ] && { rm -f -- \\\"$t\\\"; exit 5; }; \"",
-    "replace": "\"rm -f -- \\\"$t\\\"; exit 5; \"",
+    "file": "bin/tracery-write",
+    "find": "  [ \"$(sum \"$t\")\" = \"$4\" ] && { rm -f -- \"$t\"; exit 5; }",
+    "replace": "  rm -f -- \"$t\"; exit 5",
     "why": "what the swap-back moved out isn't checked: a second save landing then is deleted, and the first said put back"
   },
   {
     "name": "r21-displaced-deleted",
-    "file": "src/Service.qml",
-    "find": "\"keep=1; mv -T --no-copy --exchange -- \\\"$t\\\" \\\"$f\\\" || { rm -f -- \\\"$t\\\"; exit 9; }; \"",
-    "replace": "\"mv -T --no-copy --exchange -- \\\"$t\\\" \\\"$f\\\" || { rm -f -- \\\"$t\\\"; exit 9; }; keep=1; \"",
+    "file": "bin/tracery-write",
+    "find": "  keep=1; mv -T --no-copy --exchange -- \"$t\" \"$f\" || { rm -f -- \"$t\"; exit 9; }",
+    "replace": "  mv -T --no-copy --exchange -- \"$t\" \"$f\" || { rm -f -- \"$t\"; exit 9; }; keep=1",
     "why": "the clean-up can still delete what the exchange moved out (the script stopped right after it, as timeout's TERM)"
   },
   {
@@ -1876,8 +1833,8 @@
   {
     "name": "r21-no-copy-proceeds",
     "file": "src/Service.qml",
-    "find": "    else {\n      root.oldLineFailed(\"no copy of \" + root.looknfeelPath + \" could be kept first (Tracery's folders couldn't be used), so Tracery doesn't change it unasked\")\n      return\n    }",
-    "replace": "    else copied = \"\"",
+    "find": "      if (!root.runDirPrivate) {\n        root.oldLineFailed(\"no copy of \" + path + \" could be kept first (Tracery's folders couldn't be used), so Tracery doesn't change it unasked\")\n        return root.endJob(job, \"\")\n      }",
+    "replace": "      if (!root.runDirPrivate) return root.jobLook(job)",
     "why": "an earlier release's line is replaced unasked with no copy of the file kept"
   },
   {
@@ -1889,31 +1846,31 @@
   },
   {
     "name": "r22-no-precheck",
-    "file": "src/Service.qml",
-    "find": "\"[ \\\"$(md5sum < \\\"$f\\\" | cut -c1-32)\\\" = \\\"$2\\\" ] || exit 8; \"",
-    "replace": "\"\"",
+    "file": "bin/tracery-write",
+    "find": "  [ \"$(sum \"$f\")\" = \"$2\" ] || exit 8",
+    "replace": "  :",
     "why": "the file isn't checked against what Tracery read before the temp file and the exchange"
   },
   {
     "name": "r22-kept-misread",
     "file": "src/Service.qml",
-    "find": "      : held === job.text ? \"; the file as it was before is left in \" + tmp",
-    "replace": "      : held === job.text && false ? \"; the file as it was before is left in \" + tmp",
+    "find": "    return kept.held === \"read\" ? \"; the file as it was before is left in \" + kept.path",
+    "replace": "    return kept.held === \"read\" && false ? \"; the file as it was before is left in \" + kept.path",
     "why": "what's left in the temp file is misreported (the file as it was, said to be someone else's save)"
   },
   {
     "name": "r22-bom-unchecked",
     "file": "src/Service.qml",
-    "find": "    if (!root.roundTrips(looknfeelFile, text))\n      return root.oldLineFailed(",
-    "replace": "    if (false)\n      return root.oldLineFailed(",
-    "why": "a looknfeel.lua with a byte-order mark isn't recognised at start (the reason given is wrong)"
+    "find": " && text.charCodeAt(0) !== 0xFEFF\n  }",
+    "replace": "\n  }",
+    "why": "a looknfeel.lua or menu file with a byte-order mark is edited (Tracery leaves it, as it always did)"
   },
   {
     "name": "r22-panel-bom",
     "file": "src/Service.qml",
-    "find": "    if (!root.roundTrips(looknfeelFile, text)) return \"not changed: \"",
-    "replace": "    if (false) return \"not changed: \"",
-    "why": "the panel's Update or Remove rewrites a file it can't write back byte for byte (a byte-order mark dropped)"
+    "find": "    if (text !== null && !root.roundTrips(r.size, text)) {",
+    "replace": "    if (false) {",
+    "why": "the line and menu jobs edit a file they can't write back byte for byte (bytes that aren't UTF-8 replaced)"
   },
   {
     "name": "r23-scan-guard",
@@ -1995,8 +1952,8 @@
   {
     "name": "r24-panel-flush",
     "file": "src/Panel.qml",
-    "find": "    if (saveSoon.running) root.flush()\n    var result = root.service.setSetting(path, value)",
-    "replace": "    var result = root.service.setSetting(path, value)",
+    "find": "    if (saveSoon.running) root.flush()\n    root.said(root.service.setSetting(path, value, \"panel\"))",
+    "replace": "    root.said(root.service.setSetting(path, value, \"panel\"))",
     "why": "a slider still waiting is saved after a pick made later (a pick of Off, then the slider, turns wobble back on)"
   },
   {
@@ -2058,8 +2015,8 @@
   {
     "name": "r26-log-values",
     "file": "src/Service.qml",
-    "find": "    }, \"set \" + given.map(function(c) { return String(c[0]) }).join(\", \"))",
-    "replace": "    }, \"set \" + given.map(function(c) { return String(c[0]) + \" = \" + JSON.stringify(c[1]) }).join(\", \"))",
+    "find": "    }, { what: \"set \" + given.map(function(c) { return String(c[0]) }).join(\", \"), from: from, done: done })",
+    "replace": "    }, { what: \"set \" + given.map(function(c) { return String(c[0]) + \" = \" + JSON.stringify(c[1]) }).join(\", \"), from: from, done: done })",
     "why": "saved values (an app's class) reach the journal"
   },
   {
@@ -2075,5 +2032,279 @@
     "find": "\"decoration.wobble.mesh\", \"decoration.wobble.mass\", \"decoration.wobble.stiffness\"",
     "replace": "\"decoration.wobble.mesh\", \"decoration.wobble.stiffness\"",
     "why": "mass is set without checking Hyprland has it"
+  },
+  {
+    "name": "r27-read-cap-unchecked",
+    "file": "bin/tracery-read",
+    "find": "    elif (( ${#x} > cap )); then code=5 x=\"\"",
+    "replace": "    elif false; then code=5 x=\"\"",
+    "why": "a file over its limit is read into the shell whole"
+  },
+  {
+    "name": "r27-read-fifo-opened",
+    "file": "bin/tracery-read",
+    "find": "  elif [[ ! -f $f ]]; then code=4",
+    "replace": "  elif false; then code=4",
+    "why": "a FIFO or a device named like a file is opened and read"
+  },
+  {
+    "name": "r27-read-nul-dropped",
+    "file": "bin/tracery-read",
+    "find": " | tr '\\000' '\\001' && printf x)",
+    "replace": " && printf x)",
+    "why": "NUL bytes are dropped from the count: a file over the limit reads as within it, and not as itself"
+  },
+  {
+    "name": "r27-read-digest-wrong",
+    "file": "bin/tracery-read",
+    "find": "info=\"$info ${sum:0:32}\"",
+    "replace": "info=\"$info 0123456789abcdef0123456789abcdef\"",
+    "why": "the md5 a save hands the swap isn't the file's: no save ever lands"
+  },
+  {
+    "name": "r27-digest-from-text",
+    "file": "src/Service.qml",
+    "find": "    var run = { text: code === 0 ? root.settingsText(r) : \"\", digest: code === 0 ? r.digest : \"-\"",
+    "replace": "    var run = { text: code === 0 ? root.settingsText(r) : \"\", digest: code === 0 ? Qt.md5(r.text) : \"-\"",
+    "why": "the swap's md5 is of the text Qt made of the file, not its bytes: a file with bytes that aren't UTF-8 can never be saved"
+  },
+  {
+    "name": "r27-settings-not-private",
+    "file": "src/Service.qml",
+    "find": "    writer.swap(root.settingsPath, run.digest, text, run.nonce, root.settingsCap, true, function(code, out) {",
+    "replace": "    writer.swap(root.settingsPath, run.digest, text, run.nonce, root.settingsCap, false, function(code, out) {",
+    "why": "tracery.json keeps whatever mode it had (it lists app classes)"
+  },
+  {
+    "name": "r27-swap-private-ignored",
+    "file": "bin/tracery-write",
+    "find": "  ref=--reference=$f; [ -n \"$private\" ] && ref=600",
+    "replace": "  ref=--reference=$f",
+    "why": "swap --private doesn't make the file owner-only"
+  },
+  {
+    "name": "r27-missing-made-over",
+    "file": "bin/tracery-write",
+    "find": "    ln -T -- \"$t\" \"$1\" 2>/dev/null && exit 0",
+    "replace": "    mv -f -T -- \"$t\" \"$1\" 2>/dev/null && exit 0",
+    "why": "a file that was missing is made even if another program made it meanwhile: its save is lost"
+  },
+  {
+    "name": "r27-put-follows-link",
+    "file": "bin/tracery-write",
+    "find": "  [ -d \"$dir\" ] && [ ! -L \"$dir\" ] && [ -O \"$dir\" ]",
+    "replace": "  [ -d \"$dir\" ] && [ -O \"$dir\" ]",
+    "why": "a folder of Tracery's swapped for a link is written through"
+  },
+  {
+    "name": "r27-put-not-private",
+    "file": "bin/tracery-write",
+    "find": " && m=$(stat -c %a -- \"$dir\") && [ $((0$m & 0777)) -eq 448 ] || exit 4",
+    "replace": " || exit 4",
+    "why": "a folder of Tracery's that isn't private is written into"
+  },
+  {
+    "name": "r27-noexchange-saves",
+    "file": "bin/tracery-write",
+    "find": "  h=$(mv --help 2>/dev/null); case \"$h\" in *--exchange*) ;; *) exit 4 ;; esac;",
+    "replace": "  h=$(mv --help 2>/dev/null);",
+    "why": "an mv without an atomic exchange is used anyway"
+  },
+  {
+    "name": "r27-kept-misjudged",
+    "file": "bin/tracery-write",
+    "find": "[ \"$s\" = \"$2\" ] && w=read;",
+    "replace": "",
+    "why": "the file as it was, left in the temp file by a stopped swap, is said to be someone else's save"
+  },
+  {
+    "name": "r27-watch-read-not-retried",
+    "file": "src/Service.qml",
+    "find": "    if (code === -1 && !root.readRetried) {",
+    "replace": "    if (false) {",
+    "why": "one slow read of tracery.json (a busy login) is said as a problem"
+  },
+  {
+    "name": "r27-save-read-not-retried",
+    "file": "src/Service.qml",
+    "find": "      if (code === -1 && !root.saveRetried) {",
+    "replace": "      if (false) {",
+    "why": "a save whose read was slow once is lost"
+  },
+  {
+    "name": "r27-save-at-read-problem",
+    "file": "src/Service.qml",
+    "find": "    if (problem !== \"\") {\n      console.warn(\"tracery: not saved: \"",
+    "replace": "    if (false) {\n      console.warn(\"tracery: not saved: \"",
+    "why": "a file found broken by the save's own read is written over"
+  },
+  {
+    "name": "r27-change-not-retried",
+    "file": "src/Service.qml",
+    "find": "    if ((code === 5 || code === 7 || code === 8) && !root.changeRetried) {",
+    "replace": "    if (false) {",
+    "why": "a change that met another program's save isn't made again on top of it"
+  },
+  {
+    "name": "r27-settings-over-cap",
+    "file": "src/Service.qml",
+    "find": "    if (Settings.overCap(text, root.settingsCap)) {",
+    "replace": "    if (false) {",
+    "why": "a save that would land past 256 KB is written, and the next read refuses the file"
+  },
+  {
+    "name": "r27-user-file-over-cap",
+    "file": "src/Service.qml",
+    "find": "    if (Settings.overCap(result.text, root.userFileCap)) {",
+    "replace": "    if (false) {",
+    "why": "a line or row added past 1 MB is written, and the next read takes the file for unreadable"
+  },
+  {
+    "name": "r27-settings-cap",
+    "file": "src/Service.qml",
+    "find": "  readonly property int settingsCap: 262144",
+    "replace": "  readonly property int settingsCap: 2621440",
+    "why": "tracery.json read up to 2.5 MB"
+  },
+  {
+    "name": "r27-user-file-cap",
+    "file": "src/Service.qml",
+    "find": "  readonly property int userFileCap: 1048576",
+    "replace": "  readonly property int userFileCap: 10485760",
+    "why": "looknfeel.lua and the menu file read up to 10 MB"
+  },
+  {
+    "name": "r27-shell-cap",
+    "file": "src/Service.qml",
+    "find": "  readonly property int shellCap: 2097152",
+    "replace": "  readonly property int shellCap: 20971520",
+    "why": "shell.json read up to 20 MB"
+  },
+  {
+    "name": "r27-run-cap",
+    "file": "src/Service.qml",
+    "find": "  readonly property int runCap: 65536",
+    "replace": "  readonly property int runCap: 655360",
+    "why": "Tracery's runtime files read up to 640 KB"
+  },
+  {
+    "name": "r27-reply-cap",
+    "file": "src/Service.qml",
+    "find": "  readonly property int replyCap: 65536",
+    "replace": "  readonly property int replyCap: 655360",
+    "why": "hyprctl's answers collected up to 640 KB"
+  },
+  {
+    "name": "r27-errors-cap",
+    "file": "src/Service.qml",
+    "find": "  readonly property int errorsCap: 262144",
+    "replace": "  readonly property int errorsCap: 2621440",
+    "why": "Hyprland's error list collected up to 2.5 MB"
+  },
+  {
+    "name": "r27-roundtrip-nul",
+    "file": "src/Service.qml",
+    "find": " && text.indexOf(\"\\u0001\") < 0",
+    "replace": "",
+    "why": "a file with NUL bytes (read as \\001) is taken for one that writes back byte for byte"
+  },
+  {
+    "name": "r27-bom-settings",
+    "file": "src/Service.qml",
+    "find": "    return r.text.charCodeAt(0) === 0xFEFF ? r.text.slice(1) : r.text",
+    "replace": "    return r.text",
+    "why": "a tracery.json with a byte-order mark (an editor's) reads as broken"
+  },
+  {
+    "name": "r27-unknown-record-empty",
+    "file": "src/Service.qml",
+    "find": "    return look === null || (look !== undefined && look.keys === 0)\n",
+    "replace": "    return !look || look.keys === 0\n",
+    "why": "a record that couldn't be read counts as nothing in Hyprland (unknown taken for empty)"
+  },
+  {
+    "name": "r27-record-generation",
+    "file": "src/Service.qml",
+    "find": "        while (root.reloadsJudged < upTo) {",
+    "replace": "        while (root.reloadsJudged < root.reloadEvents) {",
+    "why": "a reload is judged with a read of the record from before it"
+  },
+  {
+    "name": "r27-reload-before-emptied",
+    "file": "src/Service.qml",
+    "find": "      root.writeLookFile(request.lookText, false, function() { root.startHyprctl(request) })",
+    "replace": "      root.writeLookFile(request.lookText, false)\n      root.startHyprctl(request)",
+    "why": "a reload that takes something away goes before look.lua is emptied: the line loads the old look back",
+    "nested": true
+  },
+  {
+    "name": "r27-reply-uncapped",
+    "file": "src/Service.qml",
+    "find": "      if (reply.length > root.replyCap) {",
+    "replace": "      if (false) {",
+    "why": "a hyprctl answer past its cap is taken as an answer"
+  },
+  {
+    "name": "r27-watchdog-leaves-run",
+    "file": "src/Service.qml",
+    "find": "      if (stuck) {\n        root.hyprctlStale++\n        hyprctl.running = false\n      }",
+    "replace": "      if (false) {\n        root.hyprctlStale++\n        hyprctl.running = false\n      }",
+    "why": "a hyprctl past its watchdog keeps running, and its late exit is taken for the next request's"
+  },
+  {
+    "name": "r27-up-front-trial",
+    "file": "src/Service.qml",
+    "find": "    if (!trial.ok) return root.refuse(c, \"not saved: \" + trial.why)",
+    "replace": "",
+    "why": "a bad value or an unknown setting answers \"saving\", refused only later"
+  },
+  {
+    "name": "r27-marker-names-timeout",
+    "file": "src/Service.qml",
+    "find": "\"read -r _ c _ s _ < \\\"/proc/$PPID/stat\\\" && [ \\\"$c\\\" = \\\"(timeout)\\\" ] || exit 5; \"",
+    "replace": "\"s=$PPID; \"",
+    "why": "the marker names timeout, not the shell: the line takes the shell for gone"
+  },
+  {
+    "name": "r27-dropdown-notice",
+    "file": "src/Service.qml",
+    "find": "    var c = { what: \"look \" + id, from: from, look: true, notice: from === \"dropdown\" }",
+    "replace": "    var c = { what: \"look \" + id, from: from, look: true, notice: false }",
+    "why": "a look the dropdown asked for, refused, is never said"
+  },
+  {
+    "name": "r27-panel-answer-dropped",
+    "file": "src/Panel.qml",
+    "find": "    function onAnswered(what, answer, from) { if (from === \"panel\") root.said(answer) }",
+    "replace": "    function onAnswered(what, answer, from) {}",
+    "why": "a refusal that comes when the save ends never reaches the panel's message line"
+  },
+  {
+    "name": "r27-panel-busy-ignored",
+    "file": "src/Panel.qml",
+    "find": "  readonly property bool menuReady: !!root.service && !root.service.menuBusy && root.menuState !== \"checking\"",
+    "replace": "  readonly property bool menuReady: !!root.service",
+    "why": "the menu row's button takes presses while its file is being changed"
+  },
+  {
+    "name": "r27-held-repeat-taken",
+    "file": "src/PanelModel.js",
+    "find": "  return isAutoRepeat === true && (key === 0x01000004",
+    "replace": "  return false && (key === 0x01000004",
+    "why": "a held Enter on a control that writes a file writes it again with every repeat"
+  },
+  {
+    "name": "r27-held-guard-unwired",
+    "file": "src/Panel.qml",
+    "find": "                objectName: \"line\"\n                visible: root.lineState !== \"theirs\"\n                enabled: root.lineReady\n                opacity: enabled ? 1 : 0.5\n                Keys.forwardTo: [heldKeysGuard]\n",
+    "replace": "                objectName: \"line\"\n                visible: root.lineState !== \"theirs\"\n                enabled: root.lineReady\n                opacity: enabled ? 1 : 0.5\n",
+    "why": "a held Enter on Load with Hyprland's button edits looknfeel.lua again and again"
+  },
+  {
+    "name": "r27-watch-not-repointed",
+    "file": "src/Service.qml",
+    "find": "      if (root.lineCode !== -2) root.repoint(lineWatch)\n",
+    "replace": "",
+    "why": "looknfeel.lua's watch, lost to a link to a device once, never sees the file again: its line state goes stale"
   }
 ]

@@ -67,3 +67,100 @@ test("every slider in the panel moves over its setting's range exactly (Settings
   }
   assert.ok(n >= 15, "found the panel's sliders (" + n + ")")
 })
+
+// The marketplace reviewer's rules for files and helpers (CLAUDE.md rule
+// 12), over every QML file: they're shapes no behaviour test can see.
+// A block from its opening brace to the brace that closes it.
+function block(text, at) {
+  let depth = 0
+  let end = text.indexOf("{", at)
+  for (; end < text.length; end++) {
+    if (text[end] === "{") depth++
+    else if (text[end] === "}" && --depth === 0) break
+  }
+  return text.slice(at, end + 1)
+}
+function blocks(text, opener) {
+  const out = []
+  const re = new RegExp("\\b" + opener + "\\s*\\{", "g")
+  let match
+  while ((match = re.exec(text)) !== null) out.push({ at: match.index, text: block(text, match.index), line: text.slice(0, match.index).split("\n").length })
+  return out
+}
+
+test("no file opened in the shell: every FileView only watches (preload: false), and none reads or writes", () => {
+  let n = 0
+  for (const file of files) {
+    const text = code(file)
+    for (const b of blocks(text, "FileView")) {
+      assert.match(b.text, /preload:\s*false/, file + ":" + b.line + " has a FileView that loads its file")
+      assert.match(b.text, /watchChanges:\s*true/, file + ":" + b.line + " has a FileView that doesn't watch")
+      n++
+    }
+    assert.doesNotMatch(text, /\.text\(\)|\.reload\(\)|setText\(|blockAllReads|blockWrites|blockLoading/, file + " reads or writes through a FileView")
+  }
+  assert.ok(n >= 4, "found the watches (" + n + ")")
+})
+
+test("every helper runs under timeout -k (a helper that ignores the stop would hold its Process)", () => {
+  for (const file of files) {
+    const text = code(file)
+    assert.doesNotMatch(text, /"timeout",\s*"[0-9]/, file + ": a timeout without -k")
+    assert.doesNotMatch(text, /\btimeout [0-9]/, file + ": a timeout without -k in a script")
+    // Every command a Process runs starts with timeout -k.
+    for (const m of text.matchAll(/(?:\bcommand:|\.command\s*=)\s*\[\s*([^\]\n]*)/g)) {
+      assert.match(m[1], /^"timeout",\s*"-k"/, file + ": a command that doesn't start with timeout -k: " + m[1].slice(0, 60))
+    }
+  }
+})
+
+test("every collected output is capped where it's made, the deadline around the whole pipeline", () => {
+  for (const file of files) {
+    const text = code(file)
+    for (const b of blocks(text, "Process")) {
+      if (!/StdioCollector/.test(b.text)) continue
+      const id = (b.text.match(/\bid:\s*(\w+)/) || [])[1]
+      // A command written in the block runs to its collector (a long one
+      // spans lines); one set at run time is a line of its own.
+      const commands = [...b.text.matchAll(/\bcommand:\s*\[([\s\S]*?)\bstdout:/g)].map((m) => m[1])
+        .concat([...text.matchAll(new RegExp("\\b" + id + "\\.command\\s*=\\s*\\[([^\\n]*)", "g"))].map((m) => m[1]))
+      assert.ok(commands.length > 0, file + ":" + b.line + ": a collected Process with no command found")
+      for (const c of commands) {
+        // The read helper caps its own output (its per-file cap and batch
+        // total); any other command pipes into head -c inside its sh -c.
+        assert.ok(/reader\.helper/.test(c) || (/"sh",\s*"-c"/.test(c) && /\| head -c /.test(c)), file + ":" + b.line + ": an uncapped collector: " + c.slice(0, 80))
+      }
+    }
+  }
+})
+
+test("nothing run detached but the teardown (it has to outlive the service), and no text through omarchy-notification-send", () => {
+  let n = 0
+  for (const file of files) {
+    const text = code(file)
+    n += (text.match(/execDetached/g) || []).length
+    assert.doesNotMatch(text, /omarchy-notification-send/, file)
+  }
+  assert.strictEqual(n, 1)
+  assert.match(code("Service.qml"), /function undoOnTeardown\(\) \{[\s\S]*?Quickshell\.execDetached/)
+})
+
+test("every control that writes a file takes a held key's repeats out first", () => {
+  const panel = code("Panel.qml")
+  // Every Button and Toggle, and the switch rows' component.
+  let n = 0
+  for (const kind of ["Button", "Toggle"]) {
+    for (const b of blocks(panel, kind)) {
+      if (/component SwitchRow: $/.test(panel.slice(Math.max(0, b.at - 30), b.at))) continue
+      assert.match(b.text, /Keys\.forwardTo:\s*\[heldKeysGuard\]/, "Panel.qml:" + b.line + " a " + kind + " without the held-key guard")
+      n++
+    }
+  }
+  assert.ok(n >= 9, "found the panel's buttons and switches (" + n + ")")
+  assert.match(panel, /component SwitchRow: Toggle \{[^}]*Keys\.forwardTo: sw\.panel \? \[sw\.panel\.heldKeys\]/)
+  const looks = blocks(panel, "ButtonGroup").find((b) => /objectName: "looks"/.test(b.text))
+  assert.match(looks.text, /Keys\.forwardTo:\s*\[heldKeysGuard\]/, "the looks row")
+  const widget = code("BarWidget.qml")
+  const catcher = blocks(widget, "PanelKeyCatcher")[0]
+  assert.match(catcher.text, /Keys\.forwardTo:\s*\[heldKeys\]/, "the widget's dropdown")
+})

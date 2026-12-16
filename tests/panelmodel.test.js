@@ -87,3 +87,15 @@ test("Add an open app lists each open class once, sorted, none listed already, n
   assert.deepStrictEqual(M.openApps(["mpv", "", "firefox", "mpv", "__proto__", "vlc"], [{ class: "vlc" }]), ["__proto__", "firefox", "mpv"])
   assert.deepStrictEqual(M.openApps([], []), [])
 })
+
+test("a held key's repeats (Return, Enter, Space) are taken out before a control that writes a file; first presses and other keys pass", () => {
+  const RETURN = 0x01000004, ENTER = 0x01000005, SPACE = 0x20, LEFT = 0x01000012, A = 0x41
+  for (const key of [RETURN, ENTER, SPACE]) {
+    assert.strictEqual(M.heldRepeat(true, key), true, "a repeat of " + key)
+    assert.strictEqual(M.heldRepeat(false, key), false, "a first press of " + key)
+  }
+  // A held arrow still moves a slider (its saves wait for the keys to stop).
+  assert.strictEqual(M.heldRepeat(true, LEFT), false)
+  assert.strictEqual(M.heldRepeat(true, A), false)
+  assert.strictEqual(M.heldRepeat(undefined, RETURN), false)
+})

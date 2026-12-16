@@ -60,6 +60,9 @@ case "\$1" in
 esac
 EOF
 printf '#!/bin/sh\necho "notify-send $*" >> "%s/calls.txt"\n' "$dir" > "$dir/bin/notify-send"
+# mv, the real one; with slow-swap, an exchange (Tracery's swap of the menu
+# file or looknfeel.lua) takes a second, so a job is seen running.
+printf '#!/bin/sh\ncase " $* " in *" --exchange "*) [ -e "%s/slow-swap" ] && sleep 1 ;; esac\nexec /usr/bin/mv "$@"\n' "$dir" > "$dir/bin/mv"
 # Never the real shell's command (putBarWidget would edit the bar).
 printf '#!/bin/sh\necho "omarchy-shell $*" >> "%s/calls.txt"\n' "$dir" > "$dir/bin/omarchy-shell"
 chmod +x "$dir/bin/"*
@@ -156,6 +159,7 @@ ShellRoot {
     // would land before the look anyway).
     function slideThenLook(name: string, value: real, look: string): string { var r = slide(name, value); return r === "ok" ? pick("looks", look) : r }
     function text(name: string): string { var c = find(panel, name); return c ? String(c.text) : "none" }
+    function enabled(name: string): string { var c = find(panel, name); return c ? String(c.enabled) : "none" }
     function description(name: string): string { var c = find(panel, name); return c ? String(c.description) : "none" }
     function value(name: string): string { var c = find(panel, name); return c ? String(c.value !== undefined ? c.value : c.checked) : "none" }
     function open(): string { return String(svc.openPanel()) }
@@ -242,7 +246,8 @@ pt() { XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" --any-display call tracer
 st() { pt state | jq -r "$1"; }
 cfg="$home/.config/omarchy/tracery.json"
 file() { jq -c "$1" "$cfg" 2>/dev/null; }
-check() { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "not ok - $1"; echo "    got:  $2"; echo "    want: $3"; fail=1; fi; }
+# (TRACERY_FAIL_FAST, set by tests/mutate.js: stop at the first failure.)
+check() { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "not ok - $1"; echo "    got:  $2"; echo "    want: $3"; fail=1; [ -n "${TRACERY_FAIL_FAST:-}" ] && exit 1; fi; }
 for _ in $(seq 1 60); do [ "$(st .card 2>/dev/null)" = "true" ] && break; sleep 0.25; done
 sleep 0.6
 
@@ -417,6 +422,13 @@ check "a look is worn from the row of looks (a slider moved just before saved fi
 check "...the settings it replaced are copied to the backups first (R7-F1)" "$(jq -c .floating.border.same "$home/.local/state/tracery/backups/tracery.json")" "false"
 pt pick choice:tiled.glow.colors red >/dev/null; sleep 0.4
 check "a look changed afterwards loses its name (it isn't that look any more)" "$(file .look),$(file .tiled.glow.colors)" 'null,["red"]'
+# A refusal that comes when the save ends (the copy of one's own settings
+# can't be made: the backups folder is a file here) reaches the message line
+# all the same, and the settings stay.
+b="$home/.local/state/tracery/backups"; mv "$b" "$dir/backups-aside"; : > "$b"; c0=$(cat "$cfg")
+pt pick looks lively >/dev/null; sleep 0.8
+check "a look refused when its save ends: said in the message line, the settings unchanged" "$(st '.message | test("^not saved: ")'),$([ "$(cat "$cfg")" = "$c0" ] && echo same)" "true,same"
+rm -f "$b"; mv "$dir/backups-aside" "$b"
 # A gradient from the file shows as "Your own: ..."; picking that again
 # saves nothing (it isn't a colour).
 printf '%s\n' "$(jq '.tiled.glow.colors = ["red", "blue"]' "$cfg")" > "$cfg"; sleep 0.8; m0=$(st .message)
@@ -501,6 +513,11 @@ check "the menu row: added from the panel" "$(pt click menu),$(sleep 0.5; st .me
 check "...and the file has it" "$(grep -c 'appearance.tracery' "$home/.config/omarchy/extensions/omarchy-menu.jsonc")" "1"
 pt click menu >/dev/null; sleep 0.4
 check "...removed again" "$(st .menu),$(grep -c 'appearance.tracery' "$home/.config/omarchy/extensions/omarchy-menu.jsonc")" "none,0"
+# While its file is being changed (a slow swap here), the button waits, and
+# its new state shows once the change is on disk.
+: > "$dir/slow-swap"; pt click menu >/dev/null; sleep 0.3; during="$(pt enabled menu),$(st .menu)"; sleep 1.5; rm -f "$dir/slow-swap"
+check "...its button waits while the file is being changed, then shows what's on disk" "$during,$(pt enabled menu),$(st .menu)" "false,none,true,ours"
+pt click menu >/dev/null; sleep 0.5
 
 # An earlier release's startup line: Update and Remove beside it (round 3).
 mkdir -p "$home/.config/hypr"; { printf 'hl.config({})\n'; node -e 'process.stdout.write(require(process.argv[1]).OLD_BLOCKS[1])' "$repo/src/StartupLine.js"; } > "$home/.config/hypr/looknfeel.lua"
