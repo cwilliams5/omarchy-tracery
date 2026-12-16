@@ -408,13 +408,6 @@
     "why": "scrolling the panel over a slider changes the setting (R2-G1)"
   },
   {
-    "name": "r2-panel-sideways-to-slider",
-    "file": "src/Panel.qml",
-    "find": "    if (dy === 0) return true\n",
-    "replace": "    if (dy === 0) return false\n",
-    "why": "a sideways swipe over a slider changes it (R2-G1)"
-  },
-  {
     "name": "r2-panel-wheel-always-scrolls",
     "file": "src/Panel.qml",
     "find": "    if (!root.scrolls) return false\n",
@@ -2060,13 +2053,6 @@
     "find": "info=\"$info ${sum:0:32}\"",
     "replace": "info=\"$info 0123456789abcdef0123456789abcdef\"",
     "why": "the md5 a save hands the swap isn't the file's: no save ever lands"
-  },
-  {
-    "name": "r27-digest-from-text",
-    "file": "src/Service.qml",
-    "find": "    var run = { text: code === 0 ? root.settingsText(r) : \"\", digest: code === 0 ? r.digest : \"-\"",
-    "replace": "    var run = { text: code === 0 ? root.settingsText(r) : \"\", digest: code === 0 ? Qt.md5(r.text) : \"-\"",
-    "why": "the swap's md5 is of the text Qt made of the file, not its bytes: a file with bytes that aren't UTF-8 can never be saved"
   },
   {
     "name": "r27-settings-not-private",

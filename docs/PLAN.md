@@ -338,6 +338,15 @@ critical or high. Confirmed against the code:
   changed (it follows the file: the nested suite caught it), so the kept
   file gets a close-after-write. Mutants `r29-*`.
 - R13-11 deferred (Cody, 2026-12-15): the `Service.qml` slimming after 1.1.
+- Full mutation run (2026-12-16, four shards, `--all`): two retired as
+  equivalent. `r27-digest-from-text` (the swap's md5 of the text Qt made
+  of the file): the only files whose text and bytes differ are those with
+  bytes that aren't UTF-8, which are never saved since R13-6.
+  `r2-panel-sideways-to-slider` (a sideways swipe handed to the slider):
+  Omarchy 4.6's PanelSlider ignores a wheel with no vertical part itself
+  (`onWheel`), so the guard is a no-op there (kept for 4.5's kit; the
+  sideways checks still pass). Eight stale entries repointed (the panel's
+  `root.api`, the swap's displaced folder) and run on their own.
 - Defended in the verification request, not changed: the Lua in
   Hyprland reads and writes its record in the private folder with plain
   `io.open` (one writer, Hyprland's own Lua state); the teardown waits
