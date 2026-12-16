@@ -1376,13 +1376,6 @@
     "why": "an XDG_RUNTIME_DIR with a quote is accepted (the paths reach stat as data now; refusing odd values is the second guard)"
   },
   {
-    "name": "r14-priv-follows-links",
-    "file": "src/Service.qml",
-    "find": "priv() { if [ -L \\\"$1\\\" ]; then return 1; fi; ",
-    "replace": "priv() { ",
-    "why": "the folder setup chmods through a link, changing a folder outside Tracery's"
-  },
-  {
     "name": "r14-notify-hyprland-message",
     "file": "src/Service.qml",
     "find": "\"Hyprland refused part of it (Tracery's panel, or omarchy-shell tracery status, has Hyprland's message).\\n\" + meanwhile",

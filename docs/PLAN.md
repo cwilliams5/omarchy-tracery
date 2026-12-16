@@ -325,7 +325,7 @@ critical or high. Confirmed against the code:
   for it (one first killed by an unrelated timing check under load, then
   confirmed by its own). The rest were last run as said above (the bounded
   read's 109 on 8ef06ef, the older ones at 1.0.5): a full `mutate.js --all`
-  run is due once this round's code is settled, before the release.
+  run followed (below).
 - [x] R13-13 (the prediction's likeliest, about 35%) A clean swap deleted
   the displaced file, so a program still writing into it lost that write
   (#18277 needed displaced files kept, with a recovery path). Cody: keep
@@ -338,14 +338,20 @@ critical or high. Confirmed against the code:
   changed (it follows the file: the nested suite caught it), so the kept
   file gets a close-after-write. Mutants `r29-*`.
 - R13-11 deferred (Cody, 2026-12-15): the `Service.qml` slimming after 1.1.
-- Full mutation run (2026-12-16, four shards, `--all`): two retired as
+- Full mutation run (2026-12-16, four shards, `--all`, on 25b2023 and
+  b305877): every one of the 356 kept is killed (348 in the run, the 8
+  stale ones repointed and run on their own). Three retired as
   equivalent. `r27-digest-from-text` (the swap's md5 of the text Qt made
   of the file): the only files whose text and bytes differ are those with
   bytes that aren't UTF-8, which are never saved since R13-6.
   `r2-panel-sideways-to-slider` (a sideways swipe handed to the slider):
   Omarchy 4.6's PanelSlider ignores a wheel with no vertical part itself
   (`onWheel`), so the guard is a no-op there (kept for 4.5's kit; the
-  sideways checks still pass). Eight stale entries repointed (the panel's
+  sideways checks still pass). `r14-priv-follows-links` (the state
+  folder step's up-front link check dropped): a link is still refused
+  further on (`chmod -h` never follows one, and `own` refuses a link), so
+  nothing outside Tracery's folders is chmodded; its first kill was the
+  nested wait fixed in b3d93e6. Eight stale entries repointed (the panel's
   `root.api`, the swap's displaced folder) and run on their own.
 - Defended in the verification request, not changed: the Lua in
   Hyprland reads and writes its record in the private folder with plain
