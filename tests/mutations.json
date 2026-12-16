@@ -2234,8 +2234,7 @@
     "file": "src/Service.qml",
     "find": "      root.writeLookFile(request.lookText, false, function() { root.startHyprctl(request) })",
     "replace": "      root.writeLookFile(request.lookText, false)\n      root.startHyprctl(request)",
-    "why": "a reload that takes something away goes before look.lua is emptied: the line loads the old look back",
-    "nested": true
+    "why": "a reload that takes something away goes before look.lua is emptied: the line loads the old look back"
   },
   {
     "name": "r27-reply-uncapped",

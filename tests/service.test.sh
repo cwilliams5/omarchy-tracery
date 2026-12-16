@@ -115,6 +115,8 @@ case "\$1" in
     esac ;;
   reload)
     echo "hyprctl reload" >> "$dir/calls.txt"
+    # What the startup line would load at this reload.
+    cp "$dir/run/tracery/look.lua" "$dir/look-at-reload" 2>/dev/null
     [ -e "$dir/reload-fails" ] && { echo "error: couldn't"; exit 7; }
     [ -e "$dir/reload-refused" ] || rm -f "$dir/hypr-keys"
     echo ok ;;
@@ -1240,8 +1242,8 @@ printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 0.9; tt reloaded >/d
 # answering, and each read fails within its deadline. A stand-in dd slows a
 # read on purpose: slow-dd (tracery.json, past the 3 s deadline, once),
 # busy-dd (tracery.json, 1 s, once), slow-record (the record: read, then
-# held a moment).
-printf '#!/bin/sh\ncase "$*" in *tracery.json*) if [ -e "%s/slow-dd" ]; then rm -f "%s/slow-dd"; sleep 4; elif [ -e "%s/busy-dd" ]; then rm -f "%s/busy-dd"; sleep 1; fi ;; esac\ncase "$*" in *run/tracery/state*) if [ -e "%s/slow-record" ]; then rm -f "%s/slow-record"; /usr/bin/dd "$@"; s=$?; sleep 1; exit $s; fi ;; esac\nexec /usr/bin/dd "$@"\n' "$dir" "$dir" "$dir" "$dir" "$dir" "$dir" > "$dir/bin/dd"; chmod +x "$dir/bin/dd"
+# held a moment), slow-line (looknfeel.lua, once).
+printf '#!/bin/sh\ncase "$*" in *tracery.json*) if [ -e "%s/slow-dd" ]; then rm -f "%s/slow-dd"; sleep 4; elif [ -e "%s/busy-dd" ]; then rm -f "%s/busy-dd"; sleep 1; fi ;; esac\ncase "$*" in *run/tracery/state*) if [ -e "%s/slow-record" ]; then rm -f "%s/slow-record"; /usr/bin/dd "$@"; s=$?; sleep 1; exit $s; fi ;; esac\ncase "$*" in *looknfeel.lua*) if [ -e "%s/slow-line" ]; then rm -f "%s/slow-line"; sleep 0.8; fi ;; esac\nexec /usr/bin/dd "$@"\n' "$dir" "$dir" "$dir" "$dir" "$dir" "$dir" "$dir" "$dir" > "$dir/bin/dd"; chmod +x "$dir/bin/dd"
 printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 0.9; cp "$cfg" "$dir/cfg-good"
 # The shell still answers (a file read whole in it would stall it for good;
 # 10 s leaves room for a busy machine).
@@ -1391,6 +1393,14 @@ python3 -c 'import json; print(json.dumps(["looknfeel.lua:1: " + "x" * 300000]))
 tt reloaded >/dev/null; settle 0.8
 check "Hyprland's error list over 256 KB: unread, so the look is applied (never taken for errors listed)" "$(( $(evals) - n )),$(st .state)" "1,applied"
 rm -f "$dir/config-errors"; ipc line remove >/dev/null; tt reloaded >/dev/null; settle 0.6
+# A reload that takes something away goes only once look.lua is emptied
+# (the line would load the old look back): its write held up here (the
+# read of looknfeel.lua it makes first).
+printf '{"motion": {"moves": "spring", "workspaces": "slide"}}\n' > "$cfg"; settle 0.9; tt reloaded >/dev/null; settle 0.6
+rm -f "$dir/look-at-reload"; echo 'error: tracery: reload needed' > "$dir/reply-eval"; : > "$dir/slow-line"
+printf '{"motion": {"moves": "spring"}}\n' > "$cfg"; settle 2.2; rm -f "$dir/reply-eval"
+check "a reload that takes something away: look.lua emptied before it goes, even when its write is slow" "$([ -f "$dir/look-at-reload" ] && grep -c '{ key = "' "$dir/look-at-reload")" "0"
+tt reloaded >/dev/null; settle 0.6
 # Tracery's own folders swapped for a link mid-session: nothing written
 # through it (tracery-write checks the folder at every write).
 mv "$dir/run/tracery" "$dir/tracery-real"; ln -s "$dir/tracery-real" "$dir/run/tracery"; cp "$dir/tracery-real/apply.lua" "$dir/apply-before"; n=$(evals)
