@@ -1764,6 +1764,15 @@ k0=$(kept)
 ttraw nextLook >/dev/null; ttraw nextLook >/dev/null; ttraw nextLook >/dev/null; settle 0.4; shown=$(st .look); settle 1.8
 check "...three presses of nextLook: one save, of the look shown" \
   "$([ "$shown" != calm ] && [ -n "$shown" ] && echo moved),$(file .look),$(( $(kept) - k0 ))" "moved,\"$shown\",1"
+# A read while a cycled look waits: the look shown stays (the waiting
+# changes are laid over the file's own text, never over memory that
+# already shows them: a look cycled twice would move on again).
+k0=$(kept)
+ttraw nextLook >/dev/null; settle 0.3; shown=$(st .look)
+XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" --any-display call tracery apply >/dev/null 2>&1; settle 0.4
+check "...a read while a cycled look waits: the look shown stays" "$(st .look),$(st .unsaved)" "$shown,1"
+settle 1.8
+check "...and that look is saved" "$(file .look),$(( $(kept) - k0 ))" "\"$shown\",1"
 # A read of the unchanged file while a change waits: the change still shows.
 ttraw setting tiled.glow.range 14 >/dev/null; settle 0.2
 XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" --any-display call tracery apply >/dev/null 2>&1; settle 0.4
