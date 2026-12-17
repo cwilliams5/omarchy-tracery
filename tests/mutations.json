@@ -2506,8 +2506,8 @@
   {
     "name": "r30-shown-unchecked",
     "file": "src/Service.qml",
-    "find": "    var file = root.fileOf(r)\n    if (file !== \"\" && root.settingsFile !== \"\" && file !== root.settingsFile) {\n      root.saveRetried = false",
-    "replace": "    var file = root.fileOf(r)\n    if (false) {\n      root.saveRetried = false",
+    "find": "    root.landing = null\n    if (file !== \"\" && root.settingsFile !== \"\" && file !== root.settingsFile) {\n      root.saveRetried = false",
+    "replace": "    root.landing = null\n    if (false) {\n      root.saveRetried = false",
     "why": "a change is saved into another file than the one the settings shown came from (#18670)"
   },
   {
@@ -2639,8 +2639,8 @@
   {
     "name": "r31-stash-lost",
     "file": "src/Service.qml",
-    "find": "    Registry.unsaved = list.length > 0 ? { file: root.settingsFile, at: Date.now(), changes: list } : null",
-    "replace": "    Registry.unsaved = null",
+    "find": "    Registry.unsaved = list.length > 0 ? { file: root.settingsFile, base: root.diskText, at: Date.now(), changes: list,",
+    "replace": "    Registry.unsaved = false ? { file: root.settingsFile, base: root.diskText, at: Date.now(), changes: list,",
     "why": "changes waiting at a plugin reload are lost"
   },
   {
@@ -2677,5 +2677,75 @@
     "find": "        // Another file at the name: the watch may still be on the old one.\n        root.repoint(settingsWatch)\n",
     "replace": "",
     "why": "after a symlinked tracery.json is replaced, the watch stays on the old target and no later edit is seen"
+  },
+  {
+    "name": "r32-taken-not-handed",
+    "file": "src/Service.qml",
+    "find": "    var taken = root.saveTaking.filter(function(c) { return !c.answerText && !!c.desc })",
+    "replace": "    var taken = []",
+    "why": "a plugin reload with the panel open loses the changes its closing was saving"
+  },
+  {
+    "name": "r32-line-shown-now",
+    "file": "src/Service.qml",
+    "find": "    var shown = typeof job.shown === \"string\" ? job.shown : \"\"",
+    "replace": "    var shown = line ? root.lineFile : root.menuFile",
+    "why": "a line or menu press is checked against a read made after it, not the file shown when it was pressed"
+  },
+  {
+    "name": "r32-hand-edit-replayed",
+    "file": "src/Service.qml",
+    "find": "      } else if (root.saveQueue.length > 0 && code === 0 && (emptyOk || r.text.trim() !== \"\") && root.settingsText(r) !== root.diskText) {",
+    "replace": "      } else if (false) {",
+    "why": "a waiting change is saved over a hand edit made since (a whole apps list undoes it)"
+  },
+  {
+    "name": "r32-late-unsaid",
+    "file": "src/Service.qml",
+    "find": "    else if (late && text.indexOf(\"not saved\") === 0 && (c.from !== \"panel\" || !root.panelOpen)) lateRefusal.restart()",
+    "replace": "",
+    "why": "a change refused at its save, after its asker could see it, is never said"
+  },
+  {
+    "name": "r32-before-first-read",
+    "file": "src/Service.qml",
+    "find": "    if (root.settingsCode === -2) return root.refuse(c, \"not saved: Tracery hasn't read \" + root.settingsPath + \" yet; try again in a moment\")",
+    "replace": "",
+    "why": "a change before the first read is applied over Omarchy's defaults, without the file's settings"
+  },
+  {
+    "name": "r32-stale-read-taken",
+    "file": "src/Service.qml",
+    "find": "function(results) { if (gen === root.saveGen) root.takeSettingsRead(results ? results[0] : null, false) }",
+    "replace": "function(results) { root.takeSettingsRead(results ? results[0] : null, false) }",
+    "why": "a read from before a save, answering after it, is taken: the save's own file taken for another"
+  },
+  {
+    "name": "r32-own-save-unknown",
+    "file": "src/Service.qml",
+    "find": "    if (code === -1) root.landing = { text: run.newText, taken: 0 }",
+    "replace": "",
+    "why": "after a save stopped by its deadline past the exchange, Tracery's own file is taken for another"
+  },
+  {
+    "name": "r32-problem-notice-saves",
+    "file": "src/Service.qml",
+    "find": "      var problem = root.settingsError\n",
+    "replace": "      var problem = root.settingsProblem\n",
+    "why": "a change dropped is notified as a problem with the settings file"
+  },
+  {
+    "name": "r32-folder-made-since",
+    "file": "bin/tracery-write",
+    "find": "      { [ -e \"$d\" ] || [ -L \"$d\" ]; } && exit 10\n",
+    "replace": "",
+    "why": "a file read with its folder missing is made in a folder made (or linked) there since"
+  },
+  {
+    "name": "r32-dangling-missing",
+    "file": "bin/tracery-read",
+    "find": "  elif [[ -L $f && ! -e $f ]]; then code=4   # a link leading nowhere: not a missing file\n",
+    "replace": "",
+    "why": "a link leading nowhere is read as a missing file (no settings)"
   }
 ]

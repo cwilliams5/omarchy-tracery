@@ -211,6 +211,17 @@ Item {
   // shows that file: the next change is the user's. After a save, the file
   // the save made (the read back must be that file, not a copy).
   property string settingsFile: ""
+  // A save of Tracery's own whose outcome it didn't know ({ text, taken }:
+  // its text, and how many of the changes waiting it held): stopped by its
+  // deadline after the exchange, or a copy before this one went mid-save.
+  // The next read finding exactly that text is that save, not another
+  // file. Cleared by that read.
+  property var landing: null
+  function ownSave(r) {
+    return !!root.landing && !!r && r.code === 0 && root.settingsText(r) === root.landing.text
+  }
+  // The text a save is swapping in, while it does.
+  property string writingText: ""
   // Runs once the next read of the file has been taken (`apply`).
   property var afterSettingsRead: []
   function readSettings(then) {
@@ -218,12 +229,16 @@ Item {
     if (root.settingsPath === "") return
     // While a save runs it reads the file itself, and again when it's done.
     if (root.saveBusy) return
-    settingsReader.read([root.settingsPath], function(results) { root.takeSettingsRead(results ? results[0] : null, false) }, { cap: root.settingsCap, key: "watch" })
+    var gen = root.saveGen
+    settingsReader.read([root.settingsPath], function(results) { if (gen === root.saveGen) root.takeSettingsRead(results ? results[0] : null, false) }, { cap: root.settingsCap, key: "watch" })
   }
   // A read that was too slow is tried once more, a moment later, before it
   // counts: under load (a busy login) a read can pass its deadline, and one
   // isn't worth pausing saving and a notification.
   property bool readRetried: false
+  // Bumped by every save: a read asked for before a save began, answering
+  // after it ended, is from before that save and isn't taken.
+  property int saveGen: 0
   Timer {
     id: readRetry
     interval: 3000
@@ -241,12 +256,28 @@ Item {
     if (code === 0 || code === 3) {
       // Changes waiting were meant for the file shown when they were made.
       var file = root.fileOf(r)
-      if (file !== "" && root.settingsFile !== "" && file !== root.settingsFile) {
+      var own = root.ownSave(r)
+      if (own) {
+        // Tracery's own save, whose outcome it didn't know (stopped by its
+        // deadline after the exchange, or a copy before this one went
+        // mid-save): the file it made. What it wrote is in; what was queued
+        // behind it still waits.
+        root.saveQueue = root.saveQueue.slice(root.landing.taken)
+        root.diskText = root.settingsText(r)
+        root.saveError = ""
+      } else if (file !== "" && root.settingsFile !== "" && file !== root.settingsFile) {
         if (root.saveQueue.length > 0)
           root.dropWaiting("it wasn't saved: tracery.json leads to another file than the one shown (a link re-pointed, or the file replaced, made or removed), so nothing was written; that file's settings show now: change it again if you mean that one")
         // Another file at the name: the watch may still be on the old one.
         root.repoint(settingsWatch)
+      } else if (root.saveQueue.length > 0 && code === 0 && (emptyOk || r.text.trim() !== "") && root.settingsText(r) !== root.diskText) {
+        // The same file, changed on disk (by hand, or another program)
+        // while changes waited: those were made over what was there before,
+        // and saved over this they could undo it (a whole apps list, a
+        // look's sections). That edit stands.
+        root.dropWaiting("it wasn't saved: tracery.json was changed on disk (by hand, or another program) while it waited, and that change stands; the file's settings show now: change it again if you still want it")
       }
+      root.landing = null
       root.settingsFile = file
     }
     if (code !== root.settingsCode) {
@@ -293,7 +324,10 @@ Item {
   Timer {
     id: emptyRecheck
     interval: 300
-    onTriggered: settingsReader.read([root.settingsPath], function(results) { root.takeSettingsRead(results ? results[0] : null, true) }, { cap: root.settingsCap })
+    onTriggered: {
+      var gen = root.saveGen
+      settingsReader.read([root.settingsPath], function(results) { if (gen === root.saveGen) root.takeSettingsRead(results ? results[0] : null, true) }, { cap: root.settingsCap })
+    }
   }
 
   function readText(text) {
@@ -330,8 +364,8 @@ Item {
   // A problem is notified once it has lasted half a second (the same in-place
   // save), and a later one again once the first has cleared (remembered in
   // Registry.js: a plugin reload doesn't say it again).
-  onSettingsProblemChanged: {
-    if (root.settingsProblem === "") {
+  onSettingsErrorChanged: {
+    if (root.settingsError === "") {
       Registry.notifiedProblem = ""
       problemNotice.stop()
     } else {
@@ -342,14 +376,12 @@ Item {
     id: problemNotice
     interval: 500
     onTriggered: {
-      var problem = root.settingsProblem
+      var problem = root.settingsError
       if (problem === "" || problem === Registry.notifiedProblem) return
       Registry.notifiedProblem = problem
       console.warn("tracery: " + root.settingsPath + ": " + problem)
-      var effect = root.settingsError !== ""
-        ? (root.settings === null ? "Tracery applies nothing new until it's fixed."
-          : "Those settings keep their last good values (Omarchy's, if there were none), and Tracery won't save changes over the file until it's fixed.")
-        : "Changes can't be saved."
+      var effect = root.settings === null ? "Tracery applies nothing new until it's fixed."
+        : "Those settings keep their last good values (Omarchy's, if there were none), and Tracery won't save changes over the file until it's fixed."
       root.notify("Tracery's settings file has a problem", root.settingsPath + " has a problem (Tracery's panel, or omarchy-shell tracery status, says which). " + effect)
     }
   }
@@ -434,13 +466,17 @@ Item {
   }
 
   // A change's answer: to whoever asked, and in the status.
-  function answer(c, text) {
+  function answer(c, text, late) {
     root.lastChange = { what: c.what, answer: text }
     // The dropdown has no message line, and its reason can quote
     // tracery.json (a bad value, an app class): said in Tracery's own words
     // (a notification is notify-send's argument, which every account can
     // read). The panel and the `look` command give the reason.
     if (c.notice && text.indexOf("not saved") === 0) root.notify("Tracery couldn't wear that look", "Wear it from Tracery's panel, or with omarchy-shell tracery look, to see why.")
+    // A change refused when it was saved, later than its asker could see:
+    // a command's or a key's, or the panel's once it has closed (saves are
+    // batched). Said once for a burst, in Tracery's own words.
+    else if (late && text.indexOf("not saved") === 0 && (c.from !== "panel" || !root.panelOpen)) lateRefusal.restart()
     if (c.done) {
       try {
         c.done(text)
@@ -453,6 +489,11 @@ Item {
   function refuse(c, text) {
     root.answer(c, text)
     return text
+  }
+  Timer {
+    id: lateRefusal
+    interval: 300
+    onTriggered: root.notify("Tracery couldn't save a change", "Its panel, or omarchy-shell tracery status, says why.")
   }
 
   // Changes one setting ("motion.moves", "spring") and saves it: "saving",
@@ -520,8 +561,10 @@ Item {
   // file). A save already running lands, or not, with nobody told (as
   // before). A shell restart or a crash loses what was waiting.
   function stashUnsaved() {
-    var list = root.saveQueue.filter(function(c) { return !!c.desc }).map(function(c) { return c.desc })
-    Registry.unsaved = list.length > 0 ? { file: root.settingsFile, at: Date.now(), changes: list } : null
+    var taken = root.saveTaking.filter(function(c) { return !c.answerText && !!c.desc })
+    var list = taken.concat(root.saveQueue.filter(function(c) { return !!c.desc })).map(function(c) { return c.desc })
+    Registry.unsaved = list.length > 0 ? { file: root.settingsFile, base: root.diskText, at: Date.now(), changes: list,
+      landing: root.saveStep === "write" ? { text: root.writingText, taken: taken.length } : null } : null
   }
   function takeUnsaved() {
     var u = Registry.unsaved
@@ -542,9 +585,13 @@ Item {
     })
     if (queue.length === 0) return
     console.log("tracery: " + queue.length + " change(s) a copy before this one hadn't saved yet go on")
-    // Bound to the file they were meant for: the first read finding another
-    // drops them, as for any change waiting.
+    // Bound to the file they were meant for, over the text they were made
+    // over: the first read finding another file, or that one changed,
+    // drops them, as for any change waiting (unless it's the save the copy
+    // before was making: then what it wrote is in).
     root.settingsFile = typeof u.file === "string" ? u.file : ""
+    root.diskText = typeof u.base === "string" ? u.base : ""
+    if (u.landing && typeof u.landing.text === "string" && u.landing.text !== "") root.landing = { text: u.landing.text, taken: Math.min(u.landing.taken | 0, queue.length) }
     root.saveQueue = queue
     root.saveSoon()
   }
@@ -556,6 +603,7 @@ Item {
   function change(edit, c) {
     c.edit = edit
     if (root.settingsPath === "") return root.refuse(c, "not saved: neither XDG_CONFIG_HOME nor HOME is an absolute path, so Tracery has no settings file")
+    if (root.settingsCode === -2) return root.refuse(c, "not saved: Tracery hasn't read " + root.settingsPath + " yet; try again in a moment")
     if (root.settingsError !== "") {
       // Read again, the watch pointed at the path afresh: a fix the watch
       // missed (a replaced symlink) is found, and the next change goes
@@ -590,6 +638,7 @@ Item {
     if (q.length === 0) return
     saveLater.stop()
     root.saveAgain = false
+    root.saveGen++
     root.saveTaking = q
     root.saveQueue = []
     root.saveStep = "read"
@@ -601,6 +650,13 @@ Item {
   function saveAfterRead(r) {
     var code = r ? r.code : -1
     var file = root.fileOf(r)
+    if (root.ownSave(r)) {
+      // Tracery's own save, whose outcome it didn't know: the file it made.
+      root.settingsFile = file
+      root.diskText = root.settingsText(r)
+      root.saveError = ""
+    }
+    root.landing = null
     if (file !== "" && root.settingsFile !== "" && file !== root.settingsFile) {
       root.saveRetried = false
       root.dropSave(root.saveTaking.filter(function(c) { return !c.answerText }), "it wasn't saved: tracery.json leads to another file than the one shown (a link re-pointed, or the file replaced, made or removed), so nothing was written; that file's settings show now: change it again if you mean that one")
@@ -762,6 +818,7 @@ Item {
       return
     }
     run.newText = text
+    root.writingText = text
     root.saveStep = "write"
     // Made owner-only (it lists app classes, and a web app's names its site).
     writer.swap(root.settingsPath, run.read, text, run.nonce, root.settingsCap, true, function(code, out) {
@@ -822,6 +879,9 @@ Item {
       root.startSave()
       return
     }
+    // Past its deadline the exchange may have happened: the next read that
+    // finds exactly this text is this save.
+    if (code === -1) root.landing = { text: run.newText, taken: 0 }
     root.saveError = code === 5 || code === 7 || code === 8 ? "it wasn't saved: the file kept changing while it was being saved"
       : code === 4 || code === 9 ? "it wasn't saved: this disk can't swap files atomically, so Tracery won't risk another program's save"
       : code === -1 ? "it may not have been saved (the save didn't finish in time)"
@@ -840,7 +900,7 @@ Item {
     var queued = root.saveQueue
     root.saveQueue = []
     going.forEach(function(c) { c.answerText = "not saved: " + root.settingsPath + ": " + why })
-    queued.forEach(function(c) { root.answer(c, "not saved: " + root.settingsPath + ": " + why) })
+    queued.forEach(function(c) { root.answer(c, "not saved: " + root.settingsPath + ": " + why, true) })
     root.saveDone()
   }
 
@@ -852,11 +912,12 @@ Item {
     var taken = root.saveTaking
     root.saveTaking = []
     root.saveStep = ""
+    root.writingText = ""
     root.changeRetried = false
     // (A file with a problem: memory already shows what was read.)
     if (root.settingsData !== null || root.settingsError === "") root.readText(root.diskText)
     root.showWaiting()
-    for (var i = 0; i < taken.length; i++) root.answer(taken[i], taken[i].answerText || "not saved")
+    for (var i = 0; i < taken.length; i++) root.answer(taken[i], taken[i].answerText || "not saved", true)
     if (root.saveAgain && root.saveQueue.length > 0) root.startSave()
     else {
       root.saveAgain = false
@@ -887,7 +948,7 @@ Item {
     if (queued.length === 0) return
     root.saveError = why
     console.warn("tracery: not saved: " + root.settingsPath + ": " + why)
-    queued.forEach(function(c) { root.answer(c, "not saved: " + root.settingsPath + ": " + why) })
+    queued.forEach(function(c) { root.answer(c, "not saved: " + root.settingsPath + ": " + why, true) })
   }
 
   // What a swap's helper said, this run's lines only (by its nonce): the
@@ -1353,7 +1414,7 @@ Item {
     var c = { what: "line " + (on ? "add" : "remove"), from: from }
     if (root.lineJob !== null) return root.refuse(c, "not changed: Tracery is changing " + root.looknfeelPath + " right now; try again in a moment")
     if (root.looknfeelPath === "") return root.refuse(c, "not changed: HOME isn't an absolute path, so Tracery has no looknfeel.lua to change")
-    root.lineJob = { kind: "line", on: on === true, unasked: false, what: c.what, from: c.from }
+    root.lineJob = { kind: "line", on: on === true, unasked: false, what: c.what, from: c.from, shown: root.lineFile }
     root.readJob(root.lineJob)
     return on ? "adding" : "removing"
   }
@@ -1363,7 +1424,7 @@ Item {
     var c = { what: "menu " + (on ? "add" : "remove"), from: from }
     if (root.menuJob !== null) return root.refuse(c, "not changed: Tracery is changing " + root.menuPath + " right now; try again in a moment")
     if (root.menuPath === "") return root.refuse(c, "not changed: HOME isn't an absolute path, so Tracery has no menu file to change")
-    root.menuJob = { kind: "menu", on: on === true, unasked: false, what: c.what, from: c.from }
+    root.menuJob = { kind: "menu", on: on === true, unasked: false, what: c.what, from: c.from, shown: root.menuFile }
     root.readJob(root.menuJob)
     return on ? "adding" : "removing"
   }
@@ -1383,7 +1444,9 @@ Item {
     var path = root.jobPath(job)
     var line = job.kind === "line"
     var text = root.fileText(r)
-    var shown = line ? root.lineFile : root.menuFile
+    // The file shown when it was pressed (a read since, the panel's opening
+    // or a look.lua write's, may have found another).
+    var shown = typeof job.shown === "string" ? job.shown : ""
     var file = root.fileOf(r)
     if (line) root.takeLine(r)
     else root.takeMenu(r)

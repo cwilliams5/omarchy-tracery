@@ -115,7 +115,8 @@ swap)
     # Read as missing: made only if it's still missing (a link, even one
     # leading nowhere, is never written through), only in the folder it was
     # missing from (a folder link re-pointed since: another folder), that
-    # folder first if it was missing too (the menu's extensions/).
+    # folder first if it was missing too (the menu's extensions/), and only
+    # if it still is (one made since, or a link put there: another folder).
     [ -L "$file" ] && exit 3
     [ -e "$file" ] && exit 10
     d=$(dirname -- "$file")
@@ -123,7 +124,8 @@ swap)
       d=$(readlink -e -- "$d") || exit 10
       [ "$(identity "$d")" = "$rid" ] || exit 10
     else
-      [ -d "$d" ] || mkdir -p -- "$d" || exit 3
+      { [ -e "$d" ] || [ -L "$d" ]; } && exit 10
+      mkdir -p -- "$d" || exit 3
       d=$(readlink -e -- "$d") || exit 3
     fi
     target=$d/$(basename -- "$file")
@@ -132,7 +134,12 @@ swap)
     trap 'rm -f -- "$t"' EXIT
     head -c "$bytes" > "$t" && [ "$(sum "$t")" = "$new" ] && sync -d -- "$t" || exit 3
     made=$(identity "$t") || exit 3
-    if ln -T -- "$t" "$target" 2>/dev/null; then printf '%s made %s\n' "$nonce" "$made"; exit 0; fi
+    # Made: then the name must still lead there (a folder link re-pointed
+    # meanwhile: another file; Tracery's text is left where it went, said).
+    if ln -T -- "$t" "$target" 2>/dev/null; then
+      [ "$(readlink -e -- "$file" 2>/dev/null)" = "$target" ] || { printf '%s out new %s\n' "$nonce" "$target"; exit 10; }
+      printf '%s made %s\n' "$nonce" "$made"; exit 0
+    fi
     [ -e "$target" ] || [ -L "$target" ] && exit 10
     exit 3
   fi

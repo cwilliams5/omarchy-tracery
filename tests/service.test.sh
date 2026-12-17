@@ -248,6 +248,15 @@ ShellRoot {
     }
     function setting(path: string, json: string): string { return svc.setSetting(path, JSON.parse(json)) }
     function look(id: string): string { return svc.wearLook(id, "") }
+    // A change while tracery.json hasn't been read yet (settingsCode -2, as
+    // at start), the code put back after.
+    function beforeFirstRead(): string { var was = svc.settingsCode; svc.settingsCode = -2; var r = svc.setSetting("tiled.glow.range", 9, ""); svc.settingsCode = was; return r }
+    // What Omarchy's plugin reload does with the panel open: the panel
+    // closed (which saves), then the service destroyed, in one call.
+    function panelReload(v: int): string { svc.panelShown(); svc.setSetting("tiled.glow.range", v, ""); svc.panelHidden(); svcLoader.active = false; return "ok" }
+    // A line press made just after a read of looknfeel.lua was asked for
+    // (the panel's opening asks for one) while the panel showed another file.
+    function refreshThenLine(id: string): string { svc.lineFile = id; svc.refreshLine(); return svc.setStartupLine(true, "") }
     function nextLook(): string { return svc.nextLook("") }
     // A batch that grows long is saved at once: 50 changes in one tick.
     function fifty(): string { var r = ""; for (var i = 1; i <= 50; i++) r = svc.setSetting("tiled.glow.range", 1 + i % 30, ""); return r }
@@ -1103,6 +1112,7 @@ check "a looknfeel.lua that can't be saved: line add answers not changed, said w
 # judged by the file read back, the exit code only giving the reason.
 tt shown line 0:0 >/dev/null
 check "a line press reading another file than the one shown: not changed, said, the file left as it was" "$(ipc line add | grep -c 'another file than the one shown'),$(ipc line state),$(cmp -s "$dir/lnf-before" "$lnf" && echo same)" "1,none,same"
+check "...bound to the file shown when it was pressed, even with a read asked for just before it" "$(tt refreshThenLine 0:0 | grep -c 'another file than the one shown'),$(ipc line state),$(cmp -s "$dir/lnf-before" "$lnf" && echo same)" "1,none,same"
 printf '%s' "$dir/lnf-before" > "$dir/mv-after"
 check "an editor saving its old buffer right after the swap: line add doesn't say added, the line not there" "$(ipc line add | grep -c '^added'),$(ipc line state)" "0,none"
 rm -f "$dir/mv-after"; cp "$dir/lnf-before" "$lnf"; settle 0.4
@@ -1732,6 +1742,10 @@ kept() { find "$home/xdg-config/omarchy" -maxdepth 1 -name '.tracery.json.kept-*
 printf '{"motion": {"moves": "spring"}, "tiled": {"glow": {"enabled": true}}}\n' > "$cfg"
 launch log-batch.txt 1500
 for _ in $(seq 1 60); do [ "$(st .loaded 2>/dev/null)" = "true" ] && break; sleep 0.25; done; settle 1.2; checked
+# No change before the first read of tracery.json (it would be laid over
+# Omarchy's defaults): the service as it is until that read, for one call.
+early=$(ttraw beforeFirstRead)
+check "batched: a change before the first read of tracery.json is refused" "$(grep -c "^not saved: Tracery hasn't read" <<< "$early"),$(st .unsaved),$(file .tiled.glow.range)" "1,0,null"
 k0=$(kept); n=$(evals)
 ttraw setting tiled.glow.range 11 >/dev/null; ttraw setting tiled.glow.range 12 >/dev/null; ttraw setting motion.open '"fade"' >/dev/null; settle 0.5
 check "batched: changes from commands show at once and reach Hyprland, the file waits" \
@@ -1750,20 +1764,30 @@ k0=$(kept)
 ttraw nextLook >/dev/null; ttraw nextLook >/dev/null; ttraw nextLook >/dev/null; settle 0.4; shown=$(st .look); settle 1.8
 check "...three presses of nextLook: one save, of the look shown" \
   "$([ "$shown" != calm ] && [ -n "$shown" ] && echo moved),$(file .look),$(( $(kept) - k0 ))" "moved,\"$shown\",1"
-# A hand edit while a change waits: both end up in the file.
-k0=$(kept)
+# A read of the unchanged file while a change waits: the change still shows.
 ttraw setting tiled.glow.range 14 >/dev/null; settle 0.2
-jq '._hand = "yes"' "$cfg" > "$dir/hand.json"; cat "$dir/hand.json" > "$cfg"; settle 0.4
-check "...a hand edit while a change waits: the change still shows on top of it" "$(st .unsaved),$(st .range),$(file ._hand)" '1,14,"yes"'
+XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" --any-display call tracery apply >/dev/null 2>&1; settle 0.4
+check "...a read of the unchanged file while a change waits: the change still shows" "$(st .range),$(st .unsaved)" "14,1"
 settle 1.8
-check "...and both are in the file" "$(file ._hand),$(file .tiled.glow.range),$(( $(kept) - k0 ))" '"yes",14,1'
+check "...then saved" "$(file .tiled.glow.range),$(st .unsaved)" "14,0"
+# A hand edit while a change waits: the change was made over what was
+# there before (a whole apps list, a look's sections would undo the edit),
+# so it's dropped and said; the edit stands.
+k0=$(kept); c0=$(grep -c "couldn't save a change" "$dir/calls.txt")
+ttraw setting tiled.glow.range 20 >/dev/null; settle 0.2
+jq '._hand = "yes"' "$cfg" > "$dir/hand.json"; cat "$dir/hand.json" > "$cfg"; settle 0.6
+check "...a hand edit while a change waits: the edit stands, the change dropped and said" \
+  "$(st .unsaved),$(st .range),$(file ._hand),$(st '.lastChange.answer | test("changed on disk")'),$(( $(grep -c "couldn't save a change" "$dir/calls.txt") - c0 ))" '0,14,"yes",true,1'
+settle 1.8
+check "...and nothing saved over it" "$(file ._hand),$(file .tiled.glow.range),$(( $(kept) - k0 ))" '"yes",14,0'
 # The file replaced by another while a change waits: the change was meant
 # for the file shown, so it's dropped and said (#18670's ruling), never
 # written into the new one.
+c0=$(grep -c "couldn't save a change" "$dir/calls.txt"); p0=$(grep -c "settings file has a problem" "$dir/calls.txt")
 ttraw setting tiled.glow.range 15 >/dev/null; settle 0.2
 jq '._other = "yes"' "$cfg" > "$dir/other.json"; mv -f "$dir/other.json" "$cfg"; settle 2.2
-check "...the file replaced while a change waits: the change is dropped and said" \
-  "$(file ._other),$(file .tiled.glow.range),$(st .unsaved),$(st '.lastChange.answer | test("another file")')" '"yes",14,0,true'
+check "...the file replaced while a change waits: the change is dropped and said (notified: a command's)" \
+  "$(file ._other),$(file .tiled.glow.range),$(st .unsaved),$(st '.lastChange.answer | test("another file")'),$(( $(grep -c "couldn't save a change" "$dir/calls.txt") - c0 )),$(( $(grep -c "settings file has a problem" "$dir/calls.txt") - p0 ))" '"yes",14,0,true,1,0'
 # A save asked for while one runs (the wait ran out during a slow save)
 # goes once that one ends.
 : > "$dir/mv-slow"
@@ -1771,15 +1795,41 @@ ttraw setting tiled.glow.range 21 >/dev/null; settle 2
 ttraw setting motion.open '"slide"' >/dev/null; settle 5
 check "...a change made while a save runs: saved after it" "$(file .tiled.glow.range),$(file .motion.open),$(st .unsaved)" '21,"slide",0'
 rm -f "$dir/mv-slow"
+# A read asked for before a save, answering after it ended: from before
+# the save, not taken (it would show the file before the save, and take
+# the save's own file for another, dropping a change made since).
+ttraw setting tiled.glow.range 23 >/dev/null; settle 1.2
+: > "$dir/busy-dd"; cat "$cfg" > "$dir/same.json"; cat "$dir/same.json" > "$cfg"; settle 0.6
+ttraw setting motion.open '"grow"' >/dev/null; settle 3
+check "...a read from before a save answering after it: not taken, the change made since saved" \
+  "$(file .tiled.glow.range),$(file .motion.open),$(st .unsaved),$(st .lastChange.answer)" '23,"grow",0,saved'
+rm -f "$dir/busy-dd"
+# A save stopped by its deadline after its exchange: its file is
+# Tracery's own, so the next save goes into it (not "another file").
+: > "$dir/mv-hang"
+ttraw setting tiled.glow.range 22 >/dev/null; settle 3
+ttraw setting motion.open '"fade"' >/dev/null; settle 7
+check "...a save stopped by its deadline after its exchange: the next one knows the file as its own" \
+  "$(file .tiled.glow.range),$(file .motion.open),$(st .unsaved),$(st .lastChange.answer)" '22,"fade",0,saved'
+rm -f "$dir/mv-hang"
 # A plugin reload while a change waits: the next copy saves it.
 k0=$(kept)
 ttraw setting tiled.glow.range 16 >/dev/null; settle 0.2
 echo "a-newer-copy 1" > "$marker"
 tt service false >/dev/null; settle 0.4; tt service true >/dev/null
 for _ in $(seq 1 60); do [ "$(st .loaded 2>/dev/null)" = "true" ] && break; sleep 0.25; done; settle 0.4
-check "...a plugin reload while a change waits: the next copy shows it" "$(st .unsaved),$(st .range),$(file .tiled.glow.range)" "1,16,21"
+check "...a plugin reload while a change waits: the next copy shows it" "$(st .unsaved),$(st .range),$(file .tiled.glow.range)" "1,16,22"
 settle 2
 check "...and saves it" "$(file .tiled.glow.range),$(st .unsaved),$(( $(kept) - k0 ))" "16,0,1"
+# A plugin reload with the panel open: Omarchy closes the panel (which
+# starts a save) and destroys the service in the same call. The changes
+# that save had taken go to the next copy too.
+k0=$(kept)
+echo "a-newer-copy 1" > "$marker"
+ttraw panelReload 17 >/dev/null; settle 0.4; tt service true >/dev/null
+for _ in $(seq 1 60); do [ "$(st .loaded 2>/dev/null)" = "true" ] && break; sleep 0.25; done; settle 2.2
+check "...a plugin reload with the panel open: the change its closing was saving goes on, and is saved" \
+  "$(file .tiled.glow.range),$(st .unsaved),$(( $(kept) - k0 ))" "17,0,1"
 # A batch that grows long is saved at once, not after the wait.
 k0=$(kept)
 ttraw fifty >/dev/null; settle 0.8

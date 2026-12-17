@@ -46,6 +46,7 @@ identity() { stat -L -c '%d:%i' -- "$1" 2>/dev/null; }
 for f in "$@"; do
   code=0 x="" info="" id=""
   if (( over )); then code=7
+  elif [[ -L $f && ! -e $f ]]; then code=4   # a link leading nowhere: not a missing file
   elif [[ ! -e $f ]]; then
     code=3
     d=$(readlink -e -- "$(dirname -- "$f")" 2>/dev/null) && info=$(identity "$d")

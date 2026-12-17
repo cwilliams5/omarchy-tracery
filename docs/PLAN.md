@@ -73,6 +73,53 @@ c90696d first; fixed for 1.1.1, each with tests that fail there.
   watch stayed on the link's old target and no later edit was seen. Any
   read that finds another file than the one shown now points the watch at
   the path again. Mutant `r31-watch-not-repointed`.
+- [x] Save-path review (2026-12-17, a fresh reviewer as HANCORE on
+  336457e; report kept outside the repo, `tracery-save-review-r14.md`).
+  All four of his findings held up as fixed; confirmed and fixed:
+  - R14-8 (Medium) A plugin reload with the panel open lost every change
+    waiting: Omarchy closes the panel (which starts a save) and destroys
+    the service in the same call, and only the queue was handed over. The
+    changes the save had taken go too, with the text a save at its swap
+    was writing (`landing`): a first read finding exactly that text is
+    that save, not another file. Mutants `r32-taken-not-handed`.
+  - R14-9 (Low to Medium) A line or menu press was checked against the
+    last read, which a read asked for just before it (the panel's opening,
+    a look.lua write) could move to another file: bound to the file shown
+    when pressed (`job.shown`). Mutant `r32-line-shown-now`.
+  - R14-10 (Low to Medium) A waiting change was saved over a hand edit
+    made since (a whole apps list, a look's sections undid it): any change
+    on disk while changes wait drops them, said; the edit stands. Mutant
+    `r32-hand-edit-replayed`.
+  - R14-11 (Low) A change refused at its save after its asker could see it
+    (the panel closed, a command, a key) was silent: notified once a
+    burst, in Tracery's own words; the "settings file has a problem"
+    notice is for a file with a problem only (a dropped change said "Changes
+    can't be saved"). Mutants `r32-late-unsaid`, `r32-problem-notice-saves`.
+  - R14-12 (Low) A change before the first read was laid over Omarchy's
+    defaults: refused until the file is read. Mutant `r32-before-first-read`.
+  - R14-13 (Low) A read asked for before a save and answering after it
+    was taken (the save's own file taken for another): reads carry the
+    save generation. Mutant `r32-stale-read-taken`.
+  - R14-14 (Low) After a save stopped by its deadline past its exchange,
+    Tracery's own file was taken for another: the next read finding its
+    text is that save. Mutant `r32-own-save-unknown`.
+  - R14-15 (Low) Read missing with its folder missing too, a folder made or
+    linked there since got the file: 10; and after `ln` the name must lead
+    to what was made. A link leading nowhere reads as 4, not missing.
+    Mutants `r32-folder-made-since`, `r32-dangling-missing`.
+  - R14-16 (Low) CLAUDE.md said the temp file is removed after the swap
+    where it holds Tracery's own text; it never is.
+- Accepted from that review: a slow first read of tracery.json is tried
+  once more (3 s later), then a problem that clears at the next read, not
+  "a few times"; a version left under its temporary name after a
+  tracery.json save (its keep rename failed) isn't named in the status;
+  the line and menu read-back decides from the file at the name, not
+  bound to the file the writer made (it only decides what to say);
+  changes handed to the next copy lose `now` and their callback (an
+  `icon show` waiting at a reload is saved later and doesn't put the
+  widget back); the one backup slot is replaced before the save it
+  belongs to is known to land (Tracery's own file); the post-`ln` check
+  has no test (a folder link re-pointed in that instant).
 - [ ] The rest of 1.1.1: `tests/run` and nested green (R14-1 to R14-6),
   a fresh review of the whole save path (its brief given the reviewer's
   findings word for word), the affected mutants (`r30-*`, the 23
@@ -84,8 +131,8 @@ c90696d first; fixed for 1.1.1, each with tests that fail there.
 - Accepted: kept versions pile up until the user removes them, one per
   save (batched, R14-6). 1.1.0's `displaced/` slots stay in the state
   folder (the README's `rm -r` covers them). Changes not yet saved are
-  lost to a shell restart or a crash (the README says so), and to a
-  plugin turned off and on again more than 15 s later.
+  lost to a shell restart, a crash, or Tracery turned off (the README
+  says so; a plugin turned off and on again within 15 s keeps them).
 
 ### Marketplace review (#16663, closed 2026-12-05)
 

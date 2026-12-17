@@ -8,7 +8,9 @@ set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 D=$(mktemp -d -t tracery-read.XXXXXX)
 FAILS=0
-cleanup() { if [ "$FAILS" = 0 ]; then rm -rf "$D"; else echo "kept: $D"; fi; }
+# (Kept when a check failed, to look at; not under the mutation check, which
+# fails it on purpose.)
+cleanup() { if [ "$FAILS" = 0 ] || [ -n "${TRACERY_FAIL_FAST:-}" ]; then rm -rf "$D"; else echo "kept: $D"; fi; }
 trap cleanup EXIT
 cd "$D" || exit 1
 echo '{"a":1}' > ok.json
@@ -47,6 +49,8 @@ check "an empty file: read, empty" "r[7]==['0','0','']"
 check "UTF-8 and trailing newlines kept; the size in bytes" "r[8]==['0','13','{\"ü\":\"é\"}\n\n']"
 is "...exit 0 when every file was answered" "$RC" "0"
 is "...each read gives its file's identity (a link's: the file it leads to), a missing file its folder's" "$IDS" "$(python3 -I -c 'import json,sys; print(json.dumps(sys.argv[1:]))' "$(stat -L -c %d:%i ok.json)" "$(stat -L -c %d:%i .)" "" "" "" "" "$(stat -L -c %d:%i ok.json)" "$(stat -L -c %d:%i empty.json)" "$(stat -L -c %d:%i utf.json)")"
+ln -s nowhere-read dangle-read.json; run 1000 100000 dangle-read.json
+check "a link that leads nowhere: 4, not a missing file" "r[0]==['4','','']"
 run 9 100000 utf.json
 check "the cap counts bytes, not characters (13 bytes, 9 characters)" "r==[['5','','']]"
 run 1000 1000 part1.json part2.json part3.json part4.json
@@ -152,6 +156,10 @@ is "...its folder missing too (-): its folder made first" "$rc,$(cat new2/deep/m
 mkdir m1 m2; ln -sfn m1 mfold; r=$(rdm mfold/x.txt); ln -sfn m2 mfold
 swap 'x' mfold/x.txt "$r" >/dev/null; rc=$?
 is "...missing from a folder link re-pointed since: 10, nothing made" "$rc,$(ls -A m1 m2 | grep -c x.txt)" "10,0"
+mkdir new3; swap 'x' new3/f.txt - >/dev/null; rc=$?
+is "...read with its folder missing too (-), a folder made there since: 10, nothing made" "$rc,$(ls -A new3 | wc -l)" "10,0"
+mkdir real4; ln -s real4 new4; swap 'x' new4/f.txt - >/dev/null; rc=$?
+is "...the same with a folder link put there since: 10, nothing made through it" "$rc,$(ls -A real4 | wc -l)" "10,0"
 ln -s nowhere dangling.txt; swap 'x' dangling.txt - >/dev/null; rc=$?
 is "...a link that leads nowhere: 3, nothing made through it" "$rc,$([ -e nowhere ] && echo made || echo none)" "3,none"
 # A save landing between the read and the exchange comes back out and is

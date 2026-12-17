@@ -654,15 +654,26 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   saved) and a save asked for while one runs go at once or right after it
   (Cody, 2026-12-17: every save keeps a version beside the file, and one
   per slider stop was "asking for trouble"; tests shorten the waits with
-  `TRACERY_SAVE_QUIET_MS` and `TRACERY_PANEL_SAVE_QUIET_MS`). Memory
-  shows the file as read with the waiting changes on top, worked out from
-  the file's own text at every read (a hand edit in between is kept); a
-  read that finds another file than the one shown drops them, as a save's
-  own read does. Changes still waiting when the service goes (a plugin
-  reload: Omarchy remakes every service when any plugin folder changes)
-  go to the next copy through `Registry.js` as plain descriptions with the
-  file they were meant for, taken only within 15 s; a shell restart or a
-  crash loses them (said in the README). A save takes every change
+  `TRACERY_SAVE_QUIET_MS` and `TRACERY_PANEL_SAVE_QUIET_MS`). No change
+  is taken before the first read of the file. Memory shows the file as
+  read with the waiting changes on top, worked out from the file's own
+  text at every read; a read that finds another file than the one shown,
+  or the same file changed on disk (by hand, another program: a waiting
+  whole apps list or look would undo that edit), drops them and says so.
+  A read asked for before a save began and answering after it ended is
+  from before it, and isn't taken (`saveGen`). Changes still waiting when
+  the service goes (a plugin reload: Omarchy remakes every service when
+  any plugin folder changes, closing the panel first, which starts a save
+  in the same call) go to the next copy through `Registry.js` as plain
+  descriptions, those the save going on had taken first, with the file
+  and the text they were made over, taken only within 15 s; with the
+  text a save was swapping in (`landing`), so a first read finding
+  exactly that text is that save, not another file (the same for a save
+  stopped by its deadline). A shell restart, a crash, or Tracery turned
+  off loses them (said in the README). A change refused at its save
+  after its asker could see it (a command's, a key's, the panel's once
+  closed) is notified once a burst, in Tracery's own words; the
+  "settings file has a problem" notice is for a file with a problem only. A save takes every change
   waiting, looks too: one save, one kept version. It reads the file afresh
   with its md5, applies each change to what it read, in order (a refused
   one gets its own "not saved"; a missing file starts from {}; one with
@@ -753,13 +764,17 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   follows the file, not its path (platform facts), and without that it
   never hears looknfeel.lua changed. The temp file's path
   is printed first (tagged with the run's nonce), and from the exchange
-  on it's removed only where its md5 shows Tracery's own text: never by
-  the clean-up, which also runs when `timeout` stops the script; when it's
-  left, the script's last line says what it holds (`<nonce> out
+  on it's never removed (renamed to a kept name, or left under its
+  temporary name should that rename fail), not by the clean-up either,
+  which also runs when `timeout` stops the script; when it's left, the
+  script's last line says what it holds (`<nonce> out
   read|new|other <path>`, so the shell never reads it; a run stopped by
   its deadline may not say: "a file Tracery couldn't check"). A missing
   file (the menu file) is made only if it's still missing (`ln -T` of the
-  temp file), its folder first. The service then decides from the disk
+  temp file), its folder first when that was missing too and still is (a
+  folder made or linked there since: another file, 10), and the name
+  must then lead to what was made. A link leading nowhere is read as "not
+  a regular file" (4), never as a missing file. The service then decides from the disk
   (the line's state read again, and what the temp file holds), the exit
   code only giving the reason. Without an atomic exchange (an mv before
   coreutils 9.5, a filesystem refusing it), or a file Tracery can't write
