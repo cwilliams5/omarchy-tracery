@@ -332,3 +332,12 @@ test("over the cap: a save that would make the file bigger than Tracery reads ba
   assert.strictEqual(read.readable, true)
   assert.strictEqual(S.overCap(S.serialize(read.data), cap), true, "pretty-printed, it's over")
 })
+
+test("a lone surrogate in a value Tracery doesn't know goes back as its escape, not U+FFFD (the user's value unchanged)", () => {
+  const read = S.read('{"_x": "a\\ud800b", "_y": "\\ud83d\\ude00", "motion": {"moves": "spring"}}', null)
+  const text = S.serialize(read.data)
+  assert.match(text, /"_x": "a\\ud800b"/)
+  assert.match(text, /"_y": "😀"/)
+  assert.deepStrictEqual(JSON.parse(text)._x, "a\ud800b")
+  assert.strictEqual(S.byteLength(text), Buffer.byteLength(text, "utf8"))
+})

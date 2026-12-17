@@ -3,20 +3,24 @@
 For an agent (or the maintainer, months later) picking this up with no memory
 of how it was built. Read this first. Then read `docs/PLAN.md` (what's still
 open, decisions not to reopen, findings accepted on purpose; the full
-development record is that file at v1.0.1, `git show v1.0.1:docs/PLAN.md`), `README.md` (what users see), `branding/BRANDING.md` (the name,
+development record is that file at v1.0.1, `git show v1.0.1:docs/PLAN.md`,
+then at v1.0.5 and v1.1.0), `README.md` (what users see), `branding/BRANDING.md` (the name,
 logo and palette) and `docs/research/` (the prototype and the glow findings).
 The reasons below matter as much as the rules.
 
 This file becomes public with the repo: no personal details, nothing about
 Cody's work setup.
 
-## Status (2026-12-16)
+## Status (2026-12-17)
 
 1.1.0 released 2026-12-16 (wobbly windows, motion blur, Omarchy 4.6.1 /
 Hyprland 0.57.2, every file through a bounded read and every write through
-a helper, the displaced-file slot), after strict review 13 and marketplace
-prediction 7 (PLAN) and a full mutation run (every mutant killed). Its
-marketplace verification is in PLAN, "Open". Before it:
+a helper), after strict review 13 and marketplace
+prediction 7 (PLAN at v1.1.0) and a full mutation run (every mutant
+killed). Its marketplace verification (#18687) found one Medium; 1.1.1
+answers it, with every save bound to the file it read, nothing deleted
+after an exchange and tracery.json's saves batched (PLAN, "Open").
+Before it:
 Public since 2026-12-02 (1.0.0); 1.0.1 (2026-12-03) carries the
 marketplace review's fixes and sealed tests; 1.0.2 (2026-12-04) its
 second round and three pre-reviews' worth more, 1.0.3 (2026-12-04) its
@@ -639,25 +643,61 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   callback, the service's `answered(what, answer, from)` signal (the
   panel's message line; never a callback into the panel, which Omarchy
   destroys when it's hidden), and `lastChange` in `status` (with `busy`).
-  **tracery.json's saves are a queue** (Transom's): a change shows in
-  memory at once and is queued (at most 100); a save takes every plain
-  change waiting (a look is a save of its own), reads the file afresh
+  **tracery.json's saves are a queue** (Transom's), **batched**: a change
+  shows in memory, and reaches Hyprland, at once, and is queued (at most
+  100); the file is written when the panel closes (the panel says when it
+  opens and closes: `panelShown`, `panelHidden`; Omarchy calls `close()`
+  on every hide, and its destruction is a backstop), or 2 minutes after
+  the last change while it stays open, and for a change from anywhere else
+  (the dropdown, a command, a key that cycles looks) 5 s after the last
+  one; 50 waiting, `icon show`/`hide` (show puts the widget back only once
+  saved) and a save asked for while one runs go at once or right after it
+  (Cody, 2026-12-17: every save keeps a version beside the file, and one
+  per slider stop was "asking for trouble"; tests shorten the waits with
+  `TRACERY_SAVE_QUIET_MS` and `TRACERY_PANEL_SAVE_QUIET_MS`). Memory
+  shows the file as read with the waiting changes on top, worked out from
+  the file's own text at every read (a hand edit in between is kept); a
+  read that finds another file than the one shown drops them, as a save's
+  own read does. Changes still waiting when the service goes (a plugin
+  reload: Omarchy remakes every service when any plugin folder changes)
+  go to the next copy through `Registry.js` as plain descriptions with the
+  file they were meant for, taken only within 15 s; a shell restart or a
+  crash loses them (said in the README). A save takes every change
+  waiting, looks too: one save, one kept version. It reads the file afresh
   with its md5, applies each change to what it read, in order (a refused
   one gets its own "not saved"; a missing file starts from {}; one with
   a problem is never written: memory takes what was read; nor one that
   can't go back byte for byte: bytes that aren't UTF-8), refuses a
   text past 256 KB (pretty-printing can grow a compact file past what's
   read back), and swaps it in with `tracery-write swap --private` (0600:
-  it lists app classes). A save that met another program's (5, 7, 8) is
-  read again and the same changes applied once more; no atomic exchange
+  it lists app classes). **A change goes only into the file the settings
+  shown came from** (`settingsFile`: the identity of the read the panel
+  shows, `<device>:<inode>`, or `-@<device>:<inode>` of the folder a
+  missing file was missing from): a save whose own read finds another file
+  (a link re-pointed, the file replaced, made or removed since) drops
+  every change waiting and shows that file; the next change is the
+  user's. So does the writer's 10 (another file at the name, even with
+  the same bytes), which is never retried (the marketplace's reviewer,
+  #18670 on Overherd: a change replayed onto a replacement file). A save
+  that met another program's in the same file (5, 8) is read again and
+  the same changes applied once more (that read, too, must be the file
+  shown); 7 (two other saves met it) isn't retried; no atomic exchange
   (4, 9) means no save; a write that didn't land is "couldn't be saved".
+  After a save the file shown is the one the writer made (it prints its
+  identity), so a copy put there since (the same bytes in another file)
+  drops the changes queued behind it.
   Any failure puts memory back to the disk and is said until a save
-  works. A look over settings of one's own copies them first (`put`, the
-  file as read for the save), and the look waits for the copy. **The
+  works. A look over settings of one's own copies them first (`put`: the
+  settings just before the look, the file as read when nothing in the
+  save came before it; the last such look in a save fills the one slot),
+  and the save waits for the copy; when it can't be made, that look isn't
+  worn and the rest of the save goes on. **The
   line and the menu row are one job each** (`readJob` to `jobJudged`, one
   at a time for each file), the same steps for the panel's buttons and
   for Tracery's own update of an earlier release's line: read (with its
-  md5), check it writes back byte for byte (`roundTrips`: its UTF-8 size
+  md5 and identity; a press whose read finds another file than the one the
+  panel showed, `lineFile` / `menuFile`, does nothing and shows that file:
+  the next press is the user's), check it writes back byte for byte (`roundTrips`: its UTF-8 size
   is the file's, no U+FFFD, no \001, no byte-order mark), edit, refuse a
   text past 1 MB, a backup first (`put`; none, no change), for the
   panel's line look.lua first (the look for the line as it will be),
@@ -691,20 +731,27 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   with `sync -d`, which an exchange doesn't do), then
   `mv -T --no-copy --exchange` (renameat2 `RENAME_EXCHANGE`) swaps them
   atomically and what came out is compared with what Tracery read; a
-  save that landed in between is exchanged back in. A clean exchange's
-  displaced file (the file as Tracery read it) is kept, never deleted:
-  renamed, the same file, into the state folder's `displaced/` as
-  `<name>.<md5 of what it held>` (`--keep`), so a program that opened it
-  before the swap and writes after it writes into the kept copy (the
-  marketplace's reviewer asked another plugin for exactly this, #18277).
-  At the file's next clean swap a slot still holding what its name says
-  is removed, and one that changed is a late save: renamed
-  `<name>.late-<time>`, kept for good, said once (`lateSaves` in
-  `status`). No checked state folder, or one on another filesystem than
-  the file (a rename can't cross it): removed, as before. The kept file is
-  then opened for writing and closed, no byte written: Hyprland's config
-  watcher follows the file, not its path (platform facts), and without
-  that it never hears looknfeel.lua changed. The temp file's path
+  save that landed in between is exchanged back in. **Only into the file
+  read:** the read gives the file's identity (tracery-read, before and
+  after it reads), the writer resolves every link on the way (the file's
+  own and its folders'), and a name that no longer leads to that file (a
+  link re-pointed, even to the same bytes, the file replaced, removed or
+  turned into a folder, a pipe or a link; read missing and there now; a
+  missing file's folder re-pointed) is another file: 10, before the
+  exchange or after it (then put back). **From the exchange on nothing is
+  ever deleted** (the marketplace's reviewer, #18687, then #18670 on
+  Overherd): every version the name no longer holds, the one a clean
+  exchange displaced and Tracery's own text put back out, may still be
+  written through a descriptor opened while it was in place (an editor
+  saving in place), so it's kept beside the file (renamed, the same file,
+  in its own folder, so on its own filesystem: the rename can't fail for
+  that) as `.<name>.kept-<date>-<time>-<random>`, never pruned: the user
+  removes them (the README's `rm` line; Cody, 2026-12-17). The only
+  deletions are of the temporary file before any exchange
+  (`tests/static.test.js` checks every one). A kept file is then opened
+  for writing and closed, no byte written: Hyprland's config watcher
+  follows the file, not its path (platform facts), and without that it
+  never hears looknfeel.lua changed. The temp file's path
   is printed first (tagged with the run's nonce), and from the exchange
   on it's removed only where its md5 shows Tracery's own text: never by
   the clean-up, which also runs when `timeout` stops the script; when it's
@@ -740,8 +787,9 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   manifest's as none (it says to restart, and changes nothing). The
   helpers in `bin/` are the new ones meanwhile: a later release keeps them
   taking the arguments and environment the release before gave.
-- **Notices said once** are remembered in `Registry.js` (a `.pragma
-  library`, one per shell), not in the service: Omarchy remakes every
+- **Notices said once** (and changes not yet saved, above) are
+  remembered in `Registry.js` (a `.pragma library`, one per shell), not in
+  the service: Omarchy remakes every
   plugin's service whenever any plugin folder changes, and a notice kept
   per copy was said again each time. One that didn't get through (the
   runner dropped it, or notify-send failed) is forgotten again, so it's
@@ -835,10 +883,9 @@ Omarchy facts behind each answer; follow its `optional-widget.md` and
   path at all: measured), and after a change it missed (a replaced
   symlink); the panel's opening reads looknfeel.lua, the menu file and
   shell.json again.
-- **The state folder** (`~/.local/state/tracery/`: `displaced/`, the
-  files clean swaps replaced; `backups/`, copies of
+- **The state folder** (`~/.local/state/tracery/`: `backups/`, copies of
   the user's files) is made private (0700) at start and checked: a real
-  folder (not a link), owned by the user, 0700, `backups/` and `displaced/` too; its
+  folder (not a link), owned by the user, 0700, `backups/` too; its
   parent resolved (links followed: a dotfile setup may link it), then
   each folder from it up to the home folder (or `/`, for one outside it)
   the user's own or root's and never writable by every account (sticky
@@ -1027,6 +1074,12 @@ Qt 6.12.1, 2026-12-14; first written for Omarchy 4.5.0-3 and Hyprland
   blocking socket, so a request of exactly k * 1023 bytes blocked its main
   loop until the client gave up. 0.57 rewrote the socket and it no longer
   blocks. Tracery's request is a `dofile` of about 100 bytes either way.
+- **hyprctl's exit code** (`hyprctl/src/main.cpp`): 0 for a whole reply,
+  7 when Hyprland's reply starts `error:`, others when the request failed
+  (6 a read that failed). Tracery takes an answer only from a run that
+  ended so (0 with "ok", 7 with "error: ..."): one that printed and then
+  failed or ran out of time is a failed run (the marketplace's reviewer,
+  #18065). Its test stand-ins exit 7 on an error reply too.
 - **Any `eval` or `repl` empties `hyprctl configerrors`**
   (`ConfigManager::eval` clears `m_errors`; verified in nested Hyprland
   2026-11-25). The red error bar is drawn once at load and stays, but a
@@ -1139,7 +1192,7 @@ Qt 6.12.1, 2026-12-14; first written for Omarchy 4.5.0-3 and Hyprland
   file itself for `IN_CLOSE_WRITE` (and the `IN_IGNORED` inotify sends
   when the watched file is deleted), its path again after each reload. A
   save that replaces the file by rename is heard only because the old
-  file is deleted: one that keeps the old file (Tracery's `displaced/`)
+  file is deleted: one that keeps the old file (Tracery's kept versions)
   must give it a close-after-write, or Hyprland doesn't reload (found by
   the nested suite, 2026-12-15).
 - **`stat -c %F` is translated** (`LANGUAGE=de` prints "Verzeichnis"):

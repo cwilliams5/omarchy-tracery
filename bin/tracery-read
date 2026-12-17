@@ -11,13 +11,18 @@
 #   3  missing        4  not a regular file (a FIFO, socket, device, folder,
 #   5  over <cap>        or a link to one)
 #   6  unreadable     7  not read: the batch passed <total> bytes
-# <info> and <bytes> are empty unless the code is 0. Then <info> is the
-# file's size in bytes and, with --digest, a space and the md5 of what was
-# read: a save hands it to tracery-write, which swaps the new text in only
-# if the file still holds exactly that.
+# <bytes> is empty unless the code is 0. Then <info> is the file's size in
+# bytes, with --digest a space and the md5 of what was read, then a space
+# and the file's identity (<device>:<inode>, the file a link leads to): a
+# save hands both to tracery-write, which swaps the new text in only into
+# that very file, and only if it still holds exactly that. For 3 (missing),
+# <info> is the identity of the folder it's missing from (links resolved;
+# empty when that folder is missing too): a save makes it only there.
 #
 # What the shell parses is exactly what was read here, under these limits:
-# nothing reopens the file. Opened non-blocking, so a FIFO swapped in after
+# nothing reopens the file. The identity is the file's before and after the
+# read: one that changed (the file replaced, a link re-pointed meanwhile)
+# fails the read (4), so the bytes are that file's. Opened non-blocking, so a FIFO swapped in after
 # the check can't hold the batch up. Bash drops NUL bytes from a
 # substitution, which would shrink the count (a file over the cap read as
 # within it) and change the text: each NUL becomes \001 first, so the count
@@ -37,15 +42,19 @@ cap=${1:-}; total=${2:-}
 shift 2
 (( $# <= 256 )) || { echo "tracery-read: at most 256 files" >&2; exit 2; }
 used=0 over=0
+identity() { stat -L -c '%d:%i' -- "$1" 2>/dev/null; }
 for f in "$@"; do
-  code=0 x="" info=""
+  code=0 x="" info="" id=""
   if (( over )); then code=7
-  elif [[ ! -e $f ]]; then code=3
+  elif [[ ! -e $f ]]; then
+    code=3
+    d=$(readlink -e -- "$(dirname -- "$f")" 2>/dev/null) && info=$(identity "$d")
   elif [[ ! -f $f ]]; then code=4
+  elif ! id=$(identity "$f"); then code=6
   elif ! x=$(dd if="$f" bs=$((cap + 1)) count=1 iflag=nonblock,fullblock status=none 2>/dev/null | tr '\000' '\001' && printf x); then code=6 x=""
   else
     x=${x%x}
-    if [[ ! -f $f ]]; then code=4 x=""                 # replaced while being read
+    if [[ ! -f $f || $(identity "$f") != "$id" ]]; then code=4 x=""   # replaced while being read
     elif (( ${#x} > cap )); then code=5 x=""
     elif (( used + ${#x} > total )); then code=7 x="" over=1
     else
@@ -54,6 +63,7 @@ for f in "$@"; do
       if [[ -n $digest ]]; then
         if sum=$(printf %s "$x" | md5sum); then info="$info ${sum:0:32}"; else code=6 x="" info=""; fi
       fi
+      [[ $code == 0 ]] && info="$info $id"
     fi
   fi
   printf '%s\0%s\0%s\0' "$code" "$info" "$x"

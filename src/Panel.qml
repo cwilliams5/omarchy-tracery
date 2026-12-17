@@ -82,6 +82,9 @@ Item {
   function open(payloadJson) {
     root.opened = true
     root.message = ""
+    // The service saves the panel's changes when it closes (saves are
+    // batched: each one keeps the version it replaced beside the file).
+    if (root.api) root.api.panelShown()
     // looknfeel.lua and the menu file read again; a state folder refused
     // before is checked again, so one put right meanwhile takes a backup at
     // the first press.
@@ -97,7 +100,11 @@ Item {
   function close() {
     root.flush()
     root.opened = false
+    if (root.api) root.api.panelHidden()
   }
+  // Omarchy calls close() before it destroys a hidden panel; if it ever
+  // doesn't, the changes are still saved.
+  Component.onDestruction: if (root.opened) root.close()
 
   function dismiss() {
     var id = (root.manifest && root.manifest.id) || "io.github.cwilliams5.tracery"

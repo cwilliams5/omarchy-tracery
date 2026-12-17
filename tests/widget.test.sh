@@ -168,6 +168,7 @@ unset HYPRLAND_INSTANCE_SIGNATURE
 [ -e "$home/.config/omarchy/current" ] && ln -s "$(readlink -f "$home/.config/omarchy/current")" "$home/xdg-config/omarchy/current"
 env -u WAYLAND_DISPLAY -u DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE -u QT_QPA_PLATFORMTHEME DBUS_SESSION_BUS_ADDRESS="$SEALED_BUS" HOME="$home" XDG_CONFIG_HOME="$home/xdg-config" XDG_STATE_HOME="$home/.local/state" \
   XDG_CACHE_HOME="$home/.cache" XDG_DATA_HOME="$home/.local/share" XDG_RUNTIME_DIR="$dir/run" TRACERY_TAKEOVER_CHECKS=0 \
+  TRACERY_SAVE_QUIET_MS=0 TRACERY_PANEL_SAVE_QUIET_MS=0 \
   QT_QPA_PLATFORM=offscreen qs -p "$dir/cfg" > "$dir/log.txt" 2>&1 &
 qs_pid=$!
 

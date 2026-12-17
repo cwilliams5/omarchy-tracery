@@ -726,8 +726,8 @@
   {
     "name": "settings-writes-async",
     "file": "src/Service.qml",
-    "find": "    if (!root.saveBusy) root.startSave()\n    return \"saving\"",
-    "replace": "    root.startSave()\n    return \"saving\"",
+    "find": "    if (root.saveBusy) root.saveAgain = true\n    else root.startSave()",
+    "replace": "    root.startSave()",
     "why": "two saves run at once: the second's read can come before the first's write, and the queue loses changes (one save at a time)"
   },
   {
@@ -831,8 +831,8 @@
   {
     "name": "r7-backup-before-look-skipped",
     "file": "src/Service.qml",
-    "find": "    if (!own || !c.edit(data).ok) {",
-    "replace": "    if (true) {",
+    "find": "      if (taken[i].look && Looks.ownSettings(next)) {",
+    "replace": "      if (false) {",
     "why": "R7-F1: a look wipes hand-tuned settings with no copy anywhere"
   },
   {
@@ -943,8 +943,8 @@
   {
     "name": "r8-copy-failure-ignored",
     "file": "src/Service.qml",
-    "find": "      if (code === 0) {\n        root.saveEdit(run, data)\n        return\n      }",
-    "replace": "      if (true) {\n        root.saveEdit(run, data)\n        return\n      }",
+    "find": "        if (code === 0) {\n          root.saveWrite(run, plan)\n          return\n        }",
+    "replace": "        if (true) {\n          root.saveWrite(run, plan)\n          return\n        }",
     "why": "R8-F-M2: a look is worn though the copy of one's own settings failed"
   },
   {
@@ -1055,8 +1055,8 @@
   {
     "name": "dr-count-not-carried",
     "file": "src/Generator.js",
-    "find": "    if old then events = tonumber((old:read(\\\"l\\\") or \\\"\\\"):match(\\\"^%S+ %S+ %d+ (%d+) \\\")) or 0 old:close() end",
-    "replace": "    if old then events = 0 old:close() end",
+    "find": "  \"    if old then events = tonumber(((old:read(4096) or \\\"\\\"):match(\\\"^[^\\\\n]*\\\") or \\\"\\\"):match(\\\"^%S+ %S+ %d+ (%d+) \\\")) or 0 old:close() end\"",
+    "replace": "  \"    if old then events = 0 old:close() end\"",
     "why": "the count starts again at every load and eval: a load's event can look already taken, and the line's look is applied again"
   },
   {
@@ -1266,8 +1266,8 @@
   {
     "name": "r11b-owncopy-not-private-allowed",
     "file": "src/Service.qml",
-    "find": "    if (refused === \"\" && !root.statePrivate) {",
-    "replace": "    if (false) {",
+    "find": "    if (!root.statePrivate) {\n      root.recheckStateFolder()\n      return \"not saved: your own settings would be copied first",
+    "replace": "    if (false) {\n      root.recheckStateFolder()\n      return \"not saved: your own settings would be copied first",
     "why": "a look copies one's own settings into a state folder that couldn't be made private"
   },
   {
@@ -1462,8 +1462,8 @@
   {
     "name": "r15-unverified-line",
     "file": "bin/tracery-write",
-    "find": "  head -c \"$3\" > \"$t\" && [ \"$(sum \"$t\")\" = \"$4\" ] && chmod \"$ref\" -- \"$t\" || exit 3",
-    "replace": "  head -c \"$3\" > \"$t\"; chmod \"$ref\" -- \"$t\" || exit 3",
+    "find": "  head -c \"$bytes\" > \"$t\" && [ \"$(sum \"$t\")\" = \"$new\" ] && chmod \"$ref\" -- \"$t\" || exit 3",
+    "replace": "  head -c \"$bytes\" > \"$t\"; chmod \"$ref\" -- \"$t\" || exit 3",
     "why": "a swap's new text written short (a full disk) is swapped in: line or menu add, or a save, answers done on a cut file"
   },
   {
@@ -1518,8 +1518,8 @@
   {
     "name": "r15-state-checked-once-owncopy",
     "file": "src/Service.qml",
-    "find": "      if (code === 3 || code === 4) {\n        console.warn(\"tracery: \" + root.stateDir + \" changed since it was checked; checking it again\")\n        root.recheckStateFolder()\n        c.answerText",
-    "replace": "      if (code === 3 || code === 4) {\n        c.answerText",
+    "find": "          console.warn(\"tracery: \" + root.stateDir + \" changed since it was checked; checking it again\")\n          root.recheckStateFolder()\n          why = \"not saved: Tracery's folder",
+    "replace": "          why = \"not saved: Tracery's folder",
     "why": "a look whose copy found the state folder gone doesn't have it checked again: it stays gone until another press"
   },
   {
@@ -1770,21 +1770,21 @@
   {
     "name": "r20-swap-no-compare",
     "file": "bin/tracery-write",
-    "find": "  [ \"$(sum \"$t\")\" = \"$2\" ] && { displaced \"$t\"; exit 0; }",
-    "replace": "  displaced \"$t\"; exit 0",
+    "find": "    [ \"$(sum \"$t\")\" = \"$rd\" ] && { keep \"$t\" read; printf '%s made %s\\n' \"$nonce\" \"$made\"; exit 0; }",
+    "replace": "    { keep \"$t\" read; printf '%s made %s\\n' \"$nonce\" \"$made\"; exit 0; }",
     "why": "the swap doesn't check what came out: a save landing between Tracery's read and the swap is lost"
   },
   {
     "name": "r20-swap-no-putback",
     "file": "bin/tracery-write",
-    "find": "  mv -T --no-copy --exchange -- \"$t\" \"$f\" || exit 6",
-    "replace": "  exit 6",
+    "find": "  mv -T --no-copy --exchange -- \"$t\" \"$target\" || { keep \"$t\" other; printf '%s made %s\\n' \"$nonce\" \"$made\"; exit 6; }",
+    "replace": "  { keep \"$t\" other; exit 6; }",
     "why": "a save that landed before the swap is detected but not put back: it's lost"
   },
   {
     "name": "r20-swap-ignores-readonly",
     "file": "bin/tracery-write",
-    "find": " && [ -w \"$f\" ] || exit 3",
+    "find": " && [ -w \"$target\" ] || exit 3",
     "replace": " || exit 3",
     "why": "the swap replaces a looknfeel.lua the user made read-only"
   },
@@ -1798,15 +1798,15 @@
   {
     "name": "r21-rollback-unverified",
     "file": "bin/tracery-write",
-    "find": "  [ \"$(sum \"$t\")\" = \"$4\" ] && { rm -f -- \"$t\"; exit 5; }",
-    "replace": "  rm -f -- \"$t\"; exit 5",
+    "find": "  [ -f \"$t\" ] && [ ! -L \"$t\" ] && [ \"$(sum \"$t\")\" = \"$new\" ] && { keep \"$t\" new; exit \"$why\"; }",
+    "replace": "  { keep \"$t\" new; exit \"$why\"; }",
     "why": "what the swap-back moved out isn't checked: a second save landing then is deleted, and the first said put back"
   },
   {
     "name": "r21-displaced-deleted",
     "file": "bin/tracery-write",
-    "find": "  keep=1; mv -T --no-copy --exchange -- \"$t\" \"$f\" || { rm -f -- \"$t\"; exit 9; }",
-    "replace": "  mv -T --no-copy --exchange -- \"$t\" \"$f\" || { rm -f -- \"$t\"; exit 9; }; keep=1",
+    "find": "  keep=1; mv -T --no-copy --exchange -- \"$t\" \"$target\" || {",
+    "replace": "  mv -T --no-copy --exchange -- \"$t\" \"$target\" || {",
     "why": "the clean-up can still delete what the exchange moved out (the script stopped right after it, as timeout's TERM)"
   },
   {
@@ -1833,16 +1833,9 @@
   {
     "name": "r22-no-precheck",
     "file": "bin/tracery-write",
-    "find": "  [ \"$(sum \"$f\")\" = \"$2\" ] || exit 8",
+    "find": "  [ \"$(sum \"$target\")\" = \"$rd\" ] || exit 8",
     "replace": "  :",
     "why": "the file isn't checked against what Tracery read before the temp file and the exchange"
-  },
-  {
-    "name": "r22-kept-misread",
-    "file": "src/Service.qml",
-    "find": "    return kept.held === \"read\" ? \"; the file as it was before is left in \" + kept.path",
-    "replace": "    return kept.held === \"read\" && false ? \"; the file as it was before is left in \" + kept.path",
-    "why": "what's left in the temp file is misreported (the file as it was, said to be someone else's save)"
   },
   {
     "name": "r22-bom-unchecked",
@@ -2001,8 +1994,8 @@
   {
     "name": "r26-log-values",
     "file": "src/Service.qml",
-    "find": "    }, { what: \"set \" + given.map(function(c) { return String(c[0]) }).join(\", \"), from: from, done: done })",
-    "replace": "    }, { what: \"set \" + given.map(function(c) { return String(c[0]) + \" = \" + JSON.stringify(c[1]) }).join(\", \"), from: from, done: done })",
+    "find": "{ what: \"set \" + given.map(function(c) { return String(c[0]) }).join(\", \"), from: from, done: done, now: now === true, desc: { set: given } })",
+    "replace": "{ what: \"set \" + given.map(function(c) { return String(c[0]) + \" = \" + JSON.stringify(c[1]) }).join(\", \"), from: from, done: done, now: now === true, desc: { set: given } })",
     "why": "saved values (an app's class) reach the journal"
   },
   {
@@ -2050,22 +2043,22 @@
   {
     "name": "r27-settings-not-private",
     "file": "src/Service.qml",
-    "find": "    writer.swap(root.settingsPath, run.digest, text, run.nonce, root.settingsCap, true, root.displacedDir, function(code, out) {",
-    "replace": "    writer.swap(root.settingsPath, run.digest, text, run.nonce, root.settingsCap, false, root.displacedDir, function(code, out) {",
+    "find": "    writer.swap(root.settingsPath, run.read, text, run.nonce, root.settingsCap, true, function(code, out) {",
+    "replace": "    writer.swap(root.settingsPath, run.read, text, run.nonce, root.settingsCap, false, function(code, out) {",
     "why": "tracery.json keeps whatever mode it had (it lists app classes)"
   },
   {
     "name": "r27-swap-private-ignored",
     "file": "bin/tracery-write",
-    "find": "  ref=--reference=$f; [ -n \"$private\" ] && ref=600",
-    "replace": "  ref=--reference=$f",
+    "find": "  ref=--reference=$target; [ -n \"$private\" ] && ref=600",
+    "replace": "  ref=--reference=$target",
     "why": "swap --private doesn't make the file owner-only"
   },
   {
     "name": "r27-missing-made-over",
     "file": "bin/tracery-write",
-    "find": "    ln -T -- \"$t\" \"$1\" 2>/dev/null && exit 0",
-    "replace": "    mv -f -T -- \"$t\" \"$1\" 2>/dev/null && exit 0",
+    "find": "    if ln -T -- \"$t\" \"$target\" 2>/dev/null; then",
+    "replace": "    if mv -f -T -- \"$t\" \"$target\" 2>/dev/null; then",
     "why": "a file that was missing is made even if another program made it meanwhile: its save is lost"
   },
   {
@@ -2085,7 +2078,7 @@
   {
     "name": "r27-kept-misjudged",
     "file": "bin/tracery-write",
-    "find": "[ \"$s\" = \"$2\" ] && w=read;",
+    "find": "[ \"$s\" = \"$rd\" ] && w=read;",
     "replace": "",
     "why": "the file as it was, left in the temp file by a stopped swap, is said to be someone else's save"
   },
@@ -2113,7 +2106,7 @@
   {
     "name": "r27-change-not-retried",
     "file": "src/Service.qml",
-    "find": "    if ((code === 5 || code === 7 || code === 8) && !root.changeRetried) {",
+    "find": "    if ((code === 5 || code === 8) && !root.changeRetried) {",
     "replace": "    if (false) {",
     "why": "a change that met another program's save isn't made again on top of it"
   },
@@ -2239,8 +2232,8 @@
   {
     "name": "r27-dropdown-notice",
     "file": "src/Service.qml",
-    "find": "    var c = { what: \"look \" + id, from: from, look: true, notice: from === \"dropdown\" }",
-    "replace": "    var c = { what: \"look \" + id, from: from, look: true, notice: false }",
+    "find": "    var c = { what: \"look \" + id, from: from, look: true, notice: from === \"dropdown\", desc: { look: String(id) } }",
+    "replace": "    var c = { what: \"look \" + id, from: from, look: true, notice: false, desc: { look: String(id) } }",
     "why": "a look the dropdown asked for, refused, is never said"
   },
   {
@@ -2281,8 +2274,8 @@
   {
     "name": "r28-refused-temp-left",
     "file": "bin/tracery-write",
-    "find": "|| { rm -f -- \"$t\"; exit 9; }",
-    "replace": "|| { exit 9; }",
+    "find": "|| { rm -f -- \"$t\"; [ -e \"$target\" ] || exit 10; exit 9; }",
+    "replace": "|| { [ -e \"$target\" ] || exit 10; exit 9; }",
     "why": "an exchange the filesystem refused leaves Tracery's temp file beside the user's"
   },
   {
@@ -2344,22 +2337,22 @@
   {
     "name": "r28-save-retry-skips-8",
     "file": "src/Service.qml",
-    "find": "if ((code === 5 || code === 7 || code === 8) && !root.changeRetried) {",
-    "replace": "if ((code === 5 || code === 7) && !root.changeRetried) {",
+    "find": "if ((code === 5 || code === 8) && !root.changeRetried) {",
+    "replace": "if ((code === 5) && !root.changeRetried) {",
     "why": "a save that met another program's before the check is refused instead of applied on top"
   },
   {
     "name": "r28-deadline-kept-not-unknown",
     "file": "src/Service.qml",
-    "find": "    if (path !== \"\" && held === \"\" && code === -1) held = \"unknown\"\n",
+    "find": "    else if (ours(tmp) && code === -1 && !found.read && !found[\"new\"]) { held = \"unknown\"; path = tmp }\n",
     "replace": "",
     "why": "a file left by a save stopped by its deadline is never said"
   },
   {
     "name": "r28-no-read-after-save",
     "file": "src/Service.qml",
-    "find": "    if (root.saveQueue.length > 0) root.startSave()\n    else root.readSettings()",
-    "replace": "    if (root.saveQueue.length > 0) root.startSave()",
+    "find": "    else {\n      root.saveAgain = false\n      root.readSettings()\n    }",
+    "replace": "    else {\n      root.saveAgain = false\n    }",
     "why": "an edit landing while a save finishes is never read"
   },
   {
@@ -2447,53 +2440,242 @@
     "why": "a window floating while a shadow check runs is never checked"
   },
   {
-    "name": "r29-displaced-deleted",
+    "name": "r30-displaced-deleted",
     "file": "bin/tracery-write",
-    "find": "[ \"$(sum \"$t\")\" = \"$2\" ] && { displaced \"$t\"; exit 0; }",
-    "replace": "[ \"$(sum \"$t\")\" = \"$2\" ] && { rm -f -- \"$t\"; exit 0; }",
-    "why": "a clean swap deletes the displaced file: a program still writing into it loses that write"
+    "find": "    [ \"$(sum \"$t\")\" = \"$rd\" ] && { keep \"$t\" read; printf",
+    "replace": "    [ \"$(sum \"$t\")\" = \"$rd\" ] && { rm -f -- \"$t\"; printf",
+    "why": "a clean swap deletes the version it replaced: a program still writing into it loses that write (#18687)"
   },
   {
-    "name": "r29-late-slot-removed",
+    "name": "r30-own-text-deleted",
     "file": "bin/tracery-write",
-    "find": "        if [ \"$(sum \"$o\")\" = \"$s\" ]; then rm -f -- \"$o\"",
-    "replace": "        if true; then rm -f -- \"$o\"",
-    "why": "a save that landed in a kept file after its swap is deleted at the next swap"
+    "find": "{ keep \"$t\" new; exit \"$why\"; }",
+    "replace": "{ rm -f -- \"$t\"; exit \"$why\"; }",
+    "why": "Tracery's text, put back out after another program's save, is deleted though an editor may have it open"
   },
   {
-    "name": "r29-keep-any-folder",
+    "name": "r30-kept-unheard",
     "file": "bin/tracery-write",
-    "find": "    if [ -n \"$keepdir\" ] && private_dir \"$keepdir\"; then",
-    "replace": "    if [ -n \"$keepdir\" ]; then",
-    "why": "a displaced file is kept in a folder other accounts can read"
+    "find": "then : >> \"$k\"; else k=$1; fi",
+    "replace": "then :; else k=$1; fi",
+    "why": "with the old file kept, Hyprland's config watcher never hears looknfeel.lua changed and doesn't reload",
+    "nested": true
   },
   {
-    "name": "r29-keep-not-passed",
-    "file": "src/Service.qml",
-    "find": "root.settingsCap, true, root.displacedDir, function(code, out) {",
-    "replace": "root.settingsCap, true, \"\", function(code, out) {",
-    "why": "tracery.json's saves delete the file they replaced"
+    "name": "r30-identity-unchecked",
+    "file": "bin/tracery-write",
+    "find": "  [ \"$(identity \"$target\")\" = \"$rid\" ] || exit 10",
+    "replace": "  :",
+    "why": "a link re-pointed since the read, to a file with the same bytes, is written (#18670)"
   },
   {
-    "name": "r29-late-unsaid",
-    "file": "src/Service.qml",
-    "find": "      root.notify(\"A save to \" + label + \" landed after Tracery's\"",
-    "replace": "      if (false) root.notify(\"A save to \" + label + \" landed after Tracery's\"",
-    "why": "a save that landed after Tracery's swap is kept but never said"
+    "name": "r30-after-identity-unchecked",
+    "file": "bin/tracery-write",
+    "find": "[ \"$(identity \"$t\")\" = \"$rid\" ] && [ \"$(readlink -e -- \"$file\")\" = \"$target\" ]",
+    "replace": "true",
+    "why": "a file replaced between the check and the exchange counts as saved"
   },
   {
-    "name": "r29-displaced-not-made",
+    "name": "r30-missing-folder-unchecked",
+    "file": "bin/tracery-write",
+    "find": "      [ \"$(identity \"$d\")\" = \"$rid\" ] || exit 10",
+    "replace": "      :",
+    "why": "a missing file is made in a folder re-pointed since the read"
+  },
+  {
+    "name": "r30-made-meanwhile-as-5",
+    "file": "bin/tracery-write",
+    "find": "    [ -e \"$file\" ] && exit 10",
+    "replace": "    [ -e \"$file\" ] && exit 5",
+    "why": "a file read missing and there now is taken for the same file edited, and retried onto"
+  },
+  {
+    "name": "r30-reader-id-unchecked",
+    "file": "bin/tracery-read",
+    "find": "    if [[ ! -f $f || $(identity \"$f\") != \"$id\" ]]; then code=4 x=\"\"",
+    "replace": "    if [[ ! -f $f ]]; then code=4 x=\"\"",
+    "why": "a file replaced while being read gives one file's bytes with another's identity"
+  },
+  {
+    "name": "r30-ten-retried",
     "file": "src/Service.qml",
-    "find": "      + \"priv \\\"$d/displaced\\\" || fail \\\"$1/displaced is a link, isn't a folder of yours, or couldn't be made owner-only\\\"; \"\n",
+    "find": "    if (code === 10) {",
+    "replace": "    if (false) {",
+    "why": "a save refused as another file is retried, or said as a failed write"
+  },
+  {
+    "name": "r30-shown-unchecked",
+    "file": "src/Service.qml",
+    "find": "    var file = root.fileOf(r)\n    if (file !== \"\" && root.settingsFile !== \"\" && file !== root.settingsFile) {\n      root.saveRetried = false",
+    "replace": "    var file = root.fileOf(r)\n    if (false) {\n      root.saveRetried = false",
+    "why": "a change is saved into another file than the one the settings shown came from (#18670)"
+  },
+  {
+    "name": "r30-made-not-taken",
+    "file": "src/Service.qml",
+    "find": "      root.settingsFile = kept.made\n",
     "replace": "",
-    "why": "the displaced folder is never made: every clean swap deletes the file it replaced"
+    "why": "after a save the shown file stays the one replaced: a queued change is refused, or a copy taken for the save"
   },
   {
-    "name": "r29-kept-unheard",
-    "file": "bin/tracery-write",
-    "find": "mv -T --no-copy -- \"$1\" \"$keepdir/$b.$rd\" 2>/dev/null && { : >> \"$keepdir/$b.$rd\"; return 0; }",
-    "replace": "mv -T --no-copy -- \"$1\" \"$keepdir/$b.$rd\" 2>/dev/null && { return 0; }",
-    "nested": true,
-    "why": "with the displaced file kept, Hyprland's config watcher never hears that looknfeel.lua changed, and doesn't reload"
+    "name": "r30-line-shown-unchecked",
+    "file": "src/Service.qml",
+    "find": "    if (!job.unasked && shown !== \"\" && file !== \"\" && file !== shown)",
+    "replace": "    if (false)",
+    "why": "a line or menu press is carried out on another file than the one shown"
+  },
+  {
+    "name": "r30-leaves-any-exit",
+    "file": "src/Service.qml",
+    "find": "      root.leaves = exitCode === 0 ? root.parseLeaves(reply) : null",
+    "replace": "      root.leaves = root.parseLeaves(reply)",
+    "why": "Hyprland's leaves taken from a run that failed after printing (#18065)"
+  },
+  {
+    "name": "r30-error-any-exit",
+    "file": "src/Service.qml",
+    "find": "    if (exitCode !== 7 || reply.indexOf(\"error:\") !== 0) {",
+    "replace": "    if (reply.indexOf(\"error:\") !== 0) {",
+    "why": "a run that printed an error and then failed is taken for Hyprland refusing the look (a rollback reload)"
+  },
+  {
+    "name": "r30-shadow-any-exit",
+    "file": "src/Service.qml",
+    "find": "      if (exitCode !== 0 || exitStatus !== 0) return\n      var live",
+    "replace": "      var live",
+    "why": "the shadow is compared with a failed run's output (#18065)"
+  },
+  {
+    "name": "r30-surrogate-raw",
+    "file": "src/Settings.js",
+    "find": "  return escapeLoneSurrogates(JSON.stringify(out, null, 2)) + \"\\n\"",
+    "replace": "  return JSON.stringify(out, null, 2) + \"\\n\"",
+    "why": "a lone surrogate in a kept value goes back as U+FFFD"
+  },
+  {
+    "name": "r30-lua-read-unbounded",
+    "file": "src/Generator.js",
+    "find": "  \"    local comm = f and (f:read(64) or \\\"\\\"):match(\\\"^[^\\\\n]*\\\") or \\\"\\\"\",",
+    "replace": "  \"    local comm = f and f:read(\\\"l\\\") or \\\"\\\"\",",
+    "why": "a read in Hyprland's Lua with no size"
+  },
+  {
+    "name": "r22-kept-misread",
+    "file": "src/Service.qml",
+    "find": "    return kept.held === \"read\" && kept.left ? \"; the file as it was before is left in \" + kept.path",
+    "replace": "    return kept.held === \"read\" && kept.left && false ? \"; the file as it was before is left in \" + kept.path",
+    "why": "a run stopped after the exchange leaves the file as it was under a temporary name, and never says where"
+  },
+  {
+    "name": "r31-saved-at-once",
+    "file": "src/Service.qml",
+    "find": "    if (c.now || root.saveQueue.length >= root.batchMax) root.saveNow()\n    else root.saveSoon()",
+    "replace": "    root.saveNow()",
+    "why": "every change saved at once again: one kept version per slider stop"
+  },
+  {
+    "name": "r31-panel-close-unsaved",
+    "file": "src/Service.qml",
+    "find": "    root.panelOpen = false\n    root.saveNow()",
+    "replace": "    root.panelOpen = false",
+    "why": "closing the panel doesn't save: its changes wait out the long wait"
+  },
+  {
+    "name": "r31-panel-open-ignored",
+    "file": "src/Service.qml",
+    "find": "    saveLater.interval = root.panelOpen ? root.panelSaveQuietMs : root.saveQuietMs",
+    "replace": "    saveLater.interval = root.saveQuietMs",
+    "why": "the panel's changes saved on the short wait while it's open"
+  },
+  {
+    "name": "r31-panel-unannounced",
+    "file": "src/Panel.qml",
+    "find": "    if (root.api) root.api.panelShown()",
+    "replace": "",
+    "why": "the panel never says it's open"
+  },
+  {
+    "name": "r31-looks-apart",
+    "file": "src/Service.qml",
+    "find": "    root.saveTaking = q\n    root.saveQueue = []",
+    "replace": "    var n = 1\n    if (!q[0].look) while (n < q.length && !q[n].look) n++\n    root.saveTaking = q.slice(0, n)\n    root.saveQueue = q.slice(n)",
+    "why": "a look is a save of its own again: two kept versions for one batch"
+  },
+  {
+    "name": "r31-copy-from-disk",
+    "file": "src/Service.qml",
+    "find": "        copy = next\n",
+    "replace": "        copy = data\n",
+    "why": "the copy of one's own settings misses the changes made before the look in the same save"
+  },
+  {
+    "name": "r31-copy-refusal-skipped",
+    "file": "src/Service.qml",
+    "find": "      var refused = root.copyRefusal()",
+    "replace": "      var refused = \"\"",
+    "why": "a look over one's own settings worn without the state folder checked"
+  },
+  {
+    "name": "r31-waiting-not-shown",
+    "file": "src/Service.qml",
+    "find": "      root.readText(root.settingsText(r))\n      root.showWaiting()",
+    "replace": "      root.readText(root.settingsText(r))",
+    "why": "a read while changes wait shows the disk without them (the look flips back until the save)"
+  },
+  {
+    "name": "r31-waiting-not-bound",
+    "file": "src/Service.qml",
+    "find": "        if (root.saveQueue.length > 0)\n          root.dropWaiting(",
+    "replace": "        if (false)\n          root.dropWaiting(",
+    "why": "a read of another file while changes wait takes them over to it"
+  },
+  {
+    "name": "r31-save-again-lost",
+    "file": "src/Service.qml",
+    "find": "    if (root.saveAgain && root.saveQueue.length > 0) root.startSave()",
+    "replace": "    if (false) root.startSave()",
+    "why": "a change whose wait ran out during a save is never saved"
+  },
+  {
+    "name": "r31-stash-lost",
+    "file": "src/Service.qml",
+    "find": "    Registry.unsaved = list.length > 0 ? { file: root.settingsFile, at: Date.now(), changes: list } : null",
+    "replace": "    Registry.unsaved = null",
+    "why": "changes waiting at a plugin reload are lost"
+  },
+  {
+    "name": "r31-stash-not-taken",
+    "file": "src/Service.qml",
+    "find": "    root.takeUnsaved()\n",
+    "replace": "",
+    "why": "the next copy ignores the changes handed to it"
+  },
+  {
+    "name": "r31-batch-unbounded",
+    "file": "src/Service.qml",
+    "find": "    if (c.now || root.saveQueue.length >= root.batchMax) root.saveNow()",
+    "replace": "    if (c.now) root.saveNow()",
+    "why": "a long batch waits (and past 100 changes they're refused)"
+  },
+  {
+    "name": "r31-icon-waits",
+    "file": "src/Service.qml",
+    "find": "    }, true)\n  }",
+    "replace": "    })\n  }",
+    "why": "icon show/hide wait like any change (show puts the widget back seconds later)"
+  },
+  {
+    "name": "r31-waiting-twice",
+    "file": "src/Service.qml",
+    "find": "    var base = Settings.read(root.diskText, root.settings)\n    if (!base.readable || base.problems.length > 0) return\n    var data = base.data",
+    "replace": "    var data = root.settingsData\n    if (!data) return",
+    "why": "the waiting changes laid over memory that already shows them (a cycled look moves twice)"
+  },
+  {
+    "name": "r31-watch-not-repointed",
+    "file": "src/Service.qml",
+    "find": "        // Another file at the name: the watch may still be on the old one.\n        root.repoint(settingsWatch)\n",
+    "replace": "",
+    "why": "after a symlinked tracery.json is replaced, the watch stays on the old target and no later edit is seen"
   }
 ]

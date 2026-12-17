@@ -738,7 +738,7 @@ function dirLines(indent) {
 var READ_EVENTS = [
   "    local events = 0",
   "    local old = io.open(path, \"r\")",
-  "    if old then events = tonumber((old:read(\"l\") or \"\"):match(\"^%S+ %S+ %d+ (%d+) \")) or 0 old:close() end"
+  "    if old then events = tonumber(((old:read(4096) or \"\"):match(\"^[^\\n]*\") or \"\"):match(\"^%S+ %S+ %d+ (%d+) \")) or 0 old:close() end"
 ]
 
 // The chunk for `hyprctl eval` (meta.loadedBy "plugin", the default), or the
@@ -753,7 +753,7 @@ var READ_EVENTS = [
 var IN_HYPRLAND = [
   "  do",
   "    local f = io.open(\"/proc/self/comm\", \"r\")",
-  "    local comm = f and f:read(\"l\") or \"\"",
+  "    local comm = f and (f:read(64) or \"\"):match(\"^[^\\n]*\") or \"\"",
   "    if f then f:close() end",
   "    if comm:lower() ~= \"hyprland\" then return end",
   "  end"
@@ -875,7 +875,8 @@ function chunk(settings, meta) {
     lines.push("      pcall(hl.on, \"config.reloaded\", function()")
     lines.push("        local f = io.open(path, \"r\")")
     lines.push("        if not f then return end")
-    lines.push("        local first, rest = f:read(\"l\"), f:read(\"a\")")
+    lines.push("        local all = f:read(65536) or \"\"")
+    lines.push("        local first, rest = all:match(\"^([^\\n]*)\\n?(.*)$\")")
     lines.push("        f:close()")
     lines.push("        local bumped, n = (first or \"\"):gsub(\"^(%S+ %S+ %d+ )(%d+) \", function(head, c) return head .. tostring(tonumber(c) + 1) .. \" \" end, 1)")
     lines.push("        if n == 1 then local w = io.open(path .. \".tmp\", \"w\") if w then w:write(bumped, \"\\n\", rest or \"\") w:close() os.rename(path .. \".tmp\", path) end end")
@@ -955,14 +956,14 @@ function lookFile(settings, meta) {
     // The marker of a Tracery running for this Hyprland (its own folder).
     "  local marker = io.open(dir .. \"/running\", \"r\")",
     "  if not marker then return end",
-    "  local text = marker:read(\"l\") or \"\"",
+    "  local text = (marker:read(4096) or \"\"):match(\"^[^\\n]*\") or \"\"",
     "  marker:close()",
     // A shell that crashed leaves its marker: the shell that wrote it must
     // still be running, or this is a Tracery that's gone (rule 3).
     "  local pid = text:match(\"^%S+ (%d+)$\")",
     "  local comm = pid and io.open(\"/proc/\" .. pid .. \"/comm\", \"r\")",
     "  if not comm then return end",
-    "  local name = comm:read(\"l\") or \"\"",
+    "  local name = (comm:read(64) or \"\"):match(\"^[^\\n]*\") or \"\"",
     "  comm:close()",
     "  if name ~= \"quickshell\" and name ~= \"qs\" then return end",
     "end",

@@ -10,3 +10,6 @@ var service = null
 // again. Once per shell.
 var notified = Object.create(null)
 var notifiedProblem = ""
+// Changes a copy of the service hadn't saved yet when it went (saves are
+// batched), for the copy that takes over: { file, at, changes }.
+var unsaved = null

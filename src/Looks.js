@@ -120,6 +120,14 @@ function wornLook(data) {
   return look && sameSections(data, look.settings) ? look.id : ""
 }
 
+// Settings of one's own: no shipped look worn, and something set in a
+// look's sections. A look worn over them copies them to the backups first.
+function ownSettings(data) {
+  return wornLook(data) === "" && data !== null && typeof data === "object" && SECTIONS.some(function(k) {
+    return own(data, k) && data[k] !== null && typeof data[k] === "object" && Object.keys(data[k]).length > 0
+  })
+}
+
 if (typeof module !== "undefined") {
-  module.exports = { LOOKS: LOOKS, SECTIONS: SECTIONS, byId: byId, wear: wear, next: next, wornLook: wornLook }
+  module.exports = { LOOKS: LOOKS, SECTIONS: SECTIONS, byId: byId, wear: wear, next: next, wornLook: wornLook, ownSettings: ownSettings }
 }

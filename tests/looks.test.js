@@ -66,6 +66,19 @@ test("a look's name counts only while the settings are that look (R4-F8)", () =>
   assert.strictEqual(L.wornLook(L.wear({ motion: { open: "grow" } }, "omarchy").data), "omarchy")
 })
 
+test("settings of one's own: something set in a look's sections, no look worn (a look over them copies them first)", () => {
+  assert.strictEqual(L.ownSettings({ motion: { open: "grow" } }), true)
+  assert.strictEqual(L.ownSettings({ tiled: { glow: { range: 9 } }, apps: [] }), true)
+  assert.strictEqual(L.ownSettings(L.wear({}, "lively").data), false, "a look worn")
+  const edited = L.wear({}, "lively").data
+  edited.motion.duration = 0.5
+  assert.strictEqual(L.ownSettings(edited), true, "a look nudged is one's own again")
+  assert.strictEqual(L.ownSettings({ motion: {}, tiled: {} }), false, "empty sections")
+  assert.strictEqual(L.ownSettings({ apps: [{ class: "x" }], wobble: { style: "jelly" } }), false, "only what a look keeps")
+  assert.strictEqual(L.ownSettings(null), false)
+  assert.strictEqual(L.ownSettings({ motion: null }), false)
+})
+
 test("no shipped look animates forever (rule 6): every sweep is once or off", () => {
   for (const look of L.LOOKS) {
     const settings = S.read(S.serialize(L.wear({}, look.id).data)).settings

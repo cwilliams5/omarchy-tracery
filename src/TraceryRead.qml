@@ -18,7 +18,7 @@ import Quickshell.Io
 //                               tracery-write's swap), key (a read still
 //                               waiting with the same key is replaced by
 //                               this one; both are answered)
-//   done(results)               results[i] = { code, size, digest, text } for
+//   done(results)               results[i] = { code, size, digest, id, text } for
 //                               paths[i]: code 0 read (text the whole file),
 //                               3 missing, 4 not a regular file (a FIFO, a
 //                               device, a folder), 5 over the cap, 6
@@ -109,13 +109,18 @@ Item {
     if (parts.length < job.paths.length * 3) return null
     var results = []
     for (var i = 0; i < job.paths.length; i++) {
-      var code = parts[3 * i], info = parts[3 * i + 1].split(" ")
+      var code = parts[3 * i], raw = parts[3 * i + 1], info = raw.split(" ")
       if (!/^[034567]$/.test(code)) return null
       code = Number(code)
       var size = code === 0 ? Number(info[0]) : -1
       var sum = code === 0 && job.digest ? String(info[1] || "") : ""
-      if (code === 0 && (!/^[0-9]+$/.test(info[0]) || (job.digest && !/^[0-9a-f]{32}$/.test(sum)))) return null
-      results.push({ code: code, size: size, digest: sum, text: code === 0 ? parts[3 * i + 2] : "" })
+      // The file's identity (device:inode) for a read; for a missing file,
+      // its folder's ("" when that's missing too).
+      var id = code === 0 ? String(info[info.length - 1] || "") : code === 3 ? raw : ""
+      if (code === 0 && (info.length !== (job.digest ? 3 : 2) || !/^[0-9]+$/.test(info[0])
+        || (job.digest && !/^[0-9a-f]{32}$/.test(sum)) || !/^[0-9]+:[0-9]+$/.test(id))) return null
+      if (code === 3 && id !== "" && !/^[0-9]+:[0-9]+$/.test(id)) return null
+      results.push({ code: code, size: size, digest: sum, id: id, text: code === 0 ? parts[3 * i + 2] : "" })
     }
     return results
   }

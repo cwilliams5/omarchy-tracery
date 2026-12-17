@@ -172,3 +172,25 @@ test("no write's size or md5 in the helper's arguments: they go in its environme
   for (const a of args) assert.doesNotMatch(a, /md5|byteLength|digest/, "a size or digest in argv: " + a)
   assert.match(text, /proc\.environment\s*=\s*job\.env/, "the job's environment is the helper's")
 })
+
+test("the writer deletes nothing a swap moved out: only its temporary file before any exchange (never pruned, the README says how)", () => {
+  const w = fs.readFileSync(path.join(__dirname, "..", "bin", "tracery-write"), "utf8").split("\n").filter((l) => !/^\s*#/.test(l))
+  const deletions = w.filter((l) => /\brm\b|\bunlink\b/.test(l)).map((l) => l.trim())
+  // The missing file's temporary name once linked (or not), the swap's
+  // temporary file before the exchange (the trap, unarmed until then), a
+  // refused exchange (nothing exchanged), and put's temporary file.
+  assert.deepStrictEqual(deletions, [
+    `trap 'rm -f -- "$t"' EXIT`,
+    `trap '[ -n "$keep" ] || rm -f -- "$t"; [ -n "$keep" ] && [ -e "$t" ] && { s=$(sum "$t"); w=other; [ "$s" = "$rd" ] && w=read; [ "$s" = "$new" ] && w=new; printf "%s out %s %s\\n" "$nonce" "$w" "$t"; }' EXIT`,
+    `keep=1; mv -T --no-copy --exchange -- "$t" "$target" || { rm -f -- "$t"; [ -e "$target" ] || exit 10; exit 9; }`,
+    `trap 'rm -f -- "$t"' EXIT`,
+  ])
+})
+
+test("the Lua Hyprland runs reads every file up to a size, never a whole line or file", () => {
+  const G = require(path.join(__dirname, "..", "src", "Generator.js"))
+  const S = require(path.join(__dirname, "..", "src", "Settings.js"))
+  for (const text of [G.chunk(S.defaults(), {}), G.lookFile(S.defaults(), {}), fs.readFileSync(path.join(root, "Generator.js"), "utf8")]) {
+    assert.doesNotMatch(text, /:read\(\s*(\\?["'][*]?[laLn]\\?["'])?\s*\)/, "an unsized read")
+  }
+})

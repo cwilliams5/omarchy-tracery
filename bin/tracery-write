@@ -6,40 +6,61 @@
 # made from a few settings, someone could confirm a guess at them). The
 # caller runs it under `timeout -k`.
 #
-#   tracery-write swap <file> <nonce> <cap> [--private] [--keep <folder>]
-#     TRACERY_READ_MD5=<md5-of-read|-> TRACERY_BYTES=<bytes> TRACERY_MD5=<md5-of-new>
+#   tracery-write swap <file> <nonce> <cap> [--private]
+#     TRACERY_READ=<md5>@<device>:<inode>|-@<device>:<inode>|-
+#     TRACERY_BYTES=<bytes> TRACERY_MD5=<md5-of-new>
 #   tracery-write put <folder> <name>
 #     TRACERY_BYTES=<bytes> TRACERY_MD5=<md5>
 #
 # swap: the user's files (tracery.json, looknfeel.lua, the menu file), which
 # other programs save too (an editor, a dotfiles tool, an Omarchy
-# migration). A compare-and-swap: the file must still be byte for byte what
-# Tracery read (TRACERY_READ_MD5, from tracery-read --digest; "-": it was
-# missing, so it must still be), the new text is written beside it (its
-# real folder, links resolved) and checked, then the two are exchanged
-# atomically (mv --exchange: renameat2's RENAME_EXCHANGE) and what came out
-# compared with what Tracery read. A save that landed between the read and
-# the exchange comes back out and is exchanged back in. The temp file's path
-# is printed first (tagged with the run's nonce); it's removed only where it
-# holds Tracery's own text (checked by md5), and kept wherever it might hold
-# someone's save, a script stopped midway included: then a last line says
-# what it holds, "<nonce> out read|new|other <path>" (the file as Tracery
-# read it, Tracery's own new text, or someone else's save), so the shell
-# never reads it. Exit codes give the reason; the shell decides from the
-# disk:
-#   0 swapped; 5 changed meanwhile, put back (or, for a missing file, made
-#   meanwhile); 6 the swap-back failed; 7 put back, but a second save came
-#   out (kept); 8 the file isn't byte for byte what Tracery read; 4 no atomic
-#   exchange in this mv (coreutils 9.5 or later), 9 the exchange refused (a
-#   filesystem without it): nothing is written, since a plain replace could
-#   lose another program's save; 3 anything else (a file that isn't the
-#   user's own, regular and writable: a read-only one stays as it is; or the
+# migration). It writes only into the very file the save read, and only if
+# that file still holds exactly what was read. TRACERY_READ is what
+# tracery-read gave: the md5 of what was read and the file's identity; for
+# a file read missing, the identity of the folder it was missing from, or
+# "-" when that folder was missing too. Every link on the way is resolved
+# (the file's own and its folders'). A name that no longer leads to that
+# file (a link re-pointed, even to a file with the same bytes, the file
+# replaced, removed, or turned into a folder, a pipe or a link; read missing
+# and there now) is another file, said apart from the same file edited
+# since (10, never 8 or 5): the save was meant for the file read.
+#
+# The new text goes to a temporary file beside it, is checked, reaches the
+# disk (sync -d), then the two are exchanged atomically (mv --exchange:
+# renameat2's RENAME_EXCHANGE) and what came out is checked again: the file
+# read, holding what was read, the name still leading to it. Anything else
+# is exchanged back. From the exchange on, nothing is ever deleted: a
+# program that opened a version while it was in place (an editor saving in
+# place) may still be writing into it, so every version the name no longer
+# holds, the one a clean exchange displaced and this save's own text
+# exchanged back out, is kept beside the file (keep: renamed, so such a
+# write lands in it, in the file's own folder, so on its own filesystem) as
+# .<name>.kept-<time>-<random>. Nothing here removes one; the user does
+# (the README says how). The only deletions are of the temporary file
+# before any exchange (a stop, a failed write, a refused exchange).
+#
+# Prints: "<nonce> <temporary path>" first, so the service knows where to
+# look whatever happens; "<nonce> kept read|new|other <path>" for each kept
+# version (the file as Tracery read it, Tracery's own text, someone else's
+# save); "<nonce> made <device>:<inode>" when it saved, the file it made,
+# so the read back can tell that file from a copy; and, for a run stopped
+# after the exchange, "<nonce> out read|new|other <temporary path>".
+# Exit codes give the reason; the shell decides from the disk:
+#   0 saved; 8 the same file holds other bytes than were read (a save since:
+#   nothing written); 5 the same file changed between the check and the
+#   exchange: put back, Tracery's text kept; 7 put back, but yet another
+#   save came out (kept); 6 the exchange back failed: Tracery's text is in,
+#   the other version kept; 10 another file (above): nothing written, or put
+#   back; 4 no atomic exchange in this mv (coreutils 9.5 or later), 9 the
+#   exchange refused (a filesystem without it): nothing written, since a
+#   plain replace could lose another program's save; 3 anything else (a
+#   file that isn't the user's own, regular and writable: a read-only one
+#   stays as it is; a link leading nowhere, never written through; or the
 #   new text couldn't be written in full: a full disk).
 # The live file's md5 is taken over at most <cap>+1 bytes, so a file grown
 # huge can't hold the deadline up (it can't match either). --private makes
 # the file owner-only (tracery.json: it lists app classes); otherwise the
-# file keeps its mode. --keep: where a clean exchange's displaced file goes
-# (below).
+# file keeps its mode.
 #
 # put: Tracery's own files (its backups, apply.lua and look.lua for
 # Hyprland, a copy of looknfeel.lua), only ever in a folder of Tracery's
@@ -54,6 +75,8 @@ export LC_ALL=C
 mode=${1-}
 shift
 md5ok() { case "$1" in *[!0-9a-f]*) return 1 ;; esac; [ ${#1} -eq 32 ]; }
+idok() { case "$1" in *[!0-9:]*|:*|*:|*:*:*) return 1 ;; *:*) return 0 ;; esac; return 1; }
+identity() { stat -L -c '%d:%i' -- "$1" 2>/dev/null; }
 # A folder of Tracery's as the service checked it: a real folder (not a
 # link), the user's own, 0700 (only the permission bits: a setgid bit
 # doesn't open it).
@@ -62,90 +85,95 @@ case "$TRACERY_BYTES" in ''|*[!0-9]*) exit 2 ;; esac
 md5ok "$TRACERY_MD5" || exit 2
 case "$mode" in
 swap)
-  [ $# -ge 3 ] || exit 2
-  [ "$TRACERY_READ_MD5" = - ] || md5ok "$TRACERY_READ_MD5" || exit 2
-  file=$1 nonce=$2 cap=$3; shift 3
-  private= keepdir=
-  while [ $# -gt 0 ]; do
-    case "$1" in
-      --private) private=1; shift ;;
-      --keep) [ -n "${2-}" ] || exit 2; keepdir=$2; shift 2 ;;
-      *) exit 2 ;;
-    esac
-  done
-  # As positions from here on: <file> <md5-of-read|-> <bytes> <md5-of-new>
-  # <nonce> <cap>.
-  set -- "$file" "$TRACERY_READ_MD5" "$TRACERY_BYTES" "$TRACERY_MD5" "$nonce" "$cap"
-  rd=$2
+  [ $# -ge 3 ] && [ $# -le 4 ] || exit 2
+  file=$1 nonce=$2 cap=$3 private=
   case "$cap" in ''|*[!0-9]*) exit 2 ;; esac
+  case "${4-}" in '') ;; --private) private=1 ;; *) exit 2 ;; esac
+  want=${TRACERY_READ-}
+  case "$want" in
+    -) rd=- rid= ;;
+    -@*) rd=- rid=${want#-@}; idok "$rid" || exit 2 ;;
+    *@*) rd=${want%%@*} rid=${want#*@}; md5ok "$rd" && idok "$rid" || exit 2 ;;
+    *) exit 2 ;;
+  esac
+  new=$TRACERY_MD5 bytes=$TRACERY_BYTES
   sum() { head -c "$((cap + 1))" -- "$1" | md5sum | cut -c1-32; }
-  # The file a clean exchange moved out holds what Tracery read, but a
-  # program that opened it before the exchange may still be writing into
-  # it: kept, not deleted, in --keep's folder (Tracery's own, checked
-  # private here), renamed there (the same file, so such a write lands in
-  # the kept copy) as <name>.<md5 of what it held>. An earlier one of the
-  # same file is removed only while it still holds exactly that; one that
-  # changed is a save that landed after its swap: renamed
-  # <name>.late-<time>, kept for good, and said ("<nonce> late <path>").
-  # No such folder, or one on another filesystem (a rename can't cross
-  # one): removed, as before.
-  displaced() {
-    if [ -n "$keepdir" ] && private_dir "$keepdir"; then
-      b=$(basename -- "$f")
-      for o in "$keepdir/$b".*; do
-        s=${o##*.}; md5ok "$s" && [ -f "$o" ] && [ ! -L "$o" ] || continue
-        if [ "$(sum "$o")" = "$s" ]; then rm -f -- "$o"
-        else l="$keepdir/$b.late-$(date +%Y%m%d-%H%M%S)-$$"; mv -T --no-copy -- "$o" "$l" && printf '%s late %s\n' "$nonce" "$l"; fi
-      done
-      # Kept, then opened for writing and closed (no byte written): a
-      # watcher that follows the file rather than its path hears that as a
-      # save. Hyprland's config watcher does (IN_CLOSE_WRITE on the file, and
-      # the IN_IGNORED of its deletion): with the file kept, not deleted, it
-      # would never hear that looknfeel.lua changed, and wouldn't reload.
-      mv -T --no-copy -- "$1" "$keepdir/$b.$rd" 2>/dev/null && { : >> "$keepdir/$b.$rd"; return 0; }
-    fi
-    rm -f -- "$1"
+  umask 077
+  # keep VERSION KIND: a version the name no longer holds, kept beside the
+  # file, never deleted. Then opened for writing and closed, no byte
+  # written: a watcher that follows the file rather than its path hears
+  # that as a save (Hyprland's config watcher does: IN_CLOSE_WRITE on the
+  # file, and the IN_IGNORED of its deletion; with the file kept, not
+  # deleted, it would never hear that looknfeel.lua changed). Should the
+  # rename fail, it stays under its temporary name: never deleted either.
+  keep() {
+    k=$(dirname -- "$target")/.$(basename -- "$target").kept-$(date +%Y%m%d-%H%M%S)-${1##*.}
+    if mv -n -T -- "$1" "$k" 2>/dev/null; then : >> "$k"; else k=$1; fi
+    printf '%s kept %s %s\n' "$nonce" "$2" "$k"
   }
-  # A file that was missing is made only if it's still missing, its folder
-  # first if need be (the menu's extensions/), never through a link that
-  # leads nowhere.
-  if [ "$2" = - ]; then
-    umask 077; [ -L "$1" ] && exit 3
-    d=$(dirname -- "$1"); [ -d "$d" ] || mkdir -p -- "$d" || exit 3
-    t=$(mktemp -p "$d" ".tracery-$(basename -- "$1" | cut -d. -f1).XXXXXX") || exit 3
+  if [ "$rd" = - ]; then
+    # Read as missing: made only if it's still missing (a link, even one
+    # leading nowhere, is never written through), only in the folder it was
+    # missing from (a folder link re-pointed since: another folder), that
+    # folder first if it was missing too (the menu's extensions/).
+    [ -L "$file" ] && exit 3
+    [ -e "$file" ] && exit 10
+    d=$(dirname -- "$file")
+    if [ -n "$rid" ]; then
+      d=$(readlink -e -- "$d") || exit 10
+      [ "$(identity "$d")" = "$rid" ] || exit 10
+    else
+      [ -d "$d" ] || mkdir -p -- "$d" || exit 3
+      d=$(readlink -e -- "$d") || exit 3
+    fi
+    target=$d/$(basename -- "$file")
+    t=$(mktemp -p "$d" ".tracery-$(basename -- "$file" | cut -d. -f1).XXXXXX") || exit 3
+    # (The temporary name only: once linked, the file stays as the name.)
     trap 'rm -f -- "$t"' EXIT
-    head -c "$3" > "$t" && [ "$(sum "$t")" = "$4" ] && sync -d -- "$t" || exit 3
-    ln -T -- "$t" "$1" 2>/dev/null && exit 0
-    [ -e "$1" ] || [ -L "$1" ] && exit 5
+    head -c "$bytes" > "$t" && [ "$(sum "$t")" = "$new" ] && sync -d -- "$t" || exit 3
+    made=$(identity "$t") || exit 3
+    if ln -T -- "$t" "$target" 2>/dev/null; then printf '%s made %s\n' "$nonce" "$made"; exit 0; fi
+    [ -e "$target" ] || [ -L "$target" ] && exit 10
     exit 3
   fi
-  umask 077; f=$(realpath -e -- "$1") || exit 3; [ -f "$f" ] && [ -O "$f" ] && [ -w "$f" ] || exit 3
+  # Read from a file: the name must still lead to that very file.
+  target=$(readlink -e -- "$file") || exit 10
+  [ "$(identity "$target")" = "$rid" ] || exit 10
+  [ -f "$target" ] && [ -O "$target" ] && [ -w "$target" ] || exit 3
   h=$(mv --help 2>/dev/null); case "$h" in *--exchange*) ;; *) exit 4 ;; esac; case "$h" in *--no-copy*) ;; *) exit 4 ;; esac
   # The file byte for byte as Tracery read it, or no change (a save since,
   # or NUL bytes, which the read turned into \001; the service refuses text
   # it can't write back as it was before it gets here: bytes that aren't
   # UTF-8).
-  [ "$(sum "$f")" = "$2" ] || exit 8
-  t=$(mktemp -p "$(dirname -- "$f")" ".tracery-$(basename -- "$f" | cut -d. -f1).XXXXXX") || exit 3
+  [ "$(sum "$target")" = "$rd" ] || exit 8
+  t=$(mktemp -p "$(dirname -- "$target")" ".tracery-$(basename -- "$target" | cut -d. -f1).XXXXXX") || exit 3
   # Its path first, so the service knows where to look whatever happens.
-  printf '%s %s\n' "$5" "$t"; keep=
-  # Kept from the exchange on, and then what it holds is said last (the
-  # clean-up runs on a stop too: timeout's TERM).
-  trap '[ -n "$keep" ] || rm -f -- "$t"; [ -n "$keep" ] && [ -e "$t" ] && { s=$(sum "$t"); w=other; [ "$s" = "$2" ] && w=read; [ "$s" = "$4" ] && w=new; printf "%s out %s %s\n" "$5" "$w" "$t"; }' EXIT
-  ref=--reference=$f; [ -n "$private" ] && ref=600
-  head -c "$3" > "$t" && [ "$(sum "$t")" = "$4" ] && chmod "$ref" -- "$t" || exit 3
+  printf '%s %s\n' "$nonce" "$t"; keep=
+  # Until the exchange the temporary file holds only the new text: a stop
+  # removes it. From the exchange on it's never removed (a stop then, by
+  # timeout's TERM, leaves it and says what it holds).
+  trap '[ -n "$keep" ] || rm -f -- "$t"; [ -n "$keep" ] && [ -e "$t" ] && { s=$(sum "$t"); w=other; [ "$s" = "$rd" ] && w=read; [ "$s" = "$new" ] && w=new; printf "%s out %s %s\n" "$nonce" "$w" "$t"; }' EXIT
+  ref=--reference=$target; [ -n "$private" ] && ref=600
+  head -c "$bytes" > "$t" && [ "$(sum "$t")" = "$new" ] && chmod "$ref" -- "$t" || exit 3
+  made=$(identity "$t") || exit 3
   # On the disk before it replaces anything (an exchange doesn't get the
   # flush a rename over a file gets).
   sync -d -- "$t" || exit 3
-  # From the exchange on, $t may hold someone's save: removed only where
-  # it's known to hold Tracery's own text, never by the clean-up (which
-  # also runs when the script is stopped).
-  keep=1; mv -T --no-copy --exchange -- "$t" "$f" || { rm -f -- "$t"; exit 9; }
-  [ "$(sum "$t")" = "$2" ] && { displaced "$t"; exit 0; }
-  # A save landed between the check and the exchange: it's in $t. Put
-  # back; $t removed only if what came out is Tracery's own new text.
-  mv -T --no-copy --exchange -- "$t" "$f" || exit 6
-  [ "$(sum "$t")" = "$4" ] && { rm -f -- "$t"; exit 5; }
+  keep=1; mv -T --no-copy --exchange -- "$t" "$target" || { rm -f -- "$t"; [ -e "$target" ] || exit 10; exit 9; }
+  # $t now holds what was at the name: saved if that's the file read, a
+  # plain file holding what was read, and the name still leads here.
+  if [ -f "$t" ] && [ ! -L "$t" ] && [ "$(identity "$t")" = "$rid" ] && [ "$(readlink -e -- "$file")" = "$target" ]; then
+    [ "$(sum "$t")" = "$rd" ] && { keep "$t" read; printf '%s made %s\n' "$nonce" "$made"; exit 0; }
+    why=5
+  else
+    why=10
+  fi
+  # Another program saved (or moved things) between the check and the
+  # exchange: its version goes back, and Tracery's text, in place for that
+  # moment, is kept.
+  mv -T --no-copy --exchange -- "$t" "$target" || { keep "$t" other; printf '%s made %s\n' "$nonce" "$made"; exit 6; }
+  [ -f "$t" ] && [ ! -L "$t" ] && [ "$(sum "$t")" = "$new" ] && { keep "$t" new; exit "$why"; }
+  keep "$t" other
   exit 7
   ;;
 put)

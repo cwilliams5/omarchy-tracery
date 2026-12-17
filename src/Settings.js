@@ -451,7 +451,26 @@ function serialize(data) {
   for (var key in data) {
     if (own(data, key) && key !== "version") setOwn(out, key, data[key])
   }
-  return JSON.stringify(out, null, 2) + "\n"
+  return escapeLoneSurrogates(JSON.stringify(out, null, 2)) + "\n"
+}
+// A lone UTF-16 surrogate (a "\ud800" escape in a value Tracery doesn't
+// know, kept on save) as its escape again: JSON.stringify leaves it raw, and
+// Qt's UTF-8 would write U+FFFD in its place, changing the user's value. It
+// can only stand inside a JSON string, where the escape means the same.
+function escapeLoneSurrogates(text) {
+  var out = ""
+  for (var i = 0; i < text.length; i++) {
+    var c = text.charCodeAt(i)
+    if (c >= 0xd800 && c <= 0xdbff && i + 1 < text.length && (text.charCodeAt(i + 1) & 0xfc00) === 0xdc00) {
+      out += text.charAt(i) + text.charAt(i + 1)
+      i++
+    } else if (c >= 0xd800 && c <= 0xdfff) {
+      out += "\\u" + c.toString(16)
+    } else {
+      out += text.charAt(i)
+    }
+  }
+  return out
 }
 
 // The text's size in UTF-8 bytes, as it's written to the disk (a character

@@ -141,7 +141,8 @@ ShellRoot {
       // (No panel while hidden: Omarchy destroys it.)
       return JSON.stringify({ opened: !!panel && panel.opened, tab: panel ? panel.tab : "", message: panel ? panel.message : "",
         menu: panel ? panel.menuState : "", status: panel ? panel.statusLine() : "", summons: fakeShell.summons, hides: fakeShell.hides,
-        svcState: svc.applyState, card: !!find(panel, "card"), scrollY: panel ? Math.round(panel.flickItem.contentY) : -1 })
+        svcState: svc.applyState, card: !!find(panel, "card"), scrollY: panel ? Math.round(panel.flickItem.contentY) : -1,
+        open: svc.settings ? svc.settings.motion.open : "", unsaved: svc.saveQueue.length })
     }
     function visible(prefix: string): string { return names(panel, prefix, []).join(" ") }
     function click(name: string): string { var c = find(panel, name); if (!c) return "none"; c.clicked(); return "ok" }
@@ -244,10 +245,18 @@ EOF
 
 export PATH="$dir/bin:$PATH"
 unset HYPRLAND_INSTANCE_SIGNATURE
-env -u WAYLAND_DISPLAY -u DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE -u QT_QPA_PLATFORMTHEME DBUS_SESSION_BUS_ADDRESS="$SEALED_BUS" HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_STATE_HOME="$home/.local/state" \
-  XDG_CACHE_HOME="$home/.cache" XDG_DATA_HOME="$home/.local/share" XDG_RUNTIME_DIR="$dir/run" TRACERY_TAKEOVER_CHECKS=0 \
-  QT_QPA_PLATFORM=offscreen qs -p "$dir/cfg" > "$dir/log.txt" 2>&1 &
-qs_pid=$!
+# Saves are batched (the panel's when it closes, or a while after the last
+# change): no wait here, so a change is saved as it was before; the batching
+# itself is tested at the end, in a second shell with its own waits.
+launch() {
+  env -u WAYLAND_DISPLAY -u DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE -u QT_QPA_PLATFORMTHEME DBUS_SESSION_BUS_ADDRESS="$SEALED_BUS" HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_STATE_HOME="$home/.local/state" \
+    XDG_CACHE_HOME="$home/.cache" XDG_DATA_HOME="$home/.local/share" XDG_RUNTIME_DIR="$dir/run" TRACERY_TAKEOVER_CHECKS=0 \
+    TRACERY_SAVE_QUIET_MS=0 TRACERY_PANEL_SAVE_QUIET_MS="${1:-0}" \
+    QT_QPA_PLATFORM=offscreen qs -p "$dir/cfg" >> "$dir/log.txt" 2>&1 &
+  qs_pid=$!
+}
+: > "$dir/log.txt"
+launch
 
 fail=0
 pt() { XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" --any-display call tracery.paneltest "$@" 2>/dev/null; }
@@ -547,6 +556,33 @@ check "...its own version again: back to normal" "$(pt newerFiles ''),$(pt text 
 printf '{ "motion": { "moves": "spring", } }\n' > "$cfg"; sleep 1
 pt click switch:tiled.dim.enabled >/dev/null; sleep 0.3
 check "a broken file: the panel says so and saves nothing" "$(st '.message | test("not saved")'),$(grep -c 'moves' "$cfg")" "true,1"
+
+# Saves batched (R14-6: each save keeps the version it replaced beside the
+# file). A second shell, with the panel's wait at 2 s (120 s as shipped):
+# the panel's changes show at once and are saved when it closes, in one
+# save; left open, 2 s after the last change.
+kept() { find "$home/.config/omarchy" -maxdepth 1 -name '.tracery.json.kept-*' | wc -l; }
+pt esc >/dev/null; sleep 0.3
+kill "$qs_pid" 2>/dev/null; wait "$qs_pid" 2>/dev/null; qs_pid=""
+for _ in $(seq 40); do pgrep -f "$dir/run" >/dev/null || break; sleep 0.1; done
+printf '{ "motion": { "moves": "spring" } }\n' > "$cfg"; cp "$cfg" "$dir/cfg-before-batch"
+launch 2000
+for _ in $(seq 1 60); do [ "$(st .svcState)" != "" ] && [ "$(st .svcState)" != "null" ] && break; sleep 0.25; done; sleep 1
+k0=$(kept)
+pt open >/dev/null; for _ in $(seq 1 50); do [ "$(st .opened)" = "true" ] && break; sleep 0.1; done
+pt trySet motion.open '"fade"' >/dev/null; pt click switch:tiled.dim.enabled >/dev/null; sleep 0.8
+check "batched: the panel's changes show at once, nothing saved while it's open" \
+  "$(st .open),$(st .unsaved),$(cmp -s "$dir/cfg-before-batch" "$cfg" && echo same),$(( $(kept) - k0 ))" "fade,2,same,0"
+pt esc >/dev/null; sleep 0.8
+check "...saved when it closes, in one save (one version kept)" \
+  "$(file .motion.open),$(file .tiled.dim.enabled),$(( $(kept) - k0 ))" '"fade",true,1'
+pt open >/dev/null; for _ in $(seq 1 50); do [ "$(st .opened)" = "true" ] && break; sleep 0.1; done
+pt trySet motion.open '"grow"' >/dev/null; sleep 0.8
+check "...left open: not yet" "$(file .motion.open),$(st .unsaved)" '"fade",1'
+sleep 2
+check "...saved a while after the last change" "$(file .motion.open),$(st .unsaved),$(( $(kept) - k0 ))" '"grow",0,2'
+pt esc >/dev/null; sleep 0.5
+check "...and closing it then saves nothing more" "$(( $(kept) - k0 ))" "2"
 
 if grep -E "ReferenceError|TypeError|Error:|Invalid write|is not defined|Cannot assign|Unable to assign|unavailable|Failed to load|failed to load|Binding loop" "$dir/log.txt" >/dev/null; then
   echo "not ok - QML errors in the log:"; grep -E "ReferenceError|TypeError|Error:|Invalid write|is not defined|Cannot assign|Unable to assign|unavailable|Failed to load|failed to load|Binding loop" "$dir/log.txt" | head -20 | sed 's/^/    /'; fail=1

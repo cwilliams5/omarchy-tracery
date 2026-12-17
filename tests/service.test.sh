@@ -71,6 +71,7 @@ case "\$1" in
     [ -e "$dir/shadow-live" ] || exit 0
     IFS='|' read -r sr sp sc < "$dir/shadow-live"
     printf '{"option": "decoration:shadow:range", "int": %s, "set": true }\n\n\n{"option": "decoration:shadow:render_power", "int": %s, "set": true }\n\n\n{"option": "decoration:shadow:color", "gradient": "%s", "set": true }\n' "\$sr" "\$sp" "\$sc"
+    [ -e "$dir/batch-fail" ] && exit 1
     exit 0 ;;
   -j)
     if [ "\$2" = configerrors ]; then echo "hyprctl configerrors" >> "$dir/calls.txt"; [ -e "$dir/configerrors-fails" ] && { echo '[""]'; exit 1; }; [ -e "$dir/slow-errors" ] && { rm -f "$dir/slow-errors"; sleep 1.5; }; cat "$dir/config-errors" 2>/dev/null || echo '[""]'; exit 0; fi
@@ -110,7 +111,8 @@ case "\$1" in
       sg=\$(printf '%s' "\$2" | sed -n 's/^  local look = "\(.*\)"\$/\1/p' | head -1)
       printf 'plugin %s %s %s %s ok\n%s\n' "\${sg:--}" "\${keys:-0}" "\${ev:-0}" "\$(date +%s)" "\$st" > "$dir/run/tracery/state.tmp" && mv -fT "$dir/run/tracery/state.tmp" "$dir/run/tracery/state"
     fi
-    echo "\$reply" ;;
+    # (As hyprctl does: Hyprland's error reply exits 7.)
+    echo "\$reply"; [ -s "$dir/eval-exit" ] && exit "\$(cat "$dir/eval-exit")"; case "\$reply" in error:*) exit 7 ;; esac ;;
   repl)
     echo "hyprctl repl \$2" >> "$dir/calls.txt"
     case "\$2" in
@@ -124,7 +126,7 @@ case "\$1" in
     [ -e "$dir/reload-fails" ] && { echo "error: couldn't"; exit 7; }
     [ -e "$dir/reload-refused" ] || rm -f "$dir/hypr-keys"
     echo ok ;;
-  animations) echo "hyprctl animations" >> "$dir/calls.txt"; cat "$dir/reply-animations" 2>/dev/null || cat "$dir/leaves-all.json" ;;
+  animations) echo "hyprctl animations" >> "$dir/calls.txt"; cat "$dir/reply-animations" 2>/dev/null || cat "$dir/leaves-all.json"; [ ! -e "$dir/animations-fail" ] || exit 1 ;;
   *) echo "hyprctl \$*" >> "$dir/calls.txt"; echo ok ;;
 esac
 EOF
@@ -143,15 +145,19 @@ printf '#!/bin/sh\necho "notify-send $*" >> "%s/calls.txt"\n[ -e "%s/notify-fail
 #   filesystem without it; the exchange after a meddled one (the swap-back)
 #   fails with mv-fail-second, or meets a second save with mv-meddle2; with
 #   mv-kill, the script is stopped right after the exchange (as timeout's
-#   TERM would); with help-meddle-json (holding a path), a valid tracery.json
+#   TERM would); with help-repoint ("LINK TARGET"), that link is re-pointed
+#   there first (another file, mid-save); with help-meddle-json (holding a path), a valid tracery.json
 #   save lands there before the check; with mv-after (holding a file), that
 #   file's text is written over LIVE right after a clean exchange (an editor
 #   saving its old buffer); with mv-hang, the script waits past the writer's
-#   deadline right after the exchange (timeout stops the whole group).
+#   deadline right after the exchange (timeout stops the whole group);
+#   with mv-slow, the exchange waits 3 s first (a slow save, within the
+#   writer's deadline).
 cat > "$dir/bin/mv" <<EOF
 #!/bin/sh
 if [ "\$1" = --help ]; then
   if [ -s "$dir/help-meddle" ]; then printf -- '-- saved before\n' >> "\$(cat "$dir/help-meddle")"; rm -f "$dir/help-meddle"; fi
+  if [ -s "$dir/help-repoint" ]; then read -r l t < "$dir/help-repoint"; rm -f "$dir/help-repoint"; ln -sfn "\$t" "\$l"; fi
   if [ -s "$dir/help-meddle-json" ]; then printf '{"motion": {"moves": "spring"}, "_saved": "before"}\n' > "\$(cat "$dir/help-meddle-json")"; rm -f "$dir/help-meddle-json"; fi
   [ -e "$dir/mv-oldhelp" ] && { echo "Usage: mv [OPTION]... SOURCE DEST"; exit 0; }
 fi
@@ -159,6 +165,7 @@ case " \$* " in *" --exchange "*)
   for a; do live=\$a; done
   echo "mv --exchange" >> "$dir/calls.txt"
   [ -e "$dir/mv-noexchange" ] && exit 1
+  if [ -e "$dir/mv-slow" ]; then rm -f "$dir/mv-slow"; sleep 3; fi
   if [ -e "$dir/mv-second" ]; then
     rm -f "$dir/mv-second"
     [ -e "$dir/mv-fail-second" ] && { rm -f "$dir/mv-fail-second"; exit 1; }
@@ -202,10 +209,13 @@ ShellRoot {
         hasSettings: svc.settings !== null, moves: svc.settings ? svc.settings.motion.moves : "", open: svc.settings ? svc.settings.motion.open : "",
         notes: svc.notes.length, lastGood: svc.lastGoodCode.length, iconShown: svc.topBarIconShown,
         stateChecked: svc.stateFolderDone, statePrivate: svc.statePrivate,
-        busy: svc.busy, lastChange: svc.lastChange, manySaid: manySaid })
+        busy: svc.busy, lastChange: svc.lastChange, manySaid: manySaid, settingsFile: svc.settingsFile,
+        unsaved: svc.saveQueue.length, look: svc.wornLook, range: svc.settings ? svc.settings.tiled.glow.range : -1 })
     }
     function service(on: bool): string { svcLoader.active = on; return String(!!svc) }
     function reloaded(): string { svc.configReloaded(); return "ok" }
+    // The file a panel's view came from, as if read from another one.
+    function shown(what: string, id: string): string { if (what === "settings") svc.settingsFile = id; else if (what === "line") svc.lineFile = id; else svc.menuFile = id; return "ok" }
     // After omarchy plugin update the shell remakes the service from the
     // code it compiled before, with the new manifest: "" none.
     function newerManifest(version: string): string { svc.manifest = version === "" ? null : ({ id: "io.github.cwilliams5.tracery", version: version }); return svc.restartNeeded }
@@ -237,6 +247,10 @@ ShellRoot {
       return Object.keys(said).join(",")
     }
     function setting(path: string, json: string): string { return svc.setSetting(path, JSON.parse(json)) }
+    function look(id: string): string { return svc.wearLook(id, "") }
+    function nextLook(): string { return svc.nextLook("") }
+    // A batch that grows long is saved at once: 50 changes in one tick.
+    function fifty(): string { var r = ""; for (var i = 1; i <= 50; i++) r = svc.setSetting("tiled.glow.range", 1 + i % 30, ""); return r }
     // Three applies in a row with different speeds, as fast as they come.
     function latest(): string {
       for (var i = 1; i <= 3; i++) {
@@ -268,6 +282,7 @@ launch() {
   (umask 002; exec env -u WAYLAND_DISPLAY -u DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE -u QT_QPA_PLATFORMTHEME DBUS_SESSION_BUS_ADDRESS="$SEALED_BUS" HOME="$home" XDG_CONFIG_HOME="$home/xdg-config" XDG_STATE_HOME="$home/xdg-state" \
     XDG_CACHE_HOME="$home/.cache" XDG_DATA_HOME="$home/.local/share" XDG_RUNTIME_DIR="$dir/run" \
     OMARCHY_HYPRLAND_RELOAD_GUARD_STATE_DIR="$dir/guard" TRACERY_TAKEOVER_CHECKS=1 TRACERY_HELD_NOTICE_MS=1500 \
+    TRACERY_SAVE_QUIET_MS="${2:-0}" TRACERY_PANEL_SAVE_QUIET_MS=0 \
     QT_QPA_PLATFORM=offscreen qs -p "$dir/cfg") > "$dir/$1" 2>&1 &
   qs_pid=$!
 }
@@ -421,11 +436,15 @@ tt setting tiled.glow.range 12 >/dev/null; settle 0.4
 check "a save keeps unknown keys and the rest" "$(file ._mine),$(file .motion.workspaces),$(file .tiled.glow.range)" '"kept","fade",12'
 check "set refuses unknown settings and bad values" "$(tt setting motion.wobble 1 | cut -c1-9),$(tt setting motion.duration 9 | cut -c1-9)" "not saved,not saved"
 
-# A change the watcher missed (a symlink replaced) isn't saved over.
+# A change the watcher missed (a symlink replaced) isn't saved over, nor
+# into the new file: the settings shown came from the link's target, so
+# the change is dropped and the new file shown; the next one is saved there.
 cp "$cfg" "$dir/target.json"; rm "$cfg"; ln -s "$dir/target.json" "$cfg"; settle
 rm "$cfg"; jq '._marker = "kept"' "$dir/target.json" > "$cfg"; settle
 tt setting motion.open '"slide"' >/dev/null; settle 0.4
-check "a symlink replaced by a plain file: the next save keeps what's there" "$(file ._marker),$(file .motion.open)" '"kept","slide"'
+check "a symlink replaced by a plain file: the change isn't saved into the new file" "$(file ._marker),$(file .motion.open)" '"kept",null'
+tt setting motion.open '"slide"' >/dev/null; settle 0.4
+check "...and the next change, made on the file shown now, is" "$(file ._marker),$(file .motion.open)" '"kept","slide"'
 
 # An in-place save (an editor truncating first): no notification, no reload.
 before=$(grep -c "settings file has a problem" "$dir/calls.txt"); r=$(calls 'hyprctl reload')
@@ -611,6 +630,11 @@ check "...no record (the shadow step stood down or is missing): nothing sent" "$
 echo "16 3 80ff0000" > "$dir/run/tracery/shadow"; echo '16|3|80ff0000 0deg' > "$dir/shadow-live"; b0=$(calls 'hyprctl --batch'); : > "$dir/slow-batch"
 tt event openwindow >/dev/null; sleep 0.6; tt event changefloatingmode >/dev/null; settle 2.5
 check "...a window floating while a check is out: one more check after it" "$(( $(calls 'hyprctl --batch') - b0 ))" "2"
+# A check whose run printed Omarchy's shadow and then failed: not taken.
+echo "16 3 80ff0000" > "$dir/run/tracery/shadow"; echo '16|3|35000000 0deg' > "$dir/shadow-live"; : > "$dir/batch-fail"; n=$(evals)
+tt event openwindow >/dev/null; settle 0.9
+check "...a check whose run failed after printing: nothing applied" "$(( $(evals) - n ))" "0"
+rm -f "$dir/batch-fail"
 rm -f "$dir/shadow-live" "$dir/slow-batch"
 # No shadow styled: no shadow check at all when a window opens (the cost
 # is only for those who style it).
@@ -661,6 +685,21 @@ check "...a missing option said with a failed step: the notification lists what 
   "$(grep -c "Tracery left out: anim:workspacesIn\." "$dir/calls.txt"),$(grep -c SECRETLUAERR "$dir/calls.txt"),$(st .status | grep -c SECRETLUAERR)" "1,0,1"
 rm -f "$dir/reply-status" "$dir/reply-animations"
 tt service false >/dev/null; settle 0.4; tt service true >/dev/null; settle 1.2
+# The same answer from a run that failed after printing it: not taken (the
+# leaves stay unknown, so nothing is left out).
+printf '[[{"name":"global"},{"name":"windows"},{"name":"workspaces"}],[]]\n' > "$dir/reply-animations"; : > "$dir/animations-fail"
+tt service false >/dev/null; settle 0.4; tt service true >/dev/null; settle 1.2
+check "...the same answer from a run that failed after printing it: not taken, nothing left out" "$(last_eval | grep -c 'leaf = "windowsMove"')" "1"
+rm -f "$dir/reply-animations" "$dir/animations-fail"
+tt service false >/dev/null; settle 0.4; tt service true >/dev/null; settle 1.2
+# An error from a run that printed it and then failed (hyprctl's own 7 is
+# Hyprland's whole error reply; anything else is a failed run): not taken
+# for Hyprland refusing the look, so no rollback reload and no "refused".
+r0=$(calls 'hyprctl reload'); f0=$(grep -c "Hyprland refused part of it" "$dir/calls.txt")
+echo 'error: something partial' > "$dir/reply-eval"; echo 6 > "$dir/eval-exit"
+printf '{"motion": {"moves": "spring", "workspaces": "fade"}}\n' > "$cfg"; settle 1.2
+check "an error from a run that failed after printing it: not taken for a refusal (no rollback, no notice), a failed run" "$(( $(calls 'hyprctl reload') - r0 )),$(( $(grep -c "Hyprland refused part of it" "$dir/calls.txt") - f0 )),$(st .status | grep -c 'hyprctl failed (exit 6)')" "0,0,1"
+rm -f "$dir/reply-eval" "$dir/eval-exit"; printf '{"motion": {"moves": "spring", "workspaces": "slide"}}\n' > "$cfg"; settle 1.2
 check "a Hyprland with every leaf: windowsMove is back" "$(last_eval | grep -c 'leaf = "windowsMove"')" "1"
 
 # The running marker, for the menu row's when: (C7).
@@ -753,6 +792,9 @@ check "...no record at all: applied as before" "$(( $(evals) - n ))" "1"
 line_load "$sig"; n=$(evals); tt reloaded >/dev/null; settle 0.4
 check "...the record started again (its folder emptied): its count is taken from there, so the line's load stands" "$(( $(evals) - n ))" "0"
 mkdir -p "$home/.config/hypr"; cp /usr/share/omarchy/config/hypr/looknfeel.lua "$home/.config/hypr/looknfeel.lua"; cp "$home/.config/hypr/looknfeel.lua" "$dir/lnf-before"
+# (A press acts only on the file last read, the one the panel shows: the
+# file just made is read first, as the panel's opening does.)
+tt panelOpens >/dev/null; settle 0.4
 check "line add: the block goes at the end of looknfeel.lua, with a backup" "$(ipc line add),$(sleep 0.4; tail -1 "$home/.config/hypr/looknfeel.lua"),$(cmp -s "$dir/lnf-before" "$home/xdg-state/tracery/backups/looknfeel.lua" && echo backup),$(ls "$home/.config/hypr" | grep -c backup)" "added,-- <<< tracery <<<,backup,0"
 # An empty looknfeel.lua (as Omarchy's first install leaves it): its backup is
 # an empty file, really written, never skipped (FileView skips a write of the
@@ -1059,6 +1101,8 @@ chmod 555 "$home/.config/hypr"
 check "a looknfeel.lua that can't be saved: line add answers not changed, said why, the line not there" "$(ipc line add | grep -c "couldn't be saved"),$(chmod 755 "$home/.config/hypr"; ipc line state)" "1,none"
 # An editor saving its old buffer right after Tracery's swap: the job is
 # judged by the file read back, the exit code only giving the reason.
+tt shown line 0:0 >/dev/null
+check "a line press reading another file than the one shown: not changed, said, the file left as it was" "$(ipc line add | grep -c 'another file than the one shown'),$(ipc line state),$(cmp -s "$dir/lnf-before" "$lnf" && echo same)" "1,none,same"
 printf '%s' "$dir/lnf-before" > "$dir/mv-after"
 check "an editor saving its old buffer right after the swap: line add doesn't say added, the line not there" "$(ipc line add | grep -c '^added'),$(ipc line state)" "0,none"
 rm -f "$dir/mv-after"; cp "$dir/lnf-before" "$lnf"; settle 0.4
@@ -1380,18 +1424,31 @@ check "...a disk that can't swap files atomically: not saved (a plain replace co
 rm -f "$dir/mv-noexchange"
 check "...and saved once it can (owner-only: it lists app classes)" "$(ipc set motion.open '"grow"'),$(stat -c %a "$cfg")" "saved,600"
 cp "$dir/cfg-good" "$cfg"; settle 0.9
-# A clean save's displaced file: kept in the state folder's displaced/,
-# never deleted; a save that landed in it after the swap (a program still
-# writing into the file it had open) is kept for good and said at the next.
-before=$(md5sum < "$cfg" | cut -c1-32); cp "$cfg" "$dir/cfg-displaced"
+# A clean save keeps the version it replaced beside the file, never
+# deleted (a program still writing into it would lose that write): one more
+# .tracery.json.kept-* each save, holding the file as it was.
+cdir=$(dirname "$cfg"); n0=$(ls -A "$cdir" | grep -c '^\.tracery\.json\.kept-'); cp "$cfg" "$dir/cfg-was"
+ls -A "$cdir" | grep '^\.tracery\.json\.kept-' | sort > "$dir/kept-before"
 ipc set motion.open '"fade"' >/dev/null
-slot="$home/xdg-state/tracery/displaced/tracery.json.$before"
-check "a clean save: the file it replaced kept in Tracery's displaced/ (named by what it held), owner-only" "$(cmp -s "$dir/cfg-displaced" "$slot" && echo same),$(stat -c %a "$home/xdg-state/tracery/displaced")" "same,700"
-printf 'late\n' >> "$slot"; l0=$(grep -c "landed after Tracery" "$dir/calls.txt")
-ipc set motion.open '"grow"' >/dev/null
-late=$(ipcraw status | jq -r '.lateSaves[0] // ""')
-check "...a save landing in it after the swap: kept as .late-, said once, in status" "$(( $(grep -c "landed after Tracery" "$dir/calls.txt") - l0 )),$(case "$late" in "$home/xdg-state/tracery/displaced/tracery.json.late-"*) tail -1 "$late" ;; esac)" "1,late"
+newest=$(ls -A "$cdir" | grep '^\.tracery\.json\.kept-' | sort | comm -13 "$dir/kept-before" - | head -1)
+check "a clean save: the file it replaced kept beside it, as it was, owner-only, nothing removed" "$(( $(ls -A "$cdir" | grep -c '^\.tracery\.json\.kept-') - n0 )),$(cmp -s "$dir/cfg-was" "$cdir/$newest" && echo same)" "1,same"
+check "...the file the save made is the one shown now (the read back must be it)" "$(st .settingsFile)" "$(stat -L -c %d:%i "$cfg")"
 cp "$dir/cfg-good" "$cfg"; settle 0.9
+# tracery.json a link re-pointed to another file with the same bytes while
+# a save is under way: written to neither, never retried onto the new one,
+# every change waiting dropped, and the new file is what shows.
+cp "$cfg" "$dir/cfg-a"; cp "$cfg" "$dir/cfg-b"; rm -f "$cfg"; ln -s "$dir/cfg-a" "$cfg"; settle 0.9
+x0=$(calls 'mv --exchange'); printf '%s %s' "$cfg" "$dir/cfg-b" > "$dir/help-repoint"
+a=$(ipc set motion.open '"slide"')
+check "tracery.json re-pointed to another file mid-save (the same bytes): not saved, said as another file, neither file changed" "$(grep -c "another file" <<< "$a"),$(cmp -s "$dir/cfg-a" "$dir/cfg-good" && echo a),$(cmp -s "$dir/cfg-b" "$dir/cfg-good" && echo b)" "1,a,b"
+check "...never retried onto it (the exchange there and back, nothing more), and that file is what shows" "$(( $(calls 'mv --exchange') - x0 )),$(st .settingsFile)" "2,$(stat -L -c %d:%i "$dir/cfg-b")"
+rm -f "$cfg" "$dir/help-repoint"; cp "$dir/cfg-good" "$cfg"; settle 0.9
+# A save whose own read finds another file than the one the settings shown
+# came from: the change was meant for that one, so it's dropped and the
+# file read is shown (the next change is the user's).
+tt shown settings 0:0 >/dev/null; x0=$(calls 'mv --exchange')
+a=$(ipc set motion.open '"slide"')
+check "a save reading another file than the one shown: not saved, said, nothing swapped, that file shown now" "$(grep -c "another file than the one shown" <<< "$a"),$(( $(calls 'mv --exchange') - x0 )),$(file .motion.open),$(st .settingsFile)" "1,0,null,$(stat -L -c %d:%i "$cfg")"
 # The wider race: another program saving tracery.json after Tracery's read
 # but before its check (exit 8): read again, the change on top of it.
 printf '%s' "$cfg" > "$dir/help-meddle-json"
@@ -1665,6 +1722,75 @@ for _ in $(seq 1 60); do [ "$(st .loaded 2>/dev/null)" = "true" ] && break; slee
 check "...and the next copy, unable to read tracery.json, leaves the look in the line's file (R8-L2)" \
   "$(st .hasSettings),$(cmp -s "$dir/look-before-restart" "$lookfile" && echo kept)" "false,kept"
 
+# Saves batched (R14-6: every save keeps the version it replaced beside
+# the file, so one per slider stop piled them up). A shell whose wait for
+# changes from outside the panel is 1.5 s (5 s as shipped): a change shows
+# and reaches Hyprland at once, the file is written once, after the last.
+XDG_RUNTIME_DIR="$dir/run" qs kill --pid "$qs_pid" >/dev/null 2>&1; wait "$qs_pid" 2>/dev/null; qs_pid=""
+settle 1
+kept() { find "$home/xdg-config/omarchy" -maxdepth 1 -name '.tracery.json.kept-*' | wc -l; }
+printf '{"motion": {"moves": "spring"}, "tiled": {"glow": {"enabled": true}}}\n' > "$cfg"
+launch log-batch.txt 1500
+for _ in $(seq 1 60); do [ "$(st .loaded 2>/dev/null)" = "true" ] && break; sleep 0.25; done; settle 1.2; checked
+k0=$(kept); n=$(evals)
+ttraw setting tiled.glow.range 11 >/dev/null; ttraw setting tiled.glow.range 12 >/dev/null; ttraw setting motion.open '"fade"' >/dev/null; settle 0.5
+check "batched: changes from commands show at once and reach Hyprland, the file waits" \
+  "$(st .open),$(st .unsaved),$(file .tiled.glow.range),$(file .motion.open),$([ "$(( $(evals) - n ))" -ge 1 ] && echo applied),$(( $(kept) - k0 ))" "fade,3,null,null,applied,0"
+settle 1.8
+check "...saved once, a while after the last: one version kept" \
+  "$(file .tiled.glow.range),$(file .motion.open),$(st .unsaved),$(( $(kept) - k0 )),$(st .lastChange.answer)" '12,"fade",0,1,saved'
+# A look over settings of one's own in the same batch as a change before
+# it: one save, and the backup holds those settings with that change.
+k0=$(kept)
+ttraw setting tiled.glow.range 13 >/dev/null; ttraw look calm >/dev/null; settle 2.2
+check "...a look and a change before it: one save, the backup has the change" \
+  "$(file .look),$(jq -c .tiled.glow.range "$home/xdg-state/tracery/backups/tracery.json"),$(( $(kept) - k0 ))" '"calm",13,1'
+# A key that cycles looks, pressed three times: one save.
+k0=$(kept)
+ttraw nextLook >/dev/null; ttraw nextLook >/dev/null; ttraw nextLook >/dev/null; settle 0.4; shown=$(st .look); settle 1.8
+check "...three presses of nextLook: one save, of the look shown" \
+  "$([ "$shown" != calm ] && [ -n "$shown" ] && echo moved),$(file .look),$(( $(kept) - k0 ))" "moved,\"$shown\",1"
+# A hand edit while a change waits: both end up in the file.
+k0=$(kept)
+ttraw setting tiled.glow.range 14 >/dev/null; settle 0.2
+jq '._hand = "yes"' "$cfg" > "$dir/hand.json"; cat "$dir/hand.json" > "$cfg"; settle 0.4
+check "...a hand edit while a change waits: the change still shows on top of it" "$(st .unsaved),$(st .range),$(file ._hand)" '1,14,"yes"'
+settle 1.8
+check "...and both are in the file" "$(file ._hand),$(file .tiled.glow.range),$(( $(kept) - k0 ))" '"yes",14,1'
+# The file replaced by another while a change waits: the change was meant
+# for the file shown, so it's dropped and said (#18670's ruling), never
+# written into the new one.
+ttraw setting tiled.glow.range 15 >/dev/null; settle 0.2
+jq '._other = "yes"' "$cfg" > "$dir/other.json"; mv -f "$dir/other.json" "$cfg"; settle 2.2
+check "...the file replaced while a change waits: the change is dropped and said" \
+  "$(file ._other),$(file .tiled.glow.range),$(st .unsaved),$(st '.lastChange.answer | test("another file")')" '"yes",14,0,true'
+# A save asked for while one runs (the wait ran out during a slow save)
+# goes once that one ends.
+: > "$dir/mv-slow"
+ttraw setting tiled.glow.range 21 >/dev/null; settle 2
+ttraw setting motion.open '"slide"' >/dev/null; settle 5
+check "...a change made while a save runs: saved after it" "$(file .tiled.glow.range),$(file .motion.open),$(st .unsaved)" '21,"slide",0'
+rm -f "$dir/mv-slow"
+# A plugin reload while a change waits: the next copy saves it.
+k0=$(kept)
+ttraw setting tiled.glow.range 16 >/dev/null; settle 0.2
+echo "a-newer-copy 1" > "$marker"
+tt service false >/dev/null; settle 0.4; tt service true >/dev/null
+for _ in $(seq 1 60); do [ "$(st .loaded 2>/dev/null)" = "true" ] && break; sleep 0.25; done; settle 0.4
+check "...a plugin reload while a change waits: the next copy shows it" "$(st .unsaved),$(st .range),$(file .tiled.glow.range)" "1,16,21"
+settle 2
+check "...and saves it" "$(file .tiled.glow.range),$(st .unsaved),$(( $(kept) - k0 ))" "16,0,1"
+# A batch that grows long is saved at once, not after the wait.
+k0=$(kept)
+ttraw fifty >/dev/null; settle 0.8
+check "...fifty changes at once: saved straight away" "$(file .tiled.glow.range),$(st .unsaved),$(( $(kept) - k0 ))" "21,0,1"
+# icon hide and show are saved at once (show puts the widget back only
+# once it's saved).
+XDG_RUNTIME_DIR="$dir/run" qs ipc -p "$dir/cfg" --any-display call tracery icon hide >/dev/null 2>&1; settle 0.8
+check "...icon hide: saved at once" "$(file .icon),$(st .unsaved)" "false,0"
+ttraw iconShow >/dev/null; settle 0.8
+check "...icon show: saved at once" "$(file .icon),$(st .unsaved)" "true,0"
+
 # Writes that never fully reached the disk (round 3). A full disk or a
 # quota: a second shell on the same files, with a file-size limit, stands
 # in for it: `ulimit -f 12` (12 KiB), SIGXFSZ ignored (that's inherited
@@ -1720,7 +1846,7 @@ mkfifo "$dir/limited.fifo"; cat "$dir/limited.fifo" > "$dir/log-limited.txt" & l
 ( trap '' XFSZ; ulimit -f $((limit / 1024))
   exec env -u WAYLAND_DISPLAY -u DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE -u QT_QPA_PLATFORMTHEME DBUS_SESSION_BUS_ADDRESS="$SEALED_BUS" HOME="$home" XDG_CONFIG_HOME="$home/xdg-config" XDG_STATE_HOME="$home/xdg-state" \
     XDG_CACHE_HOME="$home/.cache" XDG_DATA_HOME="$home/.local/share" XDG_RUNTIME_DIR="$dir/run" \
-    OMARCHY_HYPRLAND_RELOAD_GUARD_STATE_DIR="$dir/guard" TRACERY_TAKEOVER_CHECKS=1 \
+    OMARCHY_HYPRLAND_RELOAD_GUARD_STATE_DIR="$dir/guard" TRACERY_TAKEOVER_CHECKS=1 TRACERY_SAVE_QUIET_MS=0 \
     QT_QPA_PLATFORM=offscreen qs -p "$dir/cfg" ) > "$dir/limited.fifo" 2>&1 &
 qs_pid=$!
 for _ in $(seq 1 60); do [ "$(st .loaded 2>/dev/null)" = "true" ] && break; sleep 0.25; done

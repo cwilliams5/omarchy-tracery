@@ -11,9 +11,9 @@ import "Settings.js" as Settings
 // another lands after it (look.lua emptied before the reload that follows,
 // say).
 //
-//   swap(file, digest, text, nonce, cap, isPrivate, keep, done)
-//                                        keep: the folder a clean swap's
-//                                        displaced file goes to ("" none)
+//   swap(file, read, text, nonce, cap, isPrivate, done)
+//                                        read: what the save read, as
+//                                        TraceryRead gave it (Service.readOf)
 //   put(folder, name, text, done, key)   key: a put still waiting with the
 //                                        same key is replaced by this one
 //                                        (a newer look.lua); both answered
@@ -36,14 +36,14 @@ Item {
   // The text's size and md5s go in the helper's environment (its owner's
   // alone), never its arguments (every account's): a digest of a text made
   // from a few settings would let someone confirm a guess at them.
-  function swap(file, digest, text, nonce, cap, isPrivate, keep, done) {
-    writer.add({ args: ["swap", file, nonce, String(cap)].concat(isPrivate ? ["--private"] : [], keep ? ["--keep", keep] : []),
-      env: { TRACERY_READ_MD5: digest, TRACERY_BYTES: String(Settings.byteLength(text)), TRACERY_MD5: Qt.md5(text) },
+  function swap(file, read, text, nonce, cap, isPrivate, done) {
+    writer.add({ args: ["swap", file, nonce, String(cap)].concat(isPrivate ? ["--private"] : []),
+      env: { TRACERY_READ: read, TRACERY_BYTES: String(Settings.byteLength(text)), TRACERY_MD5: Qt.md5(text) },
       text: text, key: "", dones: [done] })
   }
   function put(folder, name, text, done, key) {
     writer.add({ args: ["put", folder, name],
-      env: { TRACERY_READ_MD5: null, TRACERY_BYTES: String(Settings.byteLength(text)), TRACERY_MD5: Qt.md5(text) },
+      env: { TRACERY_READ: null, TRACERY_BYTES: String(Settings.byteLength(text)), TRACERY_MD5: Qt.md5(text) },
       text: text, key: key || "", dones: done ? [done] : [] })
   }
 

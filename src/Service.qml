@@ -164,6 +164,17 @@ Item {
   function roundTrips(size, text) {
     return size === Settings.byteLength(text) && text.indexOf("\uFFFD") < 0 && text.indexOf("\u0001") < 0 && text.charCodeAt(0) !== 0xFEFF
   }
+  // A read's file: its identity (device:inode), or for a missing file the
+  // folder it was missing from ("-@<device>:<inode>", "-" when that was
+  // missing too); "" for a read that found no file it could use.
+  function fileOf(r) {
+    return !r ? "" : r.code === 0 ? r.id : r.code === 3 ? (r.id !== "" ? "-@" + r.id : "-") : ""
+  }
+  // What a save hands tracery-write (TRACERY_READ): what was read and from
+  // which file, so it writes only into that file, still holding that.
+  function readOf(r) {
+    return r.code === 0 ? r.digest + "@" + r.id : root.fileOf(r)
+  }
   // tracery.json's text as read, without a byte-order mark (an editor's;
   // it isn't JSON's, and a save leaves it out).
   function settingsText(r) {
@@ -194,6 +205,12 @@ Item {
     view.path = path
   }
   property int settingsCode: -2
+  // The file the settings shown came from (fileOf): a change is saved only
+  // into that file. A save's own read of another one (a link re-pointed,
+  // the file replaced, made or removed since) drops the changes waiting and
+  // shows that file: the next change is the user's. After a save, the file
+  // the save made (the read back must be that file, not a copy).
+  property string settingsFile: ""
   // Runs once the next read of the file has been taken (`apply`).
   property var afterSettingsRead: []
   function readSettings(then) {
@@ -221,6 +238,17 @@ Item {
       return
     }
     root.readRetried = false
+    if (code === 0 || code === 3) {
+      // Changes waiting were meant for the file shown when they were made.
+      var file = root.fileOf(r)
+      if (file !== "" && root.settingsFile !== "" && file !== root.settingsFile) {
+        if (root.saveQueue.length > 0)
+          root.dropWaiting("it wasn't saved: tracery.json leads to another file than the one shown (a link re-pointed, or the file replaced, made or removed), so nothing was written; that file's settings show now: change it again if you mean that one")
+        // Another file at the name: the watch may still be on the old one.
+        root.repoint(settingsWatch)
+      }
+      root.settingsFile = file
+    }
     if (code !== root.settingsCode) {
       if (root.settingsCode !== -2) root.repoint(settingsWatch)
       root.settingsCode = code
@@ -237,10 +265,12 @@ Item {
       }
       emptyRecheck.stop()
       root.readText(root.settingsText(r))
+      root.showWaiting()
     } else if (code === 3) {
       // Only a file that isn't there means "no settings": Omarchy's look.
       root.fileExists = false
       root.readText("")
+      root.showWaiting()
     } else {
       root.settingsUnusable(code)
     }
@@ -356,6 +386,44 @@ Item {
   // kept (beside tracery.json), for the status; "" when there's none.
   property string settingsKept: ""
   readonly property bool busy: root.saveBusy || root.saveQueue.length > 0 || root.lineJob !== null || root.menuJob !== null
+
+  // When tracery.json is written. Every save keeps the version it replaced
+  // beside the file (nothing is deleted after an exchange), so saves are
+  // batched: a change shows, and reaches Hyprland, at once, and the file is
+  // written when the panel closes (or a while after the last change, while
+  // it stays open), and for a change from anywhere else (the dropdown, a
+  // command, a key that cycles looks) a few seconds after the last one.
+  // A batch that grows long is saved at once. Tests shorten the waits.
+  function envMs(name, fallback) {
+    var n = parseInt(Quickshell.env(name) || "", 10)
+    return isFinite(n) && n >= 0 && n <= 600000 ? n : fallback
+  }
+  readonly property int saveQuietMs: root.envMs("TRACERY_SAVE_QUIET_MS", 5000)
+  readonly property int panelSaveQuietMs: root.envMs("TRACERY_PANEL_SAVE_QUIET_MS", 120000)
+  readonly property int batchMax: 50
+  property bool panelOpen: false
+  // The save asked for while one ran: it goes once that one ends.
+  property bool saveAgain: false
+  Timer {
+    id: saveLater
+    onTriggered: root.saveNow()
+  }
+  function saveSoon() {
+    saveLater.interval = root.panelOpen ? root.panelSaveQuietMs : root.saveQuietMs
+    saveLater.restart()
+  }
+  function saveNow() {
+    saveLater.stop()
+    if (root.saveQueue.length === 0) return
+    if (root.saveBusy) root.saveAgain = true
+    else root.startSave()
+  }
+  // The panel says when it opens and closes (it's destroyed when hidden).
+  function panelShown() { root.panelOpen = true }
+  function panelHidden() {
+    root.panelOpen = false
+    root.saveNow()
+  }
   Timer {
     id: saveRetry
     interval: 3000
@@ -404,16 +472,21 @@ Item {
   // the settings' names only, never their values (an app's class can name
   // a site). `changes`: [[path, value], ...]; done(answer) once it's saved
   // or refused.
-  function setSettings(changes, from, done) {
+  function setSettings(changes, from, done, now) {
     var given = Array.isArray(changes) ? changes : []
-    return root.change(function(data) {
+    return root.change(root.setEdit(given), { what: "set " + given.map(function(c) { return String(c[0]) }).join(", "), from: from, done: done, now: now === true, desc: { set: given } })
+  }
+  function setEdit(given) {
+    return function(data) {
       var list = Generator.wobbleEdits(data && data.wobble, given)
       var r = { ok: true, data: data }
       for (var i = 0; i < list.length && r.ok; i++) r = Settings.withChange(r.data, list[i][0], list[i][1])
       if (r.ok && list.some(function(c) { return /^(motion|tiled|floating)\./.test(String(c[0])) })) delete r.data.look
       return r
-    }, { what: "set " + given.map(function(c) { return String(c[0]) }).join(", "), from: from, done: done })
+    }
   }
+  function lookEdit(id) { return function(d) { return Looks.wear(d, id) } }
+  function nextEdit() { return function(d) { return Looks.wear(d, Looks.next(Looks.wornLook(d))) } }
 
   // The look the settings really are (a name in the file that doesn't match
   // them shows as none).
@@ -430,13 +503,50 @@ Item {
   // waits for the copy; when it can't be made, the look isn't worn. No
   // undo, by design.
   function wearLook(id, from) {
-    var c = { what: "look " + id, from: from, look: true, notice: from === "dropdown" }
+    var c = { what: "look " + id, from: from, look: true, notice: from === "dropdown", desc: { look: String(id) } }
     if (!Looks.byId(id)) return root.refuse(c, "not saved: " + Looks.wear({}, id).why)
-    return root.change(function(d) { return Looks.wear(d, id) }, c)
+    return root.change(root.lookEdit(id), c)
   }
   // The next look, worked out from the file as read for the save.
   function nextLook(from) {
-    return root.change(function(d) { return Looks.wear(d, Looks.next(Looks.wornLook(d))) }, { what: "nextLook", from: from, look: true })
+    return root.change(root.nextEdit(), { what: "nextLook", from: from, look: true, desc: { next: true } })
+  }
+
+  // Changes still waiting when this copy goes (a plugin reload: Omarchy
+  // remakes every plugin's service when any plugin folder changes) are
+  // handed to the next copy through Registry.js as plain descriptions, with
+  // the file they were meant for; the next copy takes them only within a
+  // few seconds (a plugin turned off and on much later starts from the
+  // file). A save already running lands, or not, with nobody told (as
+  // before). A shell restart or a crash loses what was waiting.
+  function stashUnsaved() {
+    var list = root.saveQueue.filter(function(c) { return !!c.desc }).map(function(c) { return c.desc })
+    Registry.unsaved = list.length > 0 ? { file: root.settingsFile, at: Date.now(), changes: list } : null
+  }
+  function takeUnsaved() {
+    var u = Registry.unsaved
+    Registry.unsaved = null
+    var age = u ? Date.now() - u.at : -1
+    if (!u || !Array.isArray(u.changes) || !(age >= 0 && age < 15000)) return
+    var queue = []
+    u.changes.slice(0, 100).forEach(function(d) {
+      var c = d && Array.isArray(d.set) ? { what: "set " + d.set.map(function(x) { return String(x && x[0]) }).join(", "), edit: root.setEdit(d.set) }
+        : d && typeof d.look === "string" && Looks.byId(d.look) ? { what: "look " + d.look, look: true, edit: root.lookEdit(d.look) }
+        : d && d.next === true ? { what: "nextLook", look: true, edit: root.nextEdit() }
+        : null
+      if (c) {
+        c.from = ""
+        c.desc = d
+        queue.push(c)
+      }
+    })
+    if (queue.length === 0) return
+    console.log("tracery: " + queue.length + " change(s) a copy before this one hadn't saved yet go on")
+    // Bound to the file they were meant for: the first read finding another
+    // drops them, as for any change waiting.
+    root.settingsFile = typeof u.file === "string" ? u.file : ""
+    root.saveQueue = queue
+    root.saveSoon()
   }
 
   // Every save goes through here. `edit` (data -> { ok, data } or { ok:
@@ -461,7 +571,8 @@ Item {
     var shown = edit(root.settingsData || {})
     if (shown.ok) root.showText(Settings.serialize(shown.data))
     root.saveQueue = root.saveQueue.concat([c])
-    if (!root.saveBusy) root.startSave()
+    if (c.now || root.saveQueue.length >= root.batchMax) root.saveNow()
+    else root.saveSoon()
     return "saving"
   }
   // Memory shows text (changes on their way to the disk); the disk's text is
@@ -472,15 +583,15 @@ Item {
     root.diskText = disk
   }
 
-  // A save takes every plain change queued; a look is a save of its own (it
-  // may need the copy of one's own settings first).
+  // A save takes every change waiting, looks too: one save, one version
+  // kept beside the file.
   function startSave() {
     var q = root.saveQueue
     if (q.length === 0) return
-    var n = 1
-    if (!q[0].look) while (n < q.length && !q[n].look) n++
-    root.saveTaking = q.slice(0, n)
-    root.saveQueue = q.slice(n)
+    saveLater.stop()
+    root.saveAgain = false
+    root.saveTaking = q
+    root.saveQueue = []
     root.saveStep = "read"
     filesReader.read([root.settingsPath], function(results) {
       if (root.saveStep === "read") root.saveAfterRead(results ? results[0] : null)
@@ -489,6 +600,12 @@ Item {
 
   function saveAfterRead(r) {
     var code = r ? r.code : -1
+    var file = root.fileOf(r)
+    if (file !== "" && root.settingsFile !== "" && file !== root.settingsFile) {
+      root.saveRetried = false
+      root.dropSave(root.saveTaking.filter(function(c) { return !c.answerText }), "it wasn't saved: tracery.json leads to another file than the one shown (a link re-pointed, or the file replaced, made or removed), so nothing was written; that file's settings show now: change it again if you mean that one")
+      return
+    }
     var data = null
     var problem = ""
     // The disk as it was, for memory to go back to before it takes a file
@@ -545,67 +662,89 @@ Item {
       root.saveDone()
       return
     }
-    var run = { text: code === 0 ? root.settingsText(r) : "", digest: code === 0 ? r.digest : "-", nonce: "save" + Date.now() + "-" + Math.floor(Math.random() * 1e6) }
-    if (root.saveTaking[0].look) root.lookCopy(run, data)
-    else root.saveEdit(run, data)
+    var run = { text: code === 0 ? root.settingsText(r) : "", read: root.readOf(r), nonce: "save" + Date.now() + "-" + Math.floor(Math.random() * 1e6) }
+    root.saveEdit(run, data)
   }
 
-  // A look over settings of one's own: those are copied to the backups
-  // first (the file as read for this save), and the look waits for the copy.
-  // A look over a look doesn't touch the copy.
-  function lookCopy(run, data) {
-    var c = root.saveTaking[0]
-    var own = Looks.wornLook(data) === "" && Looks.SECTIONS.some(function(k) {
-      return data[k] !== null && typeof data[k] === "object" && Object.keys(data[k]).length > 0
-    })
-    if (!own || !c.edit(data).ok) {
-      root.saveEdit(run, data)
-      return
-    }
-    var refused = !root.stateFolderDone ? "not saved: Tracery's folder for the copy of your own settings isn't made yet; try again in a moment" : ""
-    if (refused === "" && !root.statePrivate) {
-      refused = "not saved: your own settings would be copied first, and Tracery keeps no backups in " + root.stateDir + ": " + root.stateFolderWhy + ". Fix that, then try again"
-      root.recheckStateFolder()
-    }
-    if (refused !== "") {
-      c.answerText = refused
-      root.saveDone()
-      return
-    }
-    root.saveStep = "copy"
-    writer.put(root.backupDir, "tracery.json", run.text, function(code) {
-      if (root.saveStep !== "copy") return
-      if (code === 0) {
-        root.saveEdit(run, data)
-        return
-      }
-      if (code === 3 || code === 4) {
-        console.warn("tracery: " + root.stateDir + " changed since it was checked; checking it again")
-        root.recheckStateFolder()
-        c.answerText = "not saved: Tracery's folder for the copy of your own settings is being checked again; try again in a moment"
-      } else {
-        c.answerText = "not saved: your own settings couldn't be copied to " + root.backupDir + " first (" + (code === -1 ? "the copy didn't finish in time" : root.writeFailed) + ")"
-      }
-      root.saveDone()
-    })
-  }
-
-  // Each change applied to the file as read, in order (a refused one gets
-  // its own "not saved", the rest go on); then the result swapped in.
-  function saveEdit(run, data) {
+  // The changes applied to the file as read, in order: a refused one gets
+  // its own "not saved", the rest go on. A look worn over settings of one's
+  // own needs those copied to the backups first (one slot: the last such
+  // settings in this save, the file as read when nothing came before the
+  // look); with `noCopy` (why the copy can't be made) such a look is refused
+  // and the rest go on.
+  function planSave(data, taken, noCopy) {
     var next = data
-    var taken = root.saveTaking
+    var copy = null
+    var refused = []
     for (var i = 0; i < taken.length; i++) {
       var r = taken[i].edit(next)
-      if (r.ok) next = r.data
-      else taken[i].answerText = "not saved: " + r.why
+      if (!r.ok) {
+        refused[i] = "not saved: " + r.why
+        continue
+      }
+      if (taken[i].look && Looks.ownSettings(next)) {
+        if (noCopy !== "") {
+          refused[i] = noCopy
+          continue
+        }
+        copy = next
+      }
+      next = r.data
     }
+    return { data: next, copy: copy, refused: refused }
+  }
+  // Why a copy of one's own settings can't be made now ("" when it can).
+  function copyRefusal() {
+    if (!root.stateFolderDone) return "not saved: Tracery's folder for the copy of your own settings isn't made yet; try again in a moment"
+    if (!root.statePrivate) {
+      root.recheckStateFolder()
+      return "not saved: your own settings would be copied first, and Tracery keeps no backups in " + root.stateDir + ": " + root.stateFolderWhy + ". Fix that, then try again"
+    }
+    return ""
+  }
+
+  // The save: planned, the copy of one's own settings first when a look
+  // needs it (the look waits for the copy; when it can't be made, that look
+  // isn't worn and the rest still go), then the result swapped in.
+  function saveEdit(run, data) {
+    var taken = root.saveTaking
+    var plan = root.planSave(data, taken, "")
+    if (plan.copy !== null) {
+      var refused = root.copyRefusal()
+      if (refused !== "") {
+        root.saveWrite(run, root.planSave(data, taken, refused))
+        return
+      }
+      root.saveStep = "copy"
+      writer.put(root.backupDir, "tracery.json", plan.copy === data ? run.text : Settings.serialize(plan.copy), function(code) {
+        if (root.saveStep !== "copy") return
+        if (code === 0) {
+          root.saveWrite(run, plan)
+          return
+        }
+        var why
+        if (code === 3 || code === 4) {
+          console.warn("tracery: " + root.stateDir + " changed since it was checked; checking it again")
+          root.recheckStateFolder()
+          why = "not saved: Tracery's folder for the copy of your own settings is being checked again; try again in a moment"
+        } else {
+          why = "not saved: your own settings couldn't be copied to " + root.backupDir + " first (" + (code === -1 ? "the copy didn't finish in time" : root.writeFailed) + ")"
+        }
+        root.saveWrite(run, root.planSave(data, taken, why))
+      })
+      return
+    }
+    root.saveWrite(run, plan)
+  }
+  function saveWrite(run, plan) {
+    var taken = root.saveTaking
+    for (var i = 0; i < taken.length; i++) if (plan.refused[i]) taken[i].answerText = plan.refused[i]
     var going = taken.filter(function(c) { return !c.answerText })
     if (going.length === 0) {
       root.saveDone()
       return
     }
-    var text = Settings.serialize(next)
+    var text = Settings.serialize(plan.data)
     if (text === run.text) {
       going.forEach(function(c) { c.answerText = "saved (unchanged)" })
       root.saveDone()
@@ -625,21 +764,23 @@ Item {
     run.newText = text
     root.saveStep = "write"
     // Made owner-only (it lists app classes, and a web app's names its site).
-    writer.swap(root.settingsPath, run.digest, text, run.nonce, root.settingsCap, true, root.displacedDir, function(code, out) {
+    writer.swap(root.settingsPath, run.read, text, run.nonce, root.settingsCap, true, function(code, out) {
       if (root.saveStep === "write") root.saveAfterWrite(run, code, out)
     })
   }
 
-  // The swap's answer. 0: the file holds exactly this text. 5, 7, 8:
-  // another program saved between the read and the swap, and its version is
-  // in the file: read again and the same changes applied to it, once. 6: the
-  // text is in, but another program's save at the same moment came out (kept
-  // beside it). Anything else wrote nothing, or isn't known to have written
-  // (past the deadline): never counted as saved, and said until a save
-  // works.
+  // The swap's answer. 0: the file holds exactly this text. 5, 8: another
+  // program saved into the same file between the read and the swap, and its
+  // version is in the file: read again and the same changes applied to it,
+  // once. 10: the name leads to another file than the one read: never
+  // retried (the changes were meant for the file read): every change waiting
+  // is dropped and the file shown. 6: the text is in, but another program's
+  // save at the same moment came out (kept beside it). 7: two other saves met
+  // this one: not retried. Anything else wrote nothing, or isn't known to
+  // have written (past the deadline): never counted as saved, and said until
+  // a save works.
   function saveAfterWrite(run, code, out) {
     var going = root.saveTaking.filter(function(c) { return !c.answerText })
-    root.sayLate(run.nonce, out, "tracery.json")
     var kept = root.keptBy(run.nonce, out, code)
     if (kept.other) {
       root.settingsKept = kept.path
@@ -655,6 +796,7 @@ Item {
     if (code === 0 || code === 6) {
       root.saveError = ""
       root.diskText = run.newText
+      root.settingsFile = kept.made
       var created = !root.fileExists
       root.fileExists = true
       if (created) root.repoint(settingsWatch)
@@ -665,7 +807,11 @@ Item {
       root.saveDone()
       return
     }
-    if ((code === 5 || code === 7 || code === 8) && !root.changeRetried) {
+    if (code === 10) {
+      root.dropSave(going, "it wasn't saved: tracery.json now leads to another file than the one read (a link re-pointed, or the file replaced), so nothing was written there; that file's settings show now: change it again if you mean that one")
+      return
+    }
+    if ((code === 5 || code === 8) && !root.changeRetried) {
       root.changeRetried = true
       console.log("tracery: " + root.settingsPath + " changed while it was being saved; the change goes on top of the new version")
       root.saveQueue = going.concat(root.saveQueue)
@@ -685,9 +831,23 @@ Item {
     root.saveDone()
   }
 
-  // A save's end: memory shows what's on disk, with the changes still queued
-  // on top; each change answered; then the next save, or a read for the
-  // watch (anything that changed meanwhile).
+  // A save that won't go to the file it was meant for: this one's changes
+  // and every one queued behind it answered "not saved" (why), and the file
+  // as it is now read and shown.
+  function dropSave(going, why) {
+    root.saveError = why
+    console.warn("tracery: not saved: " + root.settingsPath + ": " + why)
+    var queued = root.saveQueue
+    root.saveQueue = []
+    going.forEach(function(c) { c.answerText = "not saved: " + root.settingsPath + ": " + why })
+    queued.forEach(function(c) { root.answer(c, "not saved: " + root.settingsPath + ": " + why) })
+    root.saveDone()
+  }
+
+  // A save's end: memory shows what's on disk, with the changes still
+  // waiting on top; each change answered; then the save asked for while
+  // this one ran, or a read for the watch (anything that changed meanwhile;
+  // changes still waiting go at their own time).
   function saveDone() {
     var taken = root.saveTaking
     root.saveTaking = []
@@ -695,40 +855,73 @@ Item {
     root.changeRetried = false
     // (A file with a problem: memory already shows what was read.)
     if (root.settingsData !== null || root.settingsError === "") root.readText(root.diskText)
-    var data = root.settingsError === "" ? root.settingsData : null
-    if (data && root.saveQueue.length > 0) {
-      for (var q = 0; q < root.saveQueue.length; q++) {
-        var r = root.saveQueue[q].edit(data)
-        if (r.ok) data = r.data
-      }
-      root.showText(Settings.serialize(data))
-    }
+    root.showWaiting()
     for (var i = 0; i < taken.length; i++) root.answer(taken[i], taken[i].answerText || "not saved")
-    if (root.saveQueue.length > 0) root.startSave()
-    else root.readSettings()
+    if (root.saveAgain && root.saveQueue.length > 0) root.startSave()
+    else {
+      root.saveAgain = false
+      root.readSettings()
+    }
+  }
+  // Memory shows the file as read with the changes still waiting on top
+  // (worked out from the file's own text: memory may already show them, and
+  // a look cycled on top of itself would move twice).
+  function showWaiting() {
+    if (root.settingsError !== "" || root.saveQueue.length === 0) return
+    var base = Settings.read(root.diskText, root.settings)
+    if (!base.readable || base.problems.length > 0) return
+    var data = base.data
+    for (var q = 0; q < root.saveQueue.length; q++) {
+      var r = root.saveQueue[q].edit(data)
+      if (r.ok) data = r.data
+    }
+    root.showText(Settings.serialize(data))
+  }
+  // Changes waiting for a file the name no longer leads to: dropped, each
+  // answered, and the file as it is now shown (the next change is the
+  // user's).
+  function dropWaiting(why) {
+    saveLater.stop()
+    var queued = root.saveQueue
+    root.saveQueue = []
+    if (queued.length === 0) return
+    root.saveError = why
+    console.warn("tracery: not saved: " + root.settingsPath + ": " + why)
+    queued.forEach(function(c) { root.answer(c, "not saved: " + root.settingsPath + ": " + why) })
   }
 
-  // What a swap's temp file holds, if it's still there: this run's lines
-  // only (by its nonce). { path, held: "read" (the file as Tracery read
-  // it), "new" (Tracery's own text), "other" (someone's save), "unknown" (the
-  // run was stopped before it could say) or "", other: whether it may be
-  // someone's save }.
+  // What a swap's helper said, this run's lines only (by its nonce): the
+  // version most worth telling of ({ path, held: "other" (someone's save,
+  // kept beside the file), "unknown" (a run stopped before it could say
+  // what its temporary file holds), "read" (the file as Tracery read it,
+  // kept from a clean swap), "new" (Tracery's own text, kept after it was
+  // put back out) or "", other: whether it may be someone's save }), and
+  // made: the identity of the file a save made ("" when it made none).
   function keptBy(nonce, out, code) {
-    var path = ""
-    var held = ""
+    var tmp = "", made = "", found = Object.create(null)
     String(out || "").split("\n").forEach(function(l) {
-      if (l.indexOf(nonce + " /") === 0) path = l.slice(nonce.length + 1)
-      var m = l.indexOf(nonce + " out ") === 0 ? /^(read|new|other) (\/.*)$/.exec(l.slice(nonce.length + 5)) : null
-      if (m && m[2] === path) held = m[1]
+      if (l.indexOf(nonce + " ") !== 0) return
+      var rest = l.slice(nonce.length + 1), m = null
+      if (rest.charAt(0) === "/") tmp = rest
+      else if ((m = /^(?:kept|out) (read|new|other) (\/.*)$/.exec(rest)) !== null) { if (!found[m[1]]) found[m[1]] = m[2] }
+      else if ((m = /^made ([0-9]+:[0-9]+)$/.exec(rest)) !== null) made = m[1]
     })
-    if (path.indexOf("/.tracery-") < 0) path = ""
-    if (path !== "" && held === "" && code === -1) held = "unknown"
-    if (path === "") held = ""
-    return { path: path, held: held, other: held === "other" || held === "unknown" }
+    var ours = function(p) { return typeof p === "string" && (p.indexOf("/.tracery-") >= 0 || p.indexOf(".kept-") >= 0) }
+    var held = "", path = ""
+    if (ours(found.other)) { held = "other"; path = found.other }
+    else if (ours(tmp) && code === -1 && !found.read && !found["new"]) { held = "unknown"; path = tmp }
+    else if (ours(found.read)) { held = "read"; path = found.read }
+    else if (ours(found["new"])) { held = "new"; path = found["new"] }
+    // left: still under the run's temporary name (a run stopped midway, or a
+    // rename that failed), not a .kept- name the README's rm line covers.
+    return { path: path, held: held, other: held === "other" || held === "unknown", made: made, left: path !== "" && path === tmp }
   }
   function keptNote(kept) {
-    return kept.held === "read" ? "; the file as it was before is left in " + kept.path
-      : kept.held === "new" ? "; Tracery's unused new text is left in " + kept.path
+    // (The file as it was, kept beside it from a clean swap, isn't said:
+    // every swap keeps one, and the README says where. Left under the
+    // temporary name, it is.)
+    return kept.held === "read" && kept.left ? "; the file as it was before is left in " + kept.path
+      : kept.held === "new" ? "; Tracery's unused new text is kept in " + kept.path
       : kept.held === "other" ? "; a save another program made to it meanwhile is kept, unchanged, in " + kept.path
       : kept.held === "unknown" ? "; a file Tracery couldn't check (maybe a save another program made meanwhile) is left in " + kept.path
       : ""
@@ -892,7 +1085,6 @@ Item {
       + "rp=$(realpath -e -- \"$p\" 2>/dev/null) || fail \"$p isn't there\"; safe \"$rp\" || fail \"$why\"; d=\"$rp/$n\"; "
       + "priv \"$d\" || fail \"$1 is a link, isn't a folder of yours, or couldn't be made owner-only\"; "
       + "priv \"$d/backups\" || fail \"$1/backups is a link, isn't a folder of yours, or couldn't be made owner-only\"; "
-      + "priv \"$d/displaced\" || fail \"$1/displaced is a link, isn't a folder of yours, or couldn't be made owner-only\"; "
       // 1.0.0 kept look.lua here, and its startup line loads it: gone,
       // whatever it is but a folder (a link: rm takes the link itself, never
       // what it points to; a FIFO, which that line would wait on forever).
@@ -984,6 +1176,10 @@ Item {
   // "ours", "old" (an earlier release's), "theirs", "none", "unreadable", or
   // "checking".
   property string lineState: "checking"
+  // The files the panel's line and menu state came from (fileOf): a press is
+  // carried out only on that file.
+  property string lineFile: ""
+  property string menuFile: ""
   property var menuText: undefined
   // "ours", "theirs", "none", "unreadable", or "checking".
   property string menuState: "checking"
@@ -1015,6 +1211,8 @@ Item {
       root.lineCode = code
     }
     root.lineText = root.fileText(r)
+    var lf = root.fileOf(r)
+    if (lf !== "") root.lineFile = lf
     var was = root.lineState
     root.lineState = root.lineText === undefined ? "unreadable" : StartupLine.state(root.lineText)
     // The block changed by hand (or the file no longer readable): look.lua
@@ -1029,6 +1227,8 @@ Item {
       root.menuCode = code
     }
     root.menuText = root.fileText(r)
+    var mf = root.fileOf(r)
+    if (mf !== "") root.menuFile = mf
     root.menuState = root.menuText === undefined ? "unreadable" : MenuRow.state(root.menuText)
   }
   function refreshLine(done) {
@@ -1068,25 +1268,6 @@ Item {
   // else done(why not) (and then the change isn't made). Never into a
   // folder that isn't private: tracery-write checks it at every write.
   readonly property string backupDir: (root.stateDirResolved || root.stateDir) + "/backups"
-  // Where a clean swap's displaced file goes (bin/tracery-write, --keep):
-  // the file the user's file was before it, kept as it was moved out, so a
-  // program still writing into it writes there. None while the state
-  // folder isn't checked private (the helper then removes it, as before).
-  readonly property string displacedDir: root.statePrivate && root.stateDirResolved !== "" ? root.stateDirResolved + "/displaced" : ""
-  // Saves that landed in a displaced file after its swap (a program still
-  // writing into the file it had open), found at the next swap of that file
-  // and kept for good (<name>.late-<time>): each said once, and in status.
-  property var lateSaves: []
-  function sayLate(nonce, out, label) {
-    String(out || "").split("\n").forEach(function(l) {
-      if (l.indexOf(nonce + " late /") !== 0) return
-      var path = l.slice(nonce.length + 6)
-      if (root.lateSaves.indexOf(path) >= 0) return
-      root.lateSaves = root.lateSaves.concat([path])
-      console.warn("tracery: a save to " + label + " landed after Tracery replaced the file; it's kept in " + path)
-      root.notify("A save to " + label + " landed after Tracery's", "Another program was still writing into the file Tracery replaced. What it wrote is kept in Tracery's folder; omarchy-shell tracery status says where.")
-    })
-  }
   function backup(name, text, done) {
     if (!root.stateFolderDone) return done("Tracery's backup folder isn't made yet; try again in a moment")
     // Refused by the last check: said with its reason, and checked again
@@ -1202,8 +1383,17 @@ Item {
     var path = root.jobPath(job)
     var line = job.kind === "line"
     var text = root.fileText(r)
+    var shown = line ? root.lineFile : root.menuFile
+    var file = root.fileOf(r)
     if (line) root.takeLine(r)
     else root.takeMenu(r)
+    // A press meant for the file the panel showed, read now as another file
+    // (a link re-pointed, the file replaced, made or removed since): not
+    // carried over to it. The panel shows that file now; the next press is
+    // the user's. (Tracery's own update of an earlier line works from its
+    // own read.)
+    if (!job.unasked && shown !== "" && file !== "" && file !== shown)
+      return root.endJob(job, "not changed: " + path + " leads to another file than the one shown (a link re-pointed, or the file replaced, made or removed); that one shows now: press again if you mean it")
     if (job.unasked && (typeof text !== "string" || StartupLine.state(text) !== "old")) return root.endJob(job, "")
     if (job.unasked) root.oldLineTries++
     if (text === undefined) return root.endJob(job, "not changed: " + path + ": " + root.readProblem(r ? r.code : -1, root.userFileCap))
@@ -1222,7 +1412,7 @@ Item {
     }
     job.text = text
     job.newText = result.text
-    job.digest = text === null ? "-" : r.digest
+    job.read = root.readOf(r)
     job.updated = result.updated === true
     root.jobBackup(job)
   }
@@ -1273,7 +1463,7 @@ Item {
   }
   function jobSwap(job) {
     job.nonce = "run" + Date.now() + "-" + (++root.swapRuns)
-    writer.swap(root.jobPath(job), job.digest, job.newText, job.nonce, root.userFileCap, false, root.displacedDir, function(code, out) {
+    writer.swap(root.jobPath(job), job.read, job.newText, job.nonce, root.userFileCap, false, function(code, out) {
       filesReader.read([root.jobPath(job)], function(results) { root.jobJudged(job, code, out, results ? results[0] : null) }, { cap: root.userFileCap })
     })
   }
@@ -1287,7 +1477,6 @@ Item {
     var now = root.fileText(r)
     if (line) root.takeLine(r)
     else root.takeMenu(r)
-    root.sayLate(job.nonce, out, line ? "looknfeel.lua" : "the Omarchy menu file")
     var kept = root.keptBy(job.nonce, out, code)
     var keptNote = root.keptNote(kept)
     var other = kept.other
@@ -1308,6 +1497,7 @@ Item {
         : code === 4 ? "this system's mv has no atomic exchange (coreutils 9.5 or later), so Tracery doesn't change " + path + " unasked: another program's save could be lost"
         : code === 9 ? "the filesystem holding " + path + " refused the atomic exchange, so Tracery doesn't change it unasked"
         : code === 8 ? path + " isn't byte for byte what Tracery read (saved again since), so it's left"
+        : code === 10 ? path + " leads to another file than the one Tracery read (a link re-pointed, or the file replaced), so it's left"
         : code === 5 || code === 7 ? path + " changed while Tracery was updating it; that save was put back, and the old line left"
         : path + " couldn't be replaced (exit " + code + ")"
       root.oldLineFailed(why + keptNote)
@@ -1333,6 +1523,7 @@ Item {
     if (line) root.writeLookFile(root.lastGoodLook)
     var reason = now === undefined ? path + " couldn't be read after the change"
       : code === 4 || code === 9 ? "this system can't swap " + path + " atomically (" + (code === 4 ? "its mv has no atomic exchange: coreutils 9.5 or later" : "its filesystem refused the exchange") + "), and a plain replace could lose another program's save. " + (line ? "Add or remove the lines by hand (omarchy-shell tracery line text prints them)" : "Add or remove the row by hand")
+      : code === 10 ? path + " leads to another file than the one read (a link re-pointed, or the file replaced), so nothing was written there; press again if you mean that one"
       : code === 0 || code === 5 || code === 7 || code === 8 ? path + " changed while Tracery was editing it; try again"
       : code === -1 ? path + " may not have been changed (the change didn't finish in time)"
       : path + " couldn't be saved (" + root.writeFailed + ")"
@@ -1609,14 +1800,18 @@ Item {
     }
   }
 
+  // An answer counts only from a run that ended as hyprctl ends a whole
+  // one: 0 with "ok" (or the guard's "held"), 7 with "error: ..." (hyprctl's
+  // own code for Hyprland's error reply). A run that printed and then
+  // failed or ran out of time is a failed run, whatever it printed.
   function handleReply(request, reply, exitCode) {
     if (request.kind === "leaves") {
-      root.leaves = root.parseLeaves(reply)
+      root.leaves = exitCode === 0 ? root.parseLeaves(reply) : null
       if (root.leaves === null) console.warn("tracery: couldn't read Hyprland's animation leaves; assuming all")
       return
     }
     if (request.kind === "reload") {
-      if (reply === "held") {
+      if (exitCode === 0 && reply === "held") {
         root.reloadPending = false
         root.applyState = "waiting"
         root.statusText = "Hyprland's reloads are held (an Omarchy update, or auto-reload switched off): the change finishes at Hyprland's next reload"
@@ -1646,7 +1841,7 @@ Item {
       root.readRecord(root.takeStatus)
       return
     }
-    if (reply === "error: tracery: reload needed") {
+    if (exitCode === 7 && reply === "error: tracery: reload needed") {
       if (root.reloadedForApply) {
         // Reloading again would only loop. Nothing was applied (the chunk
         // stops before changing anything) and the look itself isn't at
@@ -1664,7 +1859,7 @@ Item {
         lookText: Generator.lookFile(Settings.defaults(), { version: root.version, leaves: root.leaves }) })
       return
     }
-    if (reply.indexOf("error:") !== 0) {
+    if (exitCode !== 7 || reply.indexOf("error:") !== 0) {
       // No answer at all (no Hyprland, or it hung): not the look's fault.
       // One is passing; three in a row are said, once.
       root.applyState = "error"
@@ -1852,11 +2047,14 @@ Item {
     stdout: StdioCollector { id: shadowOut }
     // A window that floated while this check ran is checked by one more.
     property bool again: false
-    onExited: {
+    onExited: function(exitCode, exitStatus) {
       if (shadowCheck.again) {
         shadowCheck.again = false
         floatingChanged.restart()
       }
+      // Only a run that finished: one that printed and then failed is a
+      // failed one, whatever it printed.
+      if (exitCode !== 0 || exitStatus !== 0) return
       var live = String(shadowOut.text || "")
       if (!root.stylesShadow() || live.length > root.replyCap || root.runDir === "") return
       runReader.read([root.runDir + "/shadow"], function(results) {
@@ -2065,7 +2263,7 @@ Item {
         console.log("tracery: putting the widget back on the top bar")
         notices.run(["omarchy-shell", "shell", "putBarWidget", root.pluginId, "{}"], { deadline: 10, keep: true })
       }
-    })
+    }, true)
   }
 
   // shell.json's plugins list (read, never written): on an `omarchy plugin
@@ -2264,6 +2462,7 @@ Item {
 
   Component.onDestruction: {
     if (Registry.service === root) Registry.service = null
+    root.stashUnsaved()
     root.undoOnTeardown()
   }
   function undoOnTeardown() {
@@ -2343,6 +2542,7 @@ Item {
     // The state folder now, private, so a backup or a look's copy of one's
     // own settings never waits on it.
     root.checkStateFolder()
+    root.takeUnsaved()
     root.readSettings()
     root.readShellJson()
     root.refreshLine()
@@ -2375,11 +2575,10 @@ Item {
         // Where another program's save to tracery.json, made at the same
         // moment as Tracery's, is kept ("" when there's none).
         settingsKept: root.settingsKept,
-        // Saves another program finished into a file after Tracery's swap
-        // moved it out, kept in the state folder's displaced/.
-        lateSaves: root.lateSaves,
         // Changes still on their way, and how the last one went.
         busy: root.busy,
+        // Changes shown and applied but not saved yet (saves are batched).
+        unsaved: root.saveQueue.length,
         lastChange: root.lastChange,
         lineState: root.lineState,
         menuState: root.menuState,
