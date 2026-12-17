@@ -91,8 +91,13 @@ went through every platform fact in CLAUDE.md against both diffs.
   captures are too sparse to show the smear, and Cody decided (2026-12-15)
   its bullet goes without one for now.
 - [x] CLAUDE.md's platform facts brought to Omarchy 4.6.1 / Hyprland 0.57.2.
-- [ ] The release (1.1): Cody's go, the privacy scan last, then
-  a verification request on the marketplace.
+- [x] The release (1.1): 1.1.0 released 2026-12-16 at c90696d (Cody's go;
+  every suite passed on it, the privacy scan clean but for the accepted
+  author email and an old commit message, the install test and the
+  marketplace baseline passed, no capabilities). Cody's machine on it.
+- [ ] Its marketplace verification: #18687 ("Verify and publish a newer
+  upstream commit", c90696d), with a note on where to look. Any push to
+  main before it's verified restarts the review: hold everything else.
 
 ### Strict review 12 and marketplace prediction 6 (2026-12-15, on 540ad2e)
 
