@@ -2730,9 +2730,9 @@
   {
     "name": "r32-problem-notice-saves",
     "file": "src/Service.qml",
-    "find": "      var problem = root.settingsError\n",
-    "replace": "      var problem = root.settingsProblem\n",
-    "why": "a change dropped is notified as a problem with the settings file"
+    "find": "  onSettingsErrorChanged: {\n    if (root.settingsError === \"\") {\n      Registry.notifiedProblem = \"\"\n      problemNotice.stop()\n    } else {\n      problemNotice.restart()\n    }\n  }\n  Timer {\n    id: problemNotice\n    interval: 500\n    onTriggered: {\n      var problem = root.settingsError\n",
+    "replace": "  onSettingsProblemChanged: {\n    if (root.settingsProblem === \"\") {\n      Registry.notifiedProblem = \"\"\n      problemNotice.stop()\n    } else {\n      problemNotice.restart()\n    }\n  }\n  Timer {\n    id: problemNotice\n    interval: 500\n    onTriggered: {\n      var problem = root.settingsProblem\n",
+    "why": "a change dropped (a save error, not a file problem) is notified as a problem with the settings file"
   },
   {
     "name": "r32-folder-made-since",
