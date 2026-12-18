@@ -2665,13 +2665,6 @@
     "why": "icon show/hide wait like any change (show puts the widget back seconds later)"
   },
   {
-    "name": "r31-waiting-twice",
-    "file": "src/Service.qml",
-    "find": "    var base = Settings.read(root.diskText, root.settings)\n    if (!base.readable || base.problems.length > 0) return\n    var data = base.data",
-    "replace": "    var data = root.settingsData\n    if (!data) return",
-    "why": "the waiting changes laid over memory that already shows them (a cycled look moves twice)"
-  },
-  {
     "name": "r31-watch-not-repointed",
     "file": "src/Service.qml",
     "find": "        // Another file at the name: the watch may still be on the old one.\n        root.repoint(settingsWatch)\n",

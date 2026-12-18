@@ -187,7 +187,9 @@ test("the writer deletes nothing a swap moved out: only its temporary file befor
   ])
 })
 
-test("the Lua Hyprland runs reads every file up to a size, never a whole line or file", () => {
+// (The startup line's own two reads, Hyprland's /proc/self/status and its
+// fixed stat's four lines, are read whole: accepted, PLAN.)
+test("the look's Lua reads every file up to a size, never a whole line or file", () => {
   const G = require(path.join(__dirname, "..", "src", "Generator.js"))
   const S = require(path.join(__dirname, "..", "src", "Settings.js"))
   for (const text of [G.chunk(S.defaults(), {}), G.lookFile(S.defaults(), {}), fs.readFileSync(path.join(root, "Generator.js"), "utf8")]) {

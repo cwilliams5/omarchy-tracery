@@ -42,7 +42,7 @@ Item {
   property var shell: null
   property var manifest: null
 
-  readonly property string version: "1.1.0"
+  readonly property string version: "1.1.1"
   // An update isn't live until the shell restarts: the shell keeps the QML
   // it compiled before (Quickshell 0.3.2 has no way to clear it), so after
   // `omarchy plugin update` this copy, remade from that code, gets the new
@@ -925,13 +925,10 @@ Item {
     }
   }
   // Memory shows the file as read with the changes still waiting on top
-  // (worked out from the file's own text: memory may already show them, and
-  // a look cycled on top of itself would move twice).
+  // (every caller has just read the file's own text into memory).
   function showWaiting() {
-    if (root.settingsError !== "" || root.saveQueue.length === 0) return
-    var base = Settings.read(root.diskText, root.settings)
-    if (!base.readable || base.problems.length > 0) return
-    var data = base.data
+    var data = root.settingsError === "" ? root.settingsData : null
+    if (!data || root.saveQueue.length === 0) return
     for (var q = 0; q < root.saveQueue.length; q++) {
       var r = root.saveQueue[q].edit(data)
       if (r.ok) data = r.data

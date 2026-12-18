@@ -248,6 +248,10 @@ ShellRoot {
     }
     function setting(path: string, json: string): string { return svc.setSetting(path, JSON.parse(json)) }
     function look(id: string): string { return svc.wearLook(id, "") }
+    // A read asked for just as a save begins (the generation moves on),
+    // while the file shown differs from the one the read will find.
+    // (The change is made here, so its 1.5 s wait starts now.)
+    function staleRead(): string { svc.setSetting("motion.open", "grow", ""); svc.settingsFile = "1:1"; svc.readSettings(); svc.saveGen++; return "ok" }
     // A change while tracery.json hasn't been read yet (settingsCode -2, as
     // at start), the code put back after.
     function beforeFirstRead(): string { var was = svc.settingsCode; svc.settingsCode = -2; var r = svc.setSetting("tiled.glow.range", 9, ""); svc.settingsCode = was; return r }
@@ -1804,15 +1808,17 @@ ttraw setting tiled.glow.range 21 >/dev/null; settle 2
 ttraw setting motion.open '"slide"' >/dev/null; settle 5
 check "...a change made while a save runs: saved after it" "$(file .tiled.glow.range),$(file .motion.open),$(st .unsaved)" '21,"slide",0'
 rm -f "$dir/mv-slow"
-# A read asked for before a save, answering after it ended: from before
-# the save, not taken (it would show the file before the save, and take
-# the save's own file for another, dropping a change made since).
-ttraw setting tiled.glow.range 23 >/dev/null; settle 1.2
-: > "$dir/busy-dd"; cat "$cfg" > "$dir/same.json"; cat "$dir/same.json" > "$cfg"; settle 0.6
-ttraw setting motion.open '"grow"' >/dev/null; settle 3
-check "...a read from before a save answering after it: not taken, the change made since saved" \
-  "$(file .tiled.glow.range),$(file .motion.open),$(st .unsaved),$(st .lastChange.answer)" '23,"grow",0,saved'
-rm -f "$dir/busy-dd"
+# A read asked for before a save, answering after it began: from before
+# that save, not taken (it could find the file before the save, and take
+# the save's own file for another, dropping a change made since). Here the
+# file shown is made to differ from the one the read finds, and a save
+# "begins" as the read is asked for: taken, that read would drop the
+# waiting change.
+real=$(st .settingsFile); ttraw staleRead >/dev/null; settle 0.4
+stale=$(ttraw state | jq -r '"\(.unsaved),\(.open)"'); ttraw shown settings "$real" >/dev/null
+check "...a read from before a save, answering after it: not taken" "$stale" "1,grow"
+settle 1.8
+check "...and the change made meanwhile is saved" "$(file .motion.open),$(st .unsaved),$(st .lastChange.answer)" '"grow",0,saved'
 # A save stopped by its deadline after its exchange: its file is
 # Tracery's own, so the next save goes into it (not "another file").
 : > "$dir/mv-hang"
