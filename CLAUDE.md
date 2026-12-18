@@ -179,8 +179,9 @@ more" is built from it.
   - log prefix `tracery:`
   - Hyprland side: Lua global `tracery`; the optional startup line loads a
     generated file, `look.lua` in the runtime folder
-- Version: 1.1.0 (2026-12-16: wobbly windows, motion blur, Omarchy 4.6,
-  every file through a bounded read; 1.0.0, 2026-12-02, the first public
+- Version: 1.1.1 (2026-12-17: the marketplace verification's fixes,
+  saves batched; 1.1.0, 2026-12-16: wobbly windows, motion blur, Omarchy
+  4.6, every file through a bounded read; 1.0.0, 2026-12-02, the first public
   release; 1.0.1, 2026-12-03; 1.0.2 and 1.0.3, 2026-12-04; 1.0.4 and
   1.0.5, 2026-12-05; 0.1.0 during development).
 - Branding: `branding/` (`python3 branding/build.py` regenerates it). See

@@ -56,7 +56,8 @@ c90696d first; fixed for 1.1.1, each with tests that fail there.
 - [x] R14-5 (the marketplace's December rules, section 8) Output used only
   after a clean exit: hyprctl's answers (0 with "ok" or "held", 7 with
   "error: ...": its own code for Hyprland's error reply), the animation
-  leaves, the shadow check. Every read the Lua makes in Hyprland is sized.
+  leaves, the shadow check. Every read the look's chunk makes in Hyprland
+  is sized.
   A lone surrogate in a kept value goes back as its escape.
 - [ ] R14-6 (Cody, 2026-12-17) tracery.json's saves batched. Each save
   now leaves a kept version, and the panel saved at every slider stop
@@ -65,8 +66,8 @@ c90696d first; fixed for 1.1.1, each with tests that fail there.
   is written when the panel closes, or 2 minutes after the last change
   while it's open, and 5 s after the last change from anywhere else; one
   save takes every change waiting, looks too (the copy of one's own
-  settings inside it). Coded, with tests (service, panel, node); suites
-  not yet run on it.
+  settings inside it). Tests in the service, panel and node suites;
+  every suite passes on it.
 - [x] R14-7 (found by the service suite, in R14-2's own code) A
   symlinked tracery.json replaced by a plain file: the save's new "another
   file" check returned before 1.1.0's re-pointing of the watch, so the
@@ -120,6 +121,24 @@ c90696d first; fixed for 1.1.1, each with tests that fail there.
   widget back); the one backup slot is replaced before the save it
   belongs to is known to land (Tracery's own file); the post-`ln` check
   has no test (a folder link re-pointed in that instant).
+- Accepted (Cody, 2026-12-17): the startup line's own Lua reads two
+  things whole, Hyprland's `/proc/self/status` (about 1.5 KB, the
+  kernel's) and the four lines of its fixed `stat`. Sizing them changes
+  the block, so 1.1.1 would update every user's looknfeel.lua; done only
+  if the reviewer calls it out (then `OLD_BLOCKS` takes the current block).
+- Mutants (2026-12-17, from a snapshot worktree, `--confirm`): the 88
+  this touches (43 new, 25 repointed, the other 20 `r28-*`): every one
+  killed but the one retired as equivalent.
+  `r32-problem-notice-saves` was equivalent as first written (the notice
+  starts only on a file problem) and is rewritten to undo its whole
+  wiring: killed. `r31-waiting-twice` was equivalent (every caller of
+  `showWaiting` has just read the file's own text into memory), so that
+  guard came out again and the mutant is retired; its cycled-look read
+  test stays. `r32-stale-read-taken` survived a test whose delayed read
+  read the file only after the save (never stale): the test now makes a
+  stale read, and kills it. Three shards' baselines failed on timing checks while the
+  machine was loaded by other projects' builds (five checks in six
+  baselines, each passing in every direct run); run again alone.
 - [ ] The rest of 1.1.1: `tests/run` and nested green (R14-1 to R14-6),
   a fresh review of the whole save path (its brief given the reviewer's
   findings word for word), the affected mutants (`r30-*`, the 23
