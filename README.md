@@ -143,7 +143,7 @@ ImageMagick, imv, Neovim, btop and python3.
 **What it changes:** it applies its settings to the running Hyprland and
 keeps only its own files: `~/.config/omarchy/tracery.json` (your settings),
 `~/.local/state/tracery/` (private to your account: copies of your files
-from before Tracery changed them, and the file each change replaced) and a private folder in
+from before Tracery changed them) and a private folder in
 `$XDG_RUNTIME_DIR` (the look Hyprland loads, also for "Load with
 Hyprland"). It checks both folders are private at every write, writes
 nothing when they aren't, and counts a write as done only once its helper
@@ -152,11 +152,17 @@ has checked what landed. `tracery.json` is saved private to your account
 off, it removes the files Hyprland would run. It edits `looknfeel.lua`
 and the Omarchy menu file only when you press their "Add" buttons (a marked block
 or one row, each after a backup, or not at all), and takes out exactly what
-it added. Every change to your files is swapped in atomically and checked:
-a save another program finished in the meantime is put back (or, when two
-land at once, kept next to the file, and Tracery says where). The file a
-change replaced is kept as it was, never deleted, so a program still
-writing into it doesn't lose that save: Tracery says so if one did. The one exception: lines an earlier Tracery added to
+it added. Every change to your files is swapped in atomically and checked,
+and goes only into the file Tracery read: one replaced, or a link
+re-pointed to another file meanwhile, gets nothing (Tracery says so, and
+shows that file). A save another program finished in the meantime is put
+back (or, when two land at once, kept next to the file, and Tracery says
+where). **The version each change replaces is kept beside the file**, as a
+hidden `.<name>.kept-<date>-<time>-<random>` (beside the file a link leads
+to), never deleted by Tracery: a program still writing into the old
+version doesn't lose that save. Remove them when you like:
+`rm ~/.config/omarchy/.tracery.json.kept-* ~/.config/hypr/.looknfeel.lua.kept-* ~/.config/omarchy/extensions/.omarchy-menu.jsonc.kept-*`.
+The one exception: lines an earlier Tracery added to
 `looknfeel.lua`, which it replaces once with its current ones. It never
 writes your other config, nor Omarchy's `shell.json` itself: `icon show`
 asks Omarchy to put the icon back on the bar if you dragged it off.
@@ -183,7 +189,8 @@ omarchy plugin remove io.github.cwilliams5.tracery
 ```
 
 Hyprland reloads and Omarchy's look is back. To forget your settings too:
-`rm -r ~/.config/omarchy/tracery.json ~/.local/state/tracery`. Removed
+`rm -r ~/.config/omarchy/tracery.json ~/.local/state/tracery`, and the
+kept versions (the `rm` line above). Removed
 without pressing "Remove" first, the three lines and the menu row stay but
 do nothing (the row stays hidden); delete them by hand when you like.
 
@@ -243,10 +250,6 @@ Omarchy 4.5.0 and Hyprland 0.56.2.
   do). Without it Tracery saves nothing and says why, since a plain
   replace could lose another program's save; add the lines or the menu
   row by hand then (`omarchy-shell tracery line text` prints the lines).
-  A file of yours that lives on another filesystem than
-  `~/.local/state` (a dotfiles folder on another disk) can't have the
-  file a change replaced kept there: that one is removed, as it's
-  replaced.
 - **Size limits:** Tracery reads `tracery.json` up to 256 KB (50 apps
   are about 10 KB), `looknfeel.lua` and the Omarchy menu file up to 1 MB,
   and `shell.json` up to 2 MB. A file past its limit, or a pipe or device
@@ -280,6 +283,13 @@ how it works.
 out is Omarchy's own. The panel writes it, and you can edit it by hand:
 a bad value is reported and keeps its last good value, and keys Tracery
 doesn't know are kept. A save that would take it past 256 KB is refused.
+A change shows on your windows at once; the file is saved when you close
+the panel (or two minutes after your last change, if you leave it open),
+and a few seconds after the last change made from the bar's dropdown or a
+command, so a session of tuning is one save and one kept version. A shell
+restart, a crash, or turning Tracery off before then loses what wasn't
+saved yet, and so does editing tracery.json by hand meanwhile (your edit
+stands; Tracery says so).
 
 | Setting | Default | What |
 |---|---|---|
